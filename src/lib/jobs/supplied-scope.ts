@@ -55,7 +55,7 @@ export const SUPPLIED_SCHEMA = {
     notOurs: { type: "array", items: { type: "string" } },
     clarify: {
       type: "array",
-      items: { type: "object", properties: { q: { type: "string" }, who: { type: "string" } }, required: ["q", "who"], additionalProperties: false },
+      items: { type: "object", properties: { q: { type: "string" }, who: { type: "string" }, from: { type: "string" } }, required: ["q", "who", "from"], additionalProperties: false },
     },
   },
   required: ["lede", "systems", "fine", "notOurs", "clarify"],
@@ -88,7 +88,8 @@ export const SUPPLIED_SYSTEM_PROMPT =
   "`notOurs`: only what the papers say is by others or stays as it is; never a guess at who " +
   "does what. `clarify`: what they leave " +
   "open or contradict that changes what goes in, each with `who` can answer (\"Architect\", " +
-  "\"Builder\", \"Client\"), or \"\".\n\n" +
+  "\"Builder\", \"Client\"), or \"\", and `from` the sheet, page or email it rests on, as " +
+  "a system's `from` names one, or \"\".\n\n" +
   "Never invent a unit, a size, a room or a clause the papers don't give: say less rather than " +
   "guess. When two papers disagree, the later email over the drawings, the drawings over the " +
   "specification's general clauses; say it in `clarify`. STRICTLY NO MONEY: no prices or sums " +
@@ -163,7 +164,7 @@ export function suppliedOf(raw: unknown): SuppliedScope | null {
     .slice(0, MAX.fine);
   const notOurs = list(r.notOurs).map((x) => str(x, MAX.line)).filter(Boolean).slice(0, MAX.notOurs);
   const clarify = list(r.clarify)
-    .map((x) => ({ q: str(obj(x).q, MAX.line), who: str(obj(x).who, MAX.short) }))
+    .map((x) => ({ q: str(obj(x).q, MAX.line), who: str(obj(x).who, MAX.short), ...(str(obj(x).from, MAX.short) ? { from: str(obj(x).from, MAX.short) } : {}) }))
     .filter((c) => c.q)
     .slice(0, MAX.clarify);
   const lede = wholeSentences(r.lede, MAX.lede);

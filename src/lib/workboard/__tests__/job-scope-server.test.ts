@@ -8,7 +8,7 @@ const maybeSingle = jest.fn();
 const upsert = jest.fn(async () => ({ error: null }));
 const update = jest.fn();
 const guarded = jest.fn();
-const whereUpdate = { eq: (...a: unknown[]) => (guarded(...a), whereUpdate), select: async () => updated() };
+const whereUpdate = { eq: (...a: unknown[]) => (guarded(...a), whereUpdate), is: (...a: unknown[]) => (guarded(...a), whereUpdate), select: async () => updated() };
 const updated = jest.fn();
 jest.mock("@/lib/supabase-server", () => ({
   supabaseAdmin: {
@@ -29,7 +29,8 @@ jest.mock("../job-summary", () => ({ readJobStoryForSummary: (...a: unknown[]) =
 const suppliedNow = jest.fn();
 jest.mock("@/lib/jobs/supplied-scope-server", () => ({ suppliedNow: (...a: unknown[]) => suppliedNow(...a) }));
 
-import { refreshJobScope, takeOffQuoteRail, undoJobScope } from "../job-scope-server";
+import { answerJobAsk, refreshJobScope, takeOffQuoteRail, undoJobScope } from "../job-scope-server";
+import { asksStamp } from "@/lib/jobs/job-asks";
 import { scopeStamp } from "@/lib/jobs/job-scope";
 import type { StoryEntry } from "../job-story";
 
@@ -248,5 +249,50 @@ describe("what the job was supplied with", () => {
     const { create, client: c } = client();
     expect(await refreshJobScope("org", "j-1", c)).toMatchObject({ ok: true, wrote: false, scope: { supplied: SUPPLIED } });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("an answer on the job's To ask (join 3)", () => {
+  const Q = "Is it ducted or split?";
+  const ANSWER = { text: "Ducted.", said: "Architect", how: "call", at: "2026-11-28T03:00:00.000Z", by: "Sam" };
+  const KEPT = [{ key: "ducted split", q: Q, who: "Architect", from: "", answer: ANSWER }];
+  const asked = { ...BRIEF, clarify: [{ q: Q, who: "Architect" }] };
+
+  it("keeps the answer apart from the brief, guarded by when the asks were last written", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP }) });
+    const res = await answerJobAsk("org", "j-1", { key: "ducted split", q: Q, who: "Architect", from: "" }, ANSWER as never);
+    expect(res.ok).toBe(true);
+    const change = update.mock.calls[0][0] as { asks: unknown[]; brief?: unknown };
+    expect(change.asks).toEqual(KEPT);
+    expect(change).not.toHaveProperty("brief");
+    expect(guarded).toHaveBeenCalledWith("asks_at", null);
+  });
+
+  it("says so when someone else answered meanwhile", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, asks: KEPT, asks_at: "2026-11-28T03:00:00.000Z" }) });
+    updated.mockResolvedValue({ data: [], error: null });
+    expect(await answerJobAsk("org", "j-1", KEPT[0], null)).toEqual({ ok: false, reason: "The asks have just changed. Have another look." });
+    expect(guarded).toHaveBeenCalledWith("asks_at", "2026-11-28T03:00:00.000Z");
+  });
+
+  it("shows the ask answered, and the brief due to read it", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP, asks: KEPT }) });
+    const { create, client: c } = client();
+    /* the story hasn't moved: the answer alone has the brief read again */
+    const res = await refreshJobScope("org", "j-1", c);
+    expect(create).toHaveBeenCalledTimes(1);
+    const prompt = (create.mock.calls[0] as unknown as [{ messages: { content: string }[] }])[0].messages[0].content;
+    expect(prompt).toContain("Answered on the job, oldest first:\n- Is it ducted or split? Answer: Ducted. (Architect, by phone, Sat 28 Nov)");
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ asks_stamp: asksStamp(KEPT as never) }));
+    expect(res.ok && res.scope?.asksDue).toBe(false);
+  });
+
+  it("costs no read once the brief has read every answer", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP, asks: KEPT, asks_stamp: asksStamp(KEPT as never) }) });
+    const { create, client: c } = client();
+    const res = await refreshJobScope("org", "j-1", c);
+    expect(create).not.toHaveBeenCalled();
+    expect(res.ok && res.scope?.asks).toEqual([expect.objectContaining({ q: Q, source: "brief", answer: ANSWER })]);
+    expect(res.ok && res.scope?.asksDue).toBe(false);
   });
 });

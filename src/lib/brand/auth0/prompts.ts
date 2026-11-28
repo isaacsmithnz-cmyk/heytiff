@@ -64,6 +64,25 @@ export const LOGIN_PROMPT_TEXT = {
        one nobody can find. Same rule, opposite answer: say it where nothing
        else is saying it. */
     pageTitle: "Sign in to HeyTiff",
+    /* Was: "Wrong email or password", and nothing more (Isaac, 29 November
+       2026, "Yes, fix both"). The phone's one door sends EVERYONE here, new or
+       back, with their email already in the box; somebody new who types a
+       password and presses Continue was told only that it was wrong, on a
+       page that never said they had no account yet.
+
+       A CONSEQUENCE, NOT A CAPTION. It shows only after a press that failed,
+       which is when a newcomer needs the other door, so it is not the
+       standing instruction the no-hint rule cuts. It still says "email or
+       password" and never "no account for that email": the page must not
+       tell a stranger which addresses have one.
+
+       `wrong-email-credentials` is the key a database connection signing in
+       by email gets (auth0/docs, text-customization-prompts/login.md). The
+       tenant echoed it back on the PUT (29 November 2026); the sentence only
+       renders after a failed sign-in, so the page itself is not yet seen
+       saying it. If it ever reads plain "Wrong email or password" again, the
+       key is the other one, `wrong-credentials`. */
+    "wrong-email-credentials": "Wrong email or password. New to HeyTiff? Sign up below.",
   },
 } as const;
 

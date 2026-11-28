@@ -45,7 +45,8 @@ export function ReviewWalk({
         </span>
       </p>
       <p className="qr-kind">
-        <StateWord tone={mismatch ? "wrong" : "look"}>{mismatch ? "Doesn't match" : "Worth a look"}</StateWord>
+        {/* one of the job's asks still open on its To ask (review-asks.ts) */}
+        <StateWord tone={mismatch ? "wrong" : "look"}>{mismatch ? "Doesn't match" : at.kind === "ask" ? "Still to ask" : "Worth a look"}</StateWord>
       </p>
       <p className="qx-askq">{at.words}</p>
       {at.put && <p className="qx-askput">{`On the quote now: ${at.put}`}</p>}

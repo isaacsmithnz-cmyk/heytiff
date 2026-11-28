@@ -110,6 +110,12 @@ async function readRow(orgId: string, jobUuid: string): Promise<ScopeRow | null>
   return data as ScopeRow | null;
 }
 
+/** The job's asks alone, as To ask has them (job-asks.ts): for the quote's
+    check before it's sent, which reads nothing else of the scope. */
+export async function readJobAsks(orgId: string, jobUuid: string): Promise<JobAsk[]> {
+  return asScope(await readRow(orgId, jobUuid))?.asks ?? [];
+}
+
 export async function readStoredJobScope(orgId: string, jobUuid: string): Promise<JobScopeRead | null> {
   const row = await readRow(orgId, jobUuid);
   const scope = asScope(row);

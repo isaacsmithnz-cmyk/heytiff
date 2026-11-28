@@ -7,6 +7,8 @@ import { orgTemplates } from "@/lib/templates/query";
 import { readLines } from "./lines-server";
 import { changeReview, readByHand, saveProposal } from "./lines-job-server";
 import { linesFit, unitSpecsOf } from "./fit-server";
+import { readJobAsks } from "@/lib/workboard/job-scope-server";
+import { isAskFinding, withAsks } from "./review-asks";
 import { PAYMENT_PRESETS } from "./payment";
 import {
   REVIEW_SCHEMA,
@@ -55,7 +57,14 @@ export async function runReview(orgId: string, cardId: string, by: string, clien
   const proposal = byHand.proposal ?? null;
   const stamp = quoteStamp(lines, proposal);
   const prior = byHand.review ?? null;
-  if (prior && prior.stamp === stamp) return { ok: true, review: prior };
+  /* the job's asks still open are in it, as To ask has them now: kept in step with no read */
+  const asks = await readJobAsks(orgId, cardId).catch(() => []);
+  if (prior && prior.stamp === stamp) {
+    const synced = withAsks(prior, asks);
+    if (synced === prior) return { ok: true, review: prior };
+    const kept = await changeReview(orgId, cardId, by, () => synced);
+    return kept.ok ? { ok: true, review: synced } : kept;
+  }
 
   const [fits, specs] = await Promise.all([linesFit(lines, orgId).catch(() => []), unitSpecsOf(lines, orgId).catch(() => new Map())]);
   const rules = ruleFindings({ lines, proposal, client: facts.client, fits });
@@ -93,7 +102,7 @@ export async function runReview(orgId: string, cardId: string, by: string, clien
   /* her read's ids are this check's own, so a kept one from before keeps its */
   const tag = stamp.slice(0, 5);
   const fresh = [...rules, ...read.filter((f) => !(f.block === "payment" && rules.some((r) => r.id === "rule-payment"))).map((f) => ({ ...f, id: `${tag}-${f.id}` }))];
-  const review: QuoteReview = { at: new Date().toISOString(), by, stamp, findings: carried(prior, fresh), usd };
+  const review: QuoteReview = withAsks({ at: new Date().toISOString(), by, stamp, findings: [...carried(prior, fresh), ...(prior?.findings ?? []).filter(isAskFinding)], usd }, asks);
   const saved = await changeReview(orgId, cardId, by, () => review);
   return saved.ok ? { ok: true, review } : saved;
 }
@@ -104,11 +113,14 @@ export async function answerReview(orgId: string, cardId: string, by: string, id
   const choice = pick === "keep" || pick === "open" ? pick : typeof pick === "number" && Number.isInteger(pick) ? pick : null;
   if (!fid || choice === null) return { ok: false, reason: "That answer wasn't understood." };
   const got: { review: QuoteReview | null; problem: string | null } = { review: null, problem: null };
-  const saved = await changeReview(orgId, cardId, by, (r) => {
-    if (!r) {
+  /* an ask joined since the check was kept is answered as the page showed it */
+  const asks = await readJobAsks(orgId, cardId).catch(() => []);
+  const saved = await changeReview(orgId, cardId, by, (kept) => {
+    if (!kept) {
       got.problem = "The quote hasn't been checked.";
-      return r;
+      return kept;
     }
+    const r = withAsks(kept, asks);
     if (choice === "open") return (got.review = reopened(r, fid));
     const next = answered(r, fid, choice, typeof reason === "string" ? reason : "");
     if ("error" in next) {

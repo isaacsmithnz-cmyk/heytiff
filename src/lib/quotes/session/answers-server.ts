@@ -1,11 +1,13 @@
 import "server-only";
 import { buildSettingsOf } from "../build-settings";
-import { addLine, changeLine, readLines, removeLine } from "../lines-server";
+import { addLine, changeLine, namesBySignIn, readLines, removeLine } from "../lines-server";
+import { answerJobAsk, readJobAsks } from "@/lib/workboard/job-scope-server";
+import { answerOf, askId } from "@/lib/jobs/job-asks";
 import { readOrgDay } from "../org-day-server";
 import { readQuoteSettings } from "../settings-query";
 import { answerDeltas, answeredOf, filledQty, typedFill, type Answered, type Priced } from "./answers";
 import { addEvents, holding, readSession, setEventBody, type ThreadEvent } from "./store-server";
-import { bookPrice, isErr, questionOf } from "./tools";
+import { bookPrice, isErr, questionOf, type Question } from "./tools";
 import { linePricer } from "./tools-server";
 
 /* A TAPPED ANSWER, APPLIED (answers.ts says what an answer carries). The
@@ -38,6 +40,24 @@ export async function priceQuestions(orgId: string, jobUuid: string, events: rea
     out[e.id] = { deltas: !isErr(q) && built.ok ? answerDeltas(q, lines, price, hour, built.settings) : [], answered: null };
   }
   return out;
+}
+
+/** One of the job's asks, asked by Tiff and answered here: its answer goes
+    on the job's To ask too, as said on the quote, by whoever answered it
+    (join 3, slice 2). Its words are the answer's own. An ask answered on the
+    job since, or gone, is left as it is; and the quote's answer stands
+    whether or not the job's takes. */
+async function answerOnJob(orgId: string, jobUuid: string, by: string, q: Question, text: string): Promise<void> {
+  if (!q.jobAsk) return;
+  try {
+    const ask = (await readJobAsks(orgId, jobUuid)).find((a) => !a.answer && askId(a.key) === q.jobAsk);
+    if (!ask) return;
+    const name = (await namesBySignIn(orgId, [by]))[by] ?? "";
+    const answer = answerOf({ text, said: name || "Someone", how: "quote", at: new Date().toISOString(), by: name });
+    if (answer) await answerJobAsk(orgId, jobUuid, ask, answer);
+  } catch (err) {
+    console.error("[quote-answer] the job's ask wasn't answered:", err instanceof Error ? err.message : err);
+  }
 }
 
 /** Tiff is working: the tap waits (store-server queueTap). */
@@ -87,6 +107,7 @@ export async function answerQuestion(orgId: string, jobUuid: string, by: string,
   const body = { text: answer.label, answered: eventId, index, question: q.question };
   if (opts.asEvent != null) await setEventBody(orgId, opts.asEvent, body);
   else await addEvents(orgId, session.id, null, [{ kind: "message", author: by, body }]);
+  await answerOnJob(orgId, jobUuid, by, q, answer.label);
   return { ok: true, goOn: answer.goOn === true };
 }
 

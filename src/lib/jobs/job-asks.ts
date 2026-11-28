@@ -19,12 +19,15 @@ import type { ScopeQuestion } from "./job-scope";
    when she quotes. The supplied scope keeps its own question as written,
    and the ask stays answered against it. Pure. */
 
-export type AskHow = "call" | "email" | "site";
+/** How it was said; "quote": picked among Tiff's answers on the quote (slice 2). */
+export type AskHow = "call" | "email" | "site" | "quote";
+/** The answer's tray: how a person can say they were told. */
 export const HOW: readonly { value: AskHow; label: string; said: string }[] = [
   { value: "call", label: "Call", said: "by phone" },
   { value: "email", label: "Email", said: "by email" },
   { value: "site", label: "On site", said: "on site" },
 ];
+const ON_QUOTE = { value: "quote" as AskHow, label: "On the quote", said: "on the quote" };
 /** Who can say, as the answer's tray offers them. */
 export const SAYERS = ["Architect", "Builder", "Customer"] as const;
 
@@ -212,7 +215,7 @@ export function answerOf(raw: unknown): AskAnswer | null {
   const o = obj(raw);
   const words = text(o.text, MAX_ANSWER);
   const said = text(o.said, 60);
-  const how = HOW.some((h) => h.value === o.how) ? (o.how as AskHow) : null;
+  const how = [...HOW, ON_QUOTE].some((h) => h.value === o.how) ? (o.how as AskHow) : null;
   if (!words || !said || !how) return null;
   return { text: words, said, how, at: text(o.at, 40), by: text(o.by, 80) };
 }
@@ -278,7 +281,14 @@ const dayOf = (iso: string, zone?: string): string => {
         .replace(",", "");
 };
 export const howSaid = (how: AskHow): string =>
-  HOW.find((h) => h.value === how)?.said ?? "";
+  [...HOW, ON_QUOTE].find((h) => h.value === how)?.said ?? "";
+
+/** An ask's id among the quote's, as Tiff is handed it: short, and the same while its words are. */
+export function askId(key: string): string {
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = ((h * 33) ^ key.charCodeAt(i)) >>> 0;
+  return `ask-${h.toString(36).slice(0, 6)}`;
+}
 
 /** Who said it, how and when: "Architect, by phone, Fri 28 Nov". */
 export function answerLine(a: AskAnswer, zone?: string): string {
@@ -309,11 +319,12 @@ export function answersWords(kept: readonly KeptAsk[], zone?: string): string {
     .join("\n");
 }
 
-/** The asks still open, for Tiff as she quotes. */
+/** The asks still open, for Tiff as she quotes, each by its id: an ask
+    she asks the person carries it, and its answer goes to the job. */
 export const openWords = (asks: readonly JobAsk[]): string =>
   asks
     .filter((a) => !a.answer)
-    .map((a) => `- ${a.q}${a.who ? ` (${a.who})` : ""}`)
+    .map((a) => `- [${askId(a.key)}] ${a.q}${a.who ? ` (${a.who})` : ""}`)
     .join("\n");
 
 /** The tray's "who said it": the three, and the ask's own when it's another. */

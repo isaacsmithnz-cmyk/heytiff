@@ -40,6 +40,8 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
        dropped, and she fitted 2.5 h to reach it: hours nobody said */
     "- Old equipment coming out always has one line for decommissioning and removal, the kit's where a kit put it on: ask what they allow for it, never research it. A dollar figure goes on that line as their price (source said, sell_each_cents). Hours they give go on as labour. Never change hours to reach a dollar figure.",
     "Never guess where you can ask, and never leave a part off because nobody said it: a part the job needs and nobody priced is an unknown line, not a missing one.",
+    /* join 3, slice 2 (Isaac, 29 November 2026: "Yes, build it" to the asks-and-answers mock) */
+    "- The job's Still to ask (Read the job) are its own open questions, each with its id in square brackets, and what's Answered on the job's To ask is the person's word. Ask one (ask) only where its answer changes the price, in your words, with its answers priced, and give it job_ask with its id: the answer goes on the job too. Never ask one again that's answered, and never ask your own question that's one of them. One you don't ask, price on what the drawings show; it's raised as the quote goes out.",
     "",
     "HOW TO BUILD",
     "- Read the quote first (read_quote): it may have lines already, from a person or from you on an earlier turn.",

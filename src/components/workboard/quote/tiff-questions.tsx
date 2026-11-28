@@ -30,6 +30,8 @@ export type Ask = {
   deltas: (number | null)[];
   /** your answer: tapped, typed, or from your message */
   done: { label: string; typed: boolean } | null;
+  /** one of the job's asks on its To ask, by its id (join 3): answered here, it's answered there */
+  jobAsk?: string;
 };
 
 /** A price difference as an answer shows it: nothing for none. */
@@ -66,6 +68,7 @@ export function AskCard({
   return (
     <div className={`qx-card qx-ask qx-now${large ? " qx-now--large" : ""}`}>
       <p className="qx-step">{step}</p>
+      {ask.jobAsk && <p className="qx-askfrom">From the job&rsquo;s To ask</p>}
       <p className="qx-askq">{ask.question}</p>
       {changing && ask.done ? <p className="qx-askput">{`Your answer: ${ask.done.label}`}</p> : ask.put && <p className="qx-askput">{`On the quote now: ${ask.put}`}</p>}
       <div className="qx-answers">

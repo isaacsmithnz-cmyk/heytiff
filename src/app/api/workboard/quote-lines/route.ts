@@ -1,4 +1,6 @@
 import { auth0 } from "@/lib/auth0";
+import { readJobAsks } from "@/lib/workboard/job-scope-server";
+import { withAsks } from "@/lib/quotes/review-asks";
 import { can } from "@/lib/permissions-server";
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { addLine, changeLine, copyOption, namesBySignIn, readChanges, readEngine, readLines, removeLine, setEngine, undoChange } from "@/lib/quotes/lines-server";
@@ -78,10 +80,12 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
   /* the business's own task hours, beside each option's (slice 8.1) */
   const options = Math.max(0, ...lines.map((l) => l.optionIndex + 1));
   const tasks = Array.from({ length: options }, (_, i) => taskCheck(lines.filter((l) => l.optionIndex === i), settings.taskHours, day.hours?.hours ?? null));
-  const [names, fits, coolKw] = await Promise.all([
+  const [names, fits, coolKw, asks] = await Promise.all([
     namesBySignIn(orgId, [...changes.map((c) => c.madeBy), ...lines.map((l) => l.updatedBy), userId, ...(byHand.proposal?.approvedBy ? [byHand.proposal.approvedBy] : [])]),
     linesFit(lines, orgId).catch(() => []),
     coolingOf(lines, orgId).catch((): Record<string, number> => ({})),
+    /* the job's asks still open, in the check as To ask has them now (review-asks.ts) */
+    money && byHand.review ? readJobAsks(orgId, jobUuid).catch(() => []) : Promise.resolve([]),
   ]);
   return {
     ok: true as const,
@@ -121,7 +125,7 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     approved: byHand.proposal ? approvalStands(byHand.proposal, lines.map((l) => l.updatedAt)) : false,
     /* Tiff's check before it's marked ready to send, and the quote's
        fingerprint now: a check made of anything else is run again (review.ts) */
-    review: money ? (byHand.review ?? null) : null,
+    review: money && byHand.review ? withAsks(byHand.review, asks) : null,
     reviewStamp: quoteStamp(lines, byHand.proposal ?? null),
     noteLibrary: templates?.quoteNotes ?? [],
     paymentTerms: templates?.paymentTerms ?? null,

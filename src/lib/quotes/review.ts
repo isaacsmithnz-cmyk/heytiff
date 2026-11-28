@@ -17,7 +17,8 @@ import { PAYMENT_PRESETS, type PaymentPreset } from "./payment";
    goes on the paper under Qualifications. The fixes go to her as one
    message, and anything changed after the check needs it again. Pure. */
 
-export type ReviewKind = "mismatch" | "look";
+/** "ask": one of the job's asks still open on its To ask (review-asks.ts) */
+export type ReviewKind = "mismatch" | "look" | "ask";
 export type ReviewTab = "proposal" | "breakdown";
 /** a fix: its button's words, and what's done. "op:payment:<preset>" is
     done here; anything else is what Tiff is asked to do */
@@ -88,7 +89,7 @@ export function findingOf(raw: unknown, lineIds?: ReadonlySet<string>): ReviewFi
   const picked = typeof o.picked === "number" && Number.isInteger(o.picked) && o.picked >= 0 && o.picked < answers.length ? o.picked : null;
   return {
     id: text(o.id, 40) || `f${Math.abs(hash(topic + words)).toString(36)}`,
-    kind: o.kind === "mismatch" ? "mismatch" : "look",
+    kind: o.kind === "mismatch" ? "mismatch" : o.kind === "ask" ? "ask" : "look",
     option,
     topic,
     words,
@@ -199,7 +200,7 @@ export function paymentFixOf(f: ReviewFinding): PaymentPreset | null {
 /** Everything picked to fix that Tiff does, as one message to her. */
 export function fixesMessage(r: QuoteReview): string {
   const asks = r.findings
-    .filter((f) => f.state === "fix" && f.picked !== null && !paymentFixOf(f))
+    .filter((f) => f.state === "fix" && f.picked !== null && !paymentFixOf(f) && !f.answers[f.picked]!.fix.startsWith("op:"))
     .map((f, i) => `${i + 1}) ${f.option === null ? "" : `Option ${f.option + 1}: `}${f.answers[f.picked!]!.fix}`);
   return asks.length ? `From the check before it's marked ready to send, fix these:\n${asks.join("\n")}` : "";
 }
@@ -222,11 +223,12 @@ export function qualificationsOf(_r: QuoteReview | null): string[] {
     every time. I've done 3 rounds now": each check forgot the fixes before). */
 export const MAX_FIXED = 24;
 export function carried(prior: QuoteReview | null, fresh: ReviewFinding[]): ReviewFinding[] {
-  const kept = (prior?.findings ?? []).filter((f) => f.state === "kept");
+  /* the job's asks are the job's, kept in step by review-asks.ts withAsks, not here */
+  const kept = (prior?.findings ?? []).filter((f) => f.state === "kept" && f.kind !== "ask");
   const keptTopics = new Set(kept.map((f) => f.topic.toLowerCase()));
   const now = fresh.filter((f) => !keptTopics.has(f.topic.toLowerCase())).slice(0, MAX_FINDINGS);
   const ids = new Set([...kept, ...now].map((f) => f.id));
-  const fixed = (prior?.findings ?? []).filter((f) => f.state === "sent" && !ids.has(f.id)).slice(-MAX_FIXED);
+  const fixed = (prior?.findings ?? []).filter((f) => f.state === "sent" && f.kind !== "ask" && !ids.has(f.id)).slice(-MAX_FIXED);
   return [...kept, ...fixed, ...now];
 }
 

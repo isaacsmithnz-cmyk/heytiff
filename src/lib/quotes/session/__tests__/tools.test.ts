@@ -592,3 +592,19 @@ it("asks for a VRF kit with its heads and the run's lengths", () => {
   expect(SESSION_TOOLS.find((t) => t.name === "add_kit")!.input_schema.properties).toHaveProperty("heads");
 });
 
+
+describe("a question that's one of the job's asks (join 3, slice 2)", () => {
+  it("keeps the ask's id as she gives it, and nothing that isn't one", () => {
+    const q = questionOf({ question: "Is kitchen exhaust ours?", job_ask: "ask-3f2a9c", answers: [{ label: "Ours", changes: [], go_on: false }] });
+    expect(!isErr(q) && q.jobAsk).toBe("ask-3f2a9c");
+    const kept = questionOf(JSON.parse(JSON.stringify(q)));
+    expect(!isErr(kept) && kept.jobAsk).toBe("ask-3f2a9c");
+    const mine = questionOf({ question: "Pipe run?", job_ask: "drop table", answers: [] });
+    expect(!isErr(mine) && "jobAsk" in mine).toBe(false);
+  });
+
+  it("is offered to her on ask", () => {
+    const ask = SESSION_TOOLS.find((t) => t.name === "ask")!;
+    expect(Object.keys((ask.input_schema as { properties: Record<string, unknown> }).properties)).toContain("job_ask");
+  });
+});

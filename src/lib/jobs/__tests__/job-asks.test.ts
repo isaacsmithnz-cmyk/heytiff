@@ -1,4 +1,6 @@
 import {
+  askId,
+  openWords,
   answerLine,
   answerOf,
   answersWords,
@@ -190,5 +192,17 @@ describe("an answer", () => {
     ]);
     expect(sayerFor("Client")).toBe("Customer");
     expect(sayerFor("")).toBe("Architect");
+  });
+});
+
+describe("on the quote (slice 2)", () => {
+  it("hands Tiff each open ask by its id, and none answered", () => {
+    const asks = asksOf(supplied.slice(1, 2), [], [{ key: "x", q: "Done?", who: "", from: "", answer }]);
+    expect(openWords(asks)).toBe(`- [${askId(asks[0].key)}] ${supplied[1].q} (Architect)`);
+  });
+
+  it("keeps an answer picked on the quote, said as on the quote", () => {
+    const a = answerOf({ ...answer, how: "quote", said: "Isaac Smith" });
+    expect(a && answerLine(a, "Australia/Sydney")).toBe("Isaac Smith, on the quote, Sat 28 Nov");
   });
 });

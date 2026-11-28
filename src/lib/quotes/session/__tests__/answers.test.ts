@@ -14,6 +14,14 @@ jest.mock("../../lines-server", () => ({
   changeLine: (...a: unknown[]) => (changeLine as jest.Mock)(...a),
   addLine: (...a: unknown[]) => (addLine as jest.Mock)(...a),
   removeLine: (...a: unknown[]) => (removeLine as jest.Mock)(...a),
+  namesBySignIn: async () => ({ "u-isaac": "Isaac Smith" }),
+}));
+/* the job's asks (join 3, slice 2): one asked on the quote is answered there too */
+const readJobAsks = jest.fn(async (): Promise<unknown[]> => []);
+const answerJobAsk = jest.fn(async () => ({ ok: true }));
+jest.mock("@/lib/workboard/job-scope-server", () => ({
+  readJobAsks: () => readJobAsks(),
+  answerJobAsk: (...a: unknown[]) => (answerJobAsk as jest.Mock)(...a),
 }));
 const readSession = jest.fn();
 const addEvents = jest.fn(async () => undefined);
@@ -105,6 +113,20 @@ describe("a tapped answer", () => {
     const asked = [{ id: 7, turnId: "t1", kind: "question" as const, author: "tiff", at: "", body: research as unknown as Record<string, unknown> }];
     expect(await answerQuestion("org", "job", "u", 7, 0, asked)).toEqual({ ok: true, goOn: true });
     expect(await answerQuestion("org", "job", "u", 7, 1, asked)).toEqual({ ok: true, goOn: false });
+  });
+
+  it("answers the job's ask it's one of, as said on the quote by whoever tapped it", async () => {
+    const { askId } = jest.requireActual("@/lib/jobs/job-asks");
+    const ask = { key: "phase board", q: "Single or three phase?", who: "Builder", from: "", source: "supplied", answer: null };
+    readJobAsks.mockResolvedValue([ask]);
+    answerJobAsk.mockClear();
+    const linked = [{ ...events[0], body: { ...phase, jobAsk: askId(ask.key) } as unknown as Record<string, unknown> }];
+    expect(await answerQuestion("org", "job", "u-isaac", 5, 1, linked)).toEqual({ ok: true, goOn: false });
+    expect(answerJobAsk).toHaveBeenCalledWith("org", "job", ask, expect.objectContaining({ text: "Three phase", said: "Isaac Smith", how: "quote", by: "Isaac Smith" }));
+    /* her own question leaves the job's alone */
+    answerJobAsk.mockClear();
+    await answerQuestion("org", "job", "u-isaac", 5, 0, events);
+    expect(answerJobAsk).not.toHaveBeenCalled();
   });
 
   it("waits while Tiff is working, and is answered once", async () => {

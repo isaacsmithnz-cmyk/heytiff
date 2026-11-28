@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { auth0 } from "./lib/auth0";
 import { INVITEE_HINT_COOKIE, clearInviteeHint, hintedLoginUrl } from "./lib/invite-hint";
+import { SIGN_IN_AGAIN_COOKIE, clearSignInAgain, signInAgain } from "./lib/sign-in-again";
 
 // Login gate only (optimistic, per Next 16 proxy guidance). Fine-grained HQ
 // staff authorization (the HQ_USER_IDS allowlist → 404) lives in the /hq layout,
@@ -112,6 +113,10 @@ export async function proxy(request: NextRequest) {
   const hinted = hintedLoginUrl(request);
   if (hinted) return NextResponse.redirect(hinted);
 
+  /* A sign-in that came back without its proof is started again, once (lib/sign-in-again.ts). */
+  const again = signInAgain(request);
+  if (again) return again;
+
   /* A SERVER ACTION ISN'T A VISIT. Next reads any cookie the proxy sets on
      an action as the action changing it, answers "revalidated", and the
      page is drawn again on the server and every link on it fetched again.
@@ -130,6 +135,9 @@ export async function proxy(request: NextRequest) {
     // one sign-in has now completed; the hint was for that one only
     if (path === "/auth/callback" && request.cookies.has(INVITEE_HINT_COOKIE)) {
       clearInviteeHint(authResponse);
+    }
+    if (path === "/auth/callback" && request.cookies.has(SIGN_IN_AGAIN_COOKIE)) {
+      clearSignInAgain(authResponse);
     }
     return authResponse;
   }

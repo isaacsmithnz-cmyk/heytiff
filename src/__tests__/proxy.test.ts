@@ -240,6 +240,53 @@ describe("the invitee's address after the password screen", () => {
   });
 });
 
+/* Isaac, 29 November 2026: "I've just signed into TIFF and it brought me to
+   the website instead of to my portal. Then it makes me sign in again." A
+   sign-in that came back without its proof is started again from this
+   browser, once, and never loops through Auth0 (lib/sign-in-again). */
+describe("a sign-in that came back without its proof", () => {
+  const at = (url: string, again?: string) =>
+    new NextRequest(url, { headers: { host: "go.hey-tiff.com", ...(again ? { cookie: `ht_again=${again}` } : {}) } });
+  const where = (res: Response) => new URL(res.headers.get("location") ?? "").pathname + new URL(res.headers.get("location") ?? "").search;
+
+  test("first asks the browser to keep a cookie", async () => {
+    const res = await proxy(at("https://go.hey-tiff.com/signing-in"));
+    expect(where(res)).toBe("/signing-in?probe=1");
+    expect(res.cookies.get("ht_again")?.value).toBe("1");
+    expect(middlewareSpy).not.toHaveBeenCalled();
+  });
+
+  test("a browser that kept it signs in again, on this host", async () => {
+    const res = await proxy(at("https://go.hey-tiff.com/signing-in?probe=1", "1"));
+    expect(res.headers.get("location")).toBe("https://go.hey-tiff.com/auth/login");
+    expect(res.cookies.get("ht_again")?.value).toBe("2");
+  });
+
+  test("a browser that keeps no cookies goes to the front page, never round Auth0", async () => {
+    const res = await proxy(at("https://go.hey-tiff.com/signing-in?probe=1"));
+    expect(where(res)).toBe("/");
+  });
+
+  test("a second failure goes to the front page: it is started again once, not forever", async () => {
+    const res = await proxy(at("https://go.hey-tiff.com/signing-in", "2"));
+    expect(where(res)).toBe("/");
+    expect(res.cookies.get("ht_again")?.maxAge).toBe(0);
+  });
+
+  test("the completed sign-in clears it", async () => {
+    const res = await proxy(at("https://go.hey-tiff.com/auth/callback?code=x&state=y", "2"));
+    const gone = res.cookies.get("ht_again");
+    expect(gone?.value).toBe("");
+    expect(gone?.maxAge).toBe(0);
+  });
+
+  test("another host is moved to the canonical one first", async () => {
+    const res = await proxy(req("https://www.hey-tiff.com/signing-in", "www.hey-tiff.com"));
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe("https://go.hey-tiff.com/signing-in");
+  });
+});
+
 /* Next reads a cookie the proxy sets on a server action as the action
    changing it: the answer says "revalidated", and the open page is drawn
    again and every link on it fetched again. The session's rolling cookie

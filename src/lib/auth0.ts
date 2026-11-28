@@ -85,12 +85,15 @@ export async function ensureStaffCard(
    which is what a person sees when /auth/callback arrives without the
    transaction cookie that /auth/login set: the sign-in was started on
    another host (see canonicalHostRedirect in proxy.ts), or the login screen
-   sat open past the cookie's hour, or the URL is a stale one from history.
-   None of those is broken — the sign-in just has to be started again, from
-   here. So send them to the front door, whose Sign in button starts a fresh
-   transaction on this host; Auth0 still holds their session, so it is one
-   click and no password. The door, not /auth/login: with cookies blocked
-   outright, that would loop through Auth0 forever.
+   sat open past the cookie's hour, or it came back in another browser than
+   the one it began in, or the URL is a stale one from history. None of those
+   is broken — the sign-in just has to be started again, from here, and Auth0
+   still holds their session, so it needs no password. So it is started
+   again, once: /signing-in (lib/sign-in-again.ts), which falls back to the
+   front page when cookies are blocked or the second go fails too, so it can
+   never loop through Auth0. Not `/` straight away: since the front page went
+   loud, that put someone who had just signed in on the website, asked to sign
+   in again (Isaac, 29 November 2026).
 
    Every OTHER callback failure keeps the SDK's default — a code exchange
    that fails will fail again, and a redirect would only hide it.
@@ -112,7 +115,8 @@ export async function onCallback(
   const { NextResponse } = await import("next/server");
   const base = process.env.APP_BASE_URL ?? ctx.appBaseUrl ?? "/";
   if (error && NO_TRANSACTION_CODES.has(error.code)) {
-    return NextResponse.redirect(new URL("/", base));
+    /* lib/sign-in-again's SIGN_IN_AGAIN_PATH, written out: that module loads next/server, which this one may not at import (the test holds them equal) */
+    return NextResponse.redirect(new URL("/signing-in", base));
   }
   if (error) return new NextResponse(error.message, { status: 500 });
   return NextResponse.redirect(new URL(ctx.returnTo || "/", base));

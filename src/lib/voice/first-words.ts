@@ -61,8 +61,10 @@ export const firstWordsUrl = (n: number) => `/brand/tiff-voice/first-words/${Str
 const REPLY =
   /^(yes|yeah|yep|yup|no|nah|nope|ok|okay|sure|thanks|thank you|cheers|ta|great|perfect|good|done|sounds good|that's all|thats all|that's it|thats it|all good|go ahead|do it)\b/i;
 
+/* the kit itself is a manuals question, whatever number comes with it (Isaac, 29 November 2026: "how many units I can
+   put off a 140 PUMY outdoor" got "Let me look back through the notes", the 140 taken for a job) */
 const MANUALS =
-  /\b(manuals?|specs?|specifications?|data ?sheets?|install(ation|ing)?|commission(ing)?|clearances?|wiring|wired?|fault|faults|error|errors|codes?|flashing|blinking|model|models|refrigerant|gas charge|pressures?|isolator|breaker|reset|[a-z]{1,2}\d{1,3})\b/i;
+  /\b(manuals?|specs?|specifications?|data ?sheets?|install(ation|ing)?|commission(ing)?|clearances?|wiring|wired?|fault|faults|error|errors|codes?|flashing|blinking|model|models|refrigerant|gas charge|pressures?|isolator|breaker|reset|outdoors?|indoors?|units?|heads?|kw|kilowatts?|ducted|splits?|cassettes?|multi|pumy|vrf|vrv|capacity|pipes?|piping|pipework|[a-z]{1,2}\d{1,3})\b/i;
 const MONEY = /\b(quotes?|quoted|quoting|price|prices|priced|pricing|cost|costs|costing|how much|invoices?|invoiced|margin|markup|profit|dollars?|bucks)\b|\$/i;
 const JOB =
   /\b(jobs?|booked|booking|bookings|schedule|scheduled|customers?|clients?|address|site|visit|visits|today|tomorrow|yesterday|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|who's|whos|who is|notes?|\d{3,5})\b/i;

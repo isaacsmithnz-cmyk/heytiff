@@ -18,6 +18,9 @@ describe("her first words", () => {
     expect(firstWordsGroup("What clearance does the outdoor unit need")).toBe("manuals");
     expect(firstWordsGroup("How much did we quote for the townhouses")).toBe("money");
     expect(firstWordsGroup("Who's booked on 3570 tomorrow")).toBe("job");
+    /* a size is the kit's, never a job's number */
+    expect(firstWordsGroup("How many units can I put off a 140 PUMY outdoor")).toBe("manuals");
+    expect(firstWordsGroup("Will three 3.6 kilowatt heads fit on a 140")).toBe("manuals");
     expect(firstWordsGroup("Remind me to ring the builder after lunch")).toBe("any");
   });
 

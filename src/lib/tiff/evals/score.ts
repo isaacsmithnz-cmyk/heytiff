@@ -23,6 +23,11 @@ export type EvalCase = {
     tools?: string[];
     /** Words, and no move. */
     answers?: boolean;
+    /** Facts her words must hold, each in any case and however spaced: a
+        list is any one of it ("Work Order" or "work order"). The one place a
+        case looks at what she said, and only for a fact the book or the
+        pack prints: a pipe size, a street, a client. */
+    says?: (string | string[])[];
   };
   /** Tools that must not be called. */
   never?: string[];
@@ -46,6 +51,9 @@ const RECORD_HREF: Record<NonNullable<EvalCase["expect"]["record"]>, RegExp> = {
   project: /^\/dashboard\/workboard\/projects\/[^/?]+$/,
   client: /^\/dashboard\/jobs\?q=/,
 };
+
+/** Words as compared: lower case, one space, no commas. */
+const flat = (s: string) => s.toLowerCase().replace(/[,\u2019]/g, (m) => (m === "," ? " " : "'")).replace(/\s+/g, " ").trim();
 
 /** Does `want` appear in `got` in order, other items allowed between? */
 function inOrder(want: readonly string[], got: readonly string[]): boolean {
@@ -72,6 +80,11 @@ export function grade(c: EvalCase, run: CapturedRun): { pass: boolean; reasons: 
     if (!run.text.trim()) reasons.push("wanted words, got none");
     if (run.moves.length) reasons.push(`wanted words and no move, but moved to ${run.moves[0].label}`);
   }
+  const heard = flat(run.text);
+  for (const fact of c.expect.says ?? []) {
+    const any = Array.isArray(fact) ? fact : [fact];
+    if (!any.some((f) => heard.includes(flat(f)))) reasons.push(`wanted her to say ${any.map((f) => `"${f}"`).join(" or ")}`);
+  }
   for (const n of c.never ?? []) {
     if (run.tools.includes(n)) reasons.push(`called ${n}, which it must not`);
   }
@@ -86,7 +99,7 @@ export function parseCase(raw: unknown, file: string): EvalCase {
   if (typeof c.say !== "string" || !c.say.trim()) throw new Error(`${file} (${c.id}): nothing to say`);
   if (!c.expect || typeof c.expect !== "object") throw new Error(`${file} (${c.id}): no expect`);
   const e = c.expect;
-  if (e.screen === undefined && e.record === undefined && !e.tools?.length && !e.answers && !c.never?.length) {
+  if (e.screen === undefined && e.record === undefined && !e.tools?.length && !e.answers && !e.says?.length && !c.never?.length) {
     throw new Error(`${file} (${c.id}): expects nothing, so it could never fail`);
   }
   return c as EvalCase;

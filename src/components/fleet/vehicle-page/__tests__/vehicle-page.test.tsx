@@ -457,12 +457,20 @@ describe("Add", () => {
 });
 
 describe("Actions", () => {
-  it("offers Change driver first, then the status and the photo, and Remove vehicle last, in red", async () => {
+  it("offers Edit details first, then the driver, the status and the photo, and Remove vehicle last, in red", async () => {
     draw(managerData());
     await user().click(screen.getByRole("button", { name: /^Actions/ }));
     const items = screen.getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Change driver", "Change status", "Change photo", "Remove vehicle"]);
-    expect(items[3]).toHaveClass("pt-menu-item--danger");
+    expect(items.map((i) => i.textContent)).toEqual(["Edit details", "Change driver", "Change status", "Change photo", "Remove vehicle"]);
+    expect(items[4]).toHaveClass("pt-menu-item--danger");
+  });
+
+  it("Edit details opens the vehicle form filled in", async () => {
+    draw(managerData());
+    const u = user();
+    await u.click(screen.getByRole("button", { name: /^Actions/ }));
+    await u.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    expect(screen.getByText("The vehicle form, filled in for Hilux")).toBeInTheDocument();
   });
 
   it("changes the driver through today's assignment, the pool included", async () => {

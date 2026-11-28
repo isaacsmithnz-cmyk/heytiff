@@ -43,8 +43,8 @@ import { Documents, Fuel, Issues, Money, Overview, Service, type Doors, type Pag
    Hiace. And then the license plate in a New South Wales or Australian
    license plate shape next to it"), and one grey line: the year, the
    nickname, who drives it, and its status as a dot and a word. Add (Fuel,
-   Kilometres, Service, Issue, Document ›) and Actions (Change driver,
-   Change status, Change photo, then Remove vehicle in red, last). Under it
+   Kilometres, Service, Issue, Document ›) and Actions (Edit details, Change
+   driver, Change status, Change photo, then Remove vehicle in red, last). Under it
    the sections, kept in the address as `?tab=` (replaced, not pushed, as
    the job page keeps its own).
 
@@ -222,9 +222,13 @@ export function VehiclePage({
       return { key: k, label: ADD_WORD[k], disabled: !can.ok, hint: can.ok ? undefined : vehicle.status === "sold" ? "Sold" : "Paused while off road" };
     });
 
-  /* Actions is what's done to the vehicle itself (rule 53): who drives it,
-     its status, its photo, then what ends it, in red */
+  /* Actions is what's done to the vehicle itself (rule 53): its details
+     (make, model, plate, year, nickname, schedule), who drives it, its
+     status, its photo, then what ends it, in red. Edit details came back
+     here after the Details section went (#1255) and took the form's only
+     door with it, bar Service's Edit schedule. */
   const actionItems: MenuItem[] = [
+    { key: "edit", label: "Edit details" },
     { key: "driver", label: "Change driver" },
     { key: "status", label: "Change status" },
     { key: "photo", label: "Change photo" },
@@ -237,7 +241,8 @@ export function VehiclePage({
   ];
 
   const onAction = (key: string) => {
-    if (key === "driver" || key === "status") setMenu(key);
+    if (key === "edit") setOver({ t: "form" });
+    else if (key === "driver" || key === "status") setMenu(key);
     else if (key === "photo") photoInput.current?.click();
     else if (key === "remove") setOver({ t: "remove" });
   };

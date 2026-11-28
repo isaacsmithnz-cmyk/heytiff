@@ -41,13 +41,16 @@ export type AskAnswer = {
   /** who saved it */
   by: string;
 };
-/** An ask as it's kept, once something's been done with it. */
+/** Asked by email from the job (slice 3): when, to whom, by whom. */
+export type AskAsked = { at: string; to: string; by: string };
+/** An ask as it's kept, once something's been done with it: answered, asked, or both. */
 export type KeptAsk = {
   key: string;
   q: string;
   who: string;
   from: string;
-  answer: AskAnswer;
+  answer?: AskAnswer;
+  asked?: AskAsked;
 };
 
 /** Where an ask came from: the supplied scope, the brief, or both. */
@@ -60,6 +63,7 @@ export type JobAsk = {
   from: string;
   source: AskSource;
   answer: AskAnswer | null;
+  asked?: AskAsked | null;
 };
 
 const STOP = new Set(
@@ -135,7 +139,7 @@ export function asksOf(
     brief.map((s) => s.q),
   );
   const briefOf = new Map([...same].map(([j, i]) => [i, j]));
-  const asks: Omit<JobAsk, "answer">[] = [
+  const asks: Omit<JobAsk, "answer" | "asked">[] = [
     ...supplied.map((s, i) => {
       const twin = briefOf.has(i) ? brief[briefOf.get(i)!] : null;
       return {
@@ -183,11 +187,12 @@ export function asksOf(
     answerOf.set(i, left[at]);
     placed.add(at);
   }
+  /* an ask that's kept goes by the key it's kept under, so what's done to it next finds it */
   return [
-    ...unique.map((a, i) => ({
-      ...a,
-      answer: answerOf.get(i)?.answer ?? null,
-    })),
+    ...unique.map((a, i) => {
+      const k = answerOf.get(i);
+      return { ...a, key: k?.key ?? a.key, answer: k?.answer ?? null, asked: k?.asked ?? null };
+    }),
     ...left
       .filter((_, at) => !placed.has(at))
       .map((k) => ({
@@ -196,7 +201,8 @@ export function asksOf(
         who: k.who,
         from: k.from,
         source: "brief" as AskSource,
-        answer: k.answer,
+        answer: k.answer ?? null,
+        asked: k.asked ?? null,
       })),
   ];
 }
@@ -220,49 +226,63 @@ export function answerOf(raw: unknown): AskAnswer | null {
   return { text: words, said, how, at: text(o.at, 40), by: text(o.by, 80) };
 }
 
-/** The job's kept asks, as stored, made safe. */
+/** When an ask was asked, as kept, made safe; null when it wasn't. */
+export function askedOf(raw: unknown): AskAsked | null {
+  const o = obj(raw);
+  const at = text(o.at, 40);
+  return at ? { at, to: text(o.to, 200), by: text(o.by, 80) } : null;
+}
+
+/** The job's kept asks, as stored, made safe: each answered, asked, or both. */
 export function keptOf(raw: unknown): KeptAsk[] {
   return (Array.isArray(raw) ? raw : [])
-    .map((x) => {
+    .map((x): KeptAsk | null => {
       const o = obj(x);
       const q = text(o.q, 400);
       const answer = answerOf(o.answer);
-      return q && answer
-        ? {
-            key: text(o.key, 200) || askKey(q),
-            q,
-            who: text(o.who, 60),
-            from: text(o.from, 120),
-            answer,
-          }
-        : null;
+      const asked = askedOf(o.asked);
+      if (!q || (!answer && !asked)) return null;
+      return {
+        key: text(o.key, 200) || askKey(q),
+        q,
+        who: text(o.who, 60),
+        from: text(o.from, 120),
+        ...(answer ? { answer } : {}),
+        ...(asked ? { asked } : {}),
+      };
     })
     .filter((k): k is KeptAsk => k !== null)
     .slice(-MAX_KEPT);
 }
 
-/** The kept list with one ask answered (again): an earlier answer to it gives way. */
-export function withAnswer(
-  kept: readonly KeptAsk[],
-  ask: Pick<JobAsk, "key" | "q" | "who" | "from">,
-  answer: AskAnswer,
-): KeptAsk[] {
-  return [
-    ...kept.filter((k) => k.key !== ask.key),
-    { key: ask.key, q: ask.q, who: ask.who, from: ask.from, answer },
-  ].slice(-MAX_KEPT);
+type AskRef = Pick<JobAsk, "key" | "q" | "who" | "from">;
+/** One kept ask changed, made if it isn't kept yet; dropped once nothing's left on it. */
+function changed(kept: readonly KeptAsk[], ask: AskRef, change: (k: KeptAsk) => KeptAsk): KeptAsk[] {
+  const was = kept.find((k) => k.key === ask.key) ?? { key: ask.key, q: ask.q, who: ask.who, from: ask.from };
+  const now = change(was);
+  return [...kept.filter((k) => k.key !== ask.key), ...(now.answer || now.asked ? [now] : [])].slice(-MAX_KEPT);
 }
-/** The kept list with an answer taken back (Undo). */
-export const withoutAnswer = (
-  kept: readonly KeptAsk[],
-  key: string,
-): KeptAsk[] => kept.filter((k) => k.key !== key);
+
+/** The kept list with one ask answered (again): an earlier answer to it gives way. */
+export function withAnswer(kept: readonly KeptAsk[], ask: AskRef, answer: AskAnswer): KeptAsk[] {
+  return changed(kept, ask, (k) => ({ ...k, answer }));
+}
+/** The kept list with an answer taken back (Undo); when it was asked, it stays asked. */
+export function withoutAnswer(kept: readonly KeptAsk[], key: string): KeptAsk[] {
+  const k = kept.find((x) => x.key === key);
+  return k ? changed(kept, k, ({ answer: _gone, ...rest }) => rest) : [...kept];
+}
+/** The kept list with these asks asked, by email to someone. */
+export function withAsked(kept: readonly KeptAsk[], asks: readonly AskRef[], asked: AskAsked): KeptAsk[] {
+  return asks.reduce<KeptAsk[]>((list, a) => changed(list, a, (k) => ({ ...k, asked })), [...kept]);
+}
 
 /** What the brief's writer last read of the answers: a new or changed
-    answer moves it, and the brief is due a read. "" when there are none. */
+    answer moves it, and the brief is due a read. "" when there are none.
+    Asking moves nothing: the brief waits for what's said. */
 export const asksStamp = (kept: readonly KeptAsk[]): string =>
   kept
-    .map((k) => `${k.key}@${k.answer.at}`)
+    .flatMap((k) => (k.answer ? [`${k.key}@${k.answer.at}`] : []))
     .sort()
     .join("|");
 
@@ -310,12 +330,10 @@ export function askWhere(a: Pick<JobAsk, "from" | "source">): string {
 
 /** The answers, for the brief's writer and for Tiff as she quotes, oldest first. */
 export function answersWords(kept: readonly KeptAsk[], zone?: string): string {
-  return [...kept]
+  return kept
+    .flatMap((k) => (k.answer ? [{ q: k.q, answer: k.answer }] : []))
     .sort((a, b) => a.answer.at.localeCompare(b.answer.at))
-    .map(
-      (k) =>
-        `- ${k.q} Answer: ${k.answer.text} (${answerLine(k.answer, zone)})`,
-    )
+    .map((k) => `- ${k.q} Answer: ${k.answer.text} (${answerLine(k.answer, zone)})`)
     .join("\n");
 }
 
@@ -337,3 +355,101 @@ export function sayersFor(who: string): string[] {
 /** Who the tray starts on: whoever the ask is for, else the architect. */
 export const sayerFor = (who: string): string =>
   who === "Client" ? "Customer" : who || SAYERS[0];
+
+/* ── ASKING THEM (slice 3): one email of a person's open asks, drafted here,
+   sent only on Send, from the job as its documents are ── */
+
+/** "Asked Sat 29 Nov, by email, to Jo Bloggs". */
+export function askedLine(a: AskAsked, zone?: string): string {
+  return ["Asked", [dayOf(a.at, zone), "by email", a.to ? `to ${a.to}` : ""].filter(Boolean).join(", ")].join(" ");
+}
+
+/** Who an ask is for, as a button says it: "the architect", "the customer". */
+export function whoWord(who: string): string {
+  const w = who.trim().toLowerCase();
+  return w === "client" ? "the customer" : w ? `the ${w}` : "";
+}
+
+/** The asks each person can be asked by email: open, not yet asked, by who
+    they're for, in the list's order. An ask for nobody named isn't offered. */
+export function toAskBy(asks: readonly JobAsk[]): { who: string; asks: JobAsk[] }[] {
+  const out = new Map<string, JobAsk[]>();
+  for (const a of asks) {
+    if (a.answer || a.asked || !a.who.trim()) continue;
+    const who = a.who.trim();
+    out.set(who, [...(out.get(who) ?? []), a]);
+  }
+  return [...out].map(([who, list]) => ({ who, asks: list }));
+}
+
+const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const countWord = (n: number) => COUNT[n] ?? String(n);
+
+/** The email, drafted: a line on what we're pricing, each ask numbered with
+    the sheet it rests on, and who it's from. The person changes any of it. */
+export function askDraft(input: { asks: readonly Pick<JobAsk, "q" | "from">[]; number: string | null; site: string | null; sender: string | null; business: string | null }): { subject: string; message: string } {
+  const n = input.asks.length;
+  const questions = `${countWord(n)} ${n === 1 ? "question" : "questions"}`;
+  const job = input.number ? `job ${input.number}` : "the job";
+  const subject = `${input.number ? `Job ${input.number}` : "Your job"}: ${questions}${input.site ? `, ${input.site}` : ""}`;
+  const message = [
+    "Hi,",
+    `Pricing ${job}${input.site ? ` at ${input.site}` : ""}, we have ${questions}:`,
+    ...input.asks.map((a, i) => `${i + 1}. ${a.q}${a.from ? ` (${a.from})` : ""}`),
+    ["Thanks,", input.sender, input.business].filter(Boolean).join("\n"),
+  ].join("\n\n");
+  return { subject: subject.slice(0, 200), message };
+}
+
+/** A person someone on the job's filed emails could be: who wrote, or who
+    was on it, read off the email's own lines. */
+export type AskPerson = { name: string | null; email: string; role: string };
+
+const ADDRESS = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;
+/* webmail an architect or a builder may send from: the forwarder's domain
+   leaves the list only when it's the business's own */
+const SHARED = /^(gmail|googlemail|outlook|hotmail|live|icloud|me|yahoo|bigpond|optusnet|iinet|tpg)\./i;
+
+/** The people on a header line ("From: Jo Bloggs <jo@x.au>, sam@y.au"). */
+function peopleOnLine(line: string): { name: string | null; email: string }[] {
+  return line
+    .split(/[,;](?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .map((part) => {
+      const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(part);
+      const email = (m ? m[2] : part).trim().replace(/^mailto:/i, "");
+      const name = m ? m[1].trim() || null : null;
+      return ADDRESS.test(email) ? { name, email } : null;
+    })
+    .filter((p): p is { name: string | null; email: string } => p !== null);
+}
+
+/** Everyone on the job's filed emails, the newest email first, one each:
+    the sender Tiff read off it, then the From, To and Cc lines of what was
+    forwarded. The business's own (the forwarder's domain, unless it's
+    webmail) and the person asking are left out. */
+export function peopleOfEmails(
+  rows: readonly { at: string; forwarder: string | null; body: string | null; contact: { first?: string; last?: string; email?: string } | null }[],
+  own: readonly string[] = [],
+  zone?: string,
+): AskPerson[] {
+  const mine = new Set(own.map((a) => a.toLowerCase()));
+  const domains = new Set(
+    rows
+      .map((r) => (r.forwarder ?? "").toLowerCase().split("@")[1] ?? "")
+      .filter((d) => d && !SHARED.test(d)),
+  );
+  const out: AskPerson[] = [];
+  const add = (p: { name: string | null; email: string }, role: string) => {
+    const email = p.email.trim();
+    const low = email.toLowerCase();
+    if (mine.has(low) || domains.has(low.split("@")[1] ?? "") || out.some((o) => o.email.toLowerCase() === low)) return;
+    out.push({ name: p.name, email, role });
+  };
+  for (const r of [...rows].sort((a, b) => b.at.localeCompare(a.at))) {
+    const role = `On the email of ${dayOf(r.at, zone)}`;
+    const c = r.contact;
+    if (c?.email && ADDRESS.test(c.email)) add({ name: [c.first, c.last].map((x) => x?.trim()).filter(Boolean).join(" ") || null, email: c.email }, role);
+    for (const m of (r.body ?? "").matchAll(/^[\s>]*(?:From|To|Cc)\s*:\s*(.+)$/gim)) for (const p of peopleOnLine(m[1])) add(p, role);
+  }
+  return out.slice(0, 12);
+}

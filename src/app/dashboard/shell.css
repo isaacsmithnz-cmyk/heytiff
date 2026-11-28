@@ -6672,9 +6672,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 /* TO ASK, beside the brief (join 3, components/jobs/job-asks.tsx): the
    job's asks a row each, hairlined as the scope's lists are; an answered
    one a green tick, its answer in bold */
-.fg .jsc-asks .pt-rows { border-top:1px solid var(--line); }
-.fg .jsc-asks .pt-rows > .pt-row { padding:8px 0; border-bottom:1px solid var(--line); }
-.fg .jsc-asks .pt-rows > .pt-row + .pt-row { border-top:0; }
+.fg .jsc-asks .pt-rows, .fg .jsc-asked .pt-rows { border-top:1px solid var(--line); }
+.fg .jsc-asks .pt-rows > .pt-row, .fg .jsc-asked .pt-rows > .pt-row { padding:8px 0; border-bottom:1px solid var(--line); }
+.fg .jsc-asks .pt-rows > .pt-row + .pt-row, .fg .jsc-asked .pt-rows > .pt-row + .pt-row { border-top:0; }
 .fg .jsc-askn, .fg .jsc-asktick { width:24px; line-height:20px; }
 .fg .jsc-ask--done .jsc-asktick, .fg .jsc-askn > svg { display:flex; padding-top:2px; color:var(--green-w); }
 .fg .jsc-ask .pt-row-name, .fg .jsc-ask .pt-row-line { overflow-wrap:anywhere; }
@@ -6683,6 +6683,7 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .jsc-askform { display:flex; flex-direction:column; gap:12px; margin-top:12px; }
 .fg .jsc-asktwo { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; }
 .fg .jsc-askacts { display:flex; justify-content:flex-end; gap:8px; }
+.fg .jsc-askfoot { display:flex; flex-wrap:wrap; gap:8px; padding-top:12px; }
 .fg .jsc-ups { margin:0; padding:0; list-style:none; border-top:1px solid var(--line); }
 .fg .jsc-ups > li { display:grid; grid-template-columns:96px minmax(0, 1fr); gap:12px; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:20px; color:var(--ink); }
 .fg .jsc-ups > li.jsc-up-act { grid-template-columns:96px minmax(0, 1fr) auto; align-items:start; }

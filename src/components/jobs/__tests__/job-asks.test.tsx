@@ -144,3 +144,55 @@ it("stands at the head of the Scope tab's rail, and the brief's To clarify goes"
   expect(screen.getByRole("region", { name: "To ask" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "To clarify" })).toBeNull();
 });
+
+describe("asking them by email (slice 3)", () => {
+  const draft = {
+    who: "the architect",
+    asks: [{ key: "a", q: asks[0].q, from: "Drawings, page 27" }],
+    people: [{ name: "Jo Bloggs", email: "jo@archi.test", role: "On the email of Tue 10 Nov" }],
+    subject: "Job 3570: one question",
+    message: "Hi,\n\n1. Which rooms?",
+    ready: true,
+  };
+
+  it("offers each person's open asks once, drafts the email, and sends only on Send", async () => {
+    const load = jest.fn().mockResolvedValue(draft);
+    const send = jest.fn().mockResolvedValue(null);
+    render(<JobAsks asks={asks} onAnswer={jest.fn()} asking={{ load, send }} />);
+    expect(screen.getByRole("button", { name: "Ask the builder (1)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ask the architect (1)" }));
+    expect(load).toHaveBeenCalledWith("Architect");
+    const dialog = await screen.findByRole("dialog", { name: "Ask the architect" });
+    await waitFor(() => expect(within(dialog).getByDisplayValue("Job 3570: one question")).toBeTruthy());
+    expect(send).not.toHaveBeenCalled();
+    /* nobody picked: nothing goes */
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await within(dialog).findByText("Say who it's going to.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Jo Bloggs/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("Architect", { keys: ["a"], to: ["jo@archi.test"], subject: "Job 3570: one question", message: "Hi,\n\n1. Which rooms?" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says when an ask was asked, and doesn't offer it again", () => {
+    const sent = asks.map((a) => (a.key === "b" ? { ...a, asked: { at: "2026-11-28T22:00:00.000Z", to: "site@build.test", by: "Sam" } } : a));
+    render(<JobAsks asks={sent} asking={{ load: jest.fn(), send: jest.fn() }} zone="Australia/Sydney" />);
+    expect(screen.getByText("Asked Sun 29 Nov, by email, to site@build.test")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ask the builder/ })).toBeNull();
+  });
+});
+
+describe("Asked for", () => {
+  it("lists the set's fine print with what covers it as last checked, then what's not ours", async () => {
+    const { AskedFor } = await import("../asked-for");
+    const base = { description: "", lede: "x", systems: [], added: [], notOurs: [], clarify: [], updates: [], undoSaid: "", stamp: "s", writtenAt: "", canUndo: false };
+    const supplied = { lede: "", systems: [], fine: [{ text: "3-phase, EER 3.0 to 3.5", from: "Drawings, page 27" }, { text: "Ventilation to AS1668.2", from: "A000" }], notOurs: ["Fireproof downlight covers"], clarify: [] };
+    const { unmount } = render(<AskedFor scope={{ ...base, supplied }} />);
+    expect(screen.getByText("Traced when the quote's checked to send")).toBeTruthy();
+    expect(screen.getByText("Not ours")).toBeTruthy();
+    unmount();
+    render(<AskedFor scope={{ ...base, supplied, checked: { at: "2026-11-28T22:00:00.000Z", covers: [{ n: 1, state: "priced", by: "Both outdoors 3-phase" }, { n: 2, state: "missing", by: "" }] } }} />);
+    const rows = within(screen.getByRole("list", { name: "Asked for" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["3-phase, EER 3.0 to 3.5Drawings, page 27. Both outdoors 3-phasePriced", "Ventilation to AS1668.2A000To ask", "Fireproof downlight coversNot ours"]);
+  });
+});

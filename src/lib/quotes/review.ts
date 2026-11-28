@@ -2,6 +2,7 @@ import type { QuoteLine } from "./lines";
 import type { LinesProposal } from "./lines-proposal";
 import type { Fit } from "./fit";
 import { PAYMENT_PRESETS, type PaymentPreset } from "./payment";
+import { COVERS_RULE, COVERS_SCHEMA, coversOf, type Cover } from "./review-covers";
 
 /* TIFF CHECKS THE QUOTE BEFORE IT CAN BE MARKED READY TO SEND (Isaac, 26
    November 2026: "should there be a review pass before it can be marked
@@ -53,6 +54,8 @@ export type QuoteReview = {
   findings: ReviewFinding[];
   /** what Tiff's read cost, US$; null where it isn't known */
   usd: number | null;
+  /** the builder's set's requirements, each with what covers it (review-covers.ts); none where it asks for nothing */
+  covers?: Cover[];
 };
 
 export const MAX_FINDINGS = 12;
@@ -117,6 +120,7 @@ export function reviewOf(raw: unknown): QuoteReview | null {
     stamp,
     findings: findings.filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true))).slice(0, MAX_FINDINGS + 8),
     usd: typeof o.usd === "number" && Number.isFinite(o.usd) && o.usd >= 0 ? Math.round(o.usd * 10000) / 10000 : null,
+    ...(Array.isArray(o.covers) ? { covers: coversOf(o.covers, 40) } : {}),
   };
 }
 
@@ -303,8 +307,9 @@ export function ruleFindings({ lines, proposal, client, fits }: RuleInput): Revi
 export const REVIEW_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["findings"],
+  required: ["findings", "covers"],
   properties: {
+    covers: COVERS_SCHEMA,
     findings: {
       type: "array",
       items: {
@@ -379,7 +384,7 @@ export function reviewInput(lines: readonly QuoteLine[], proposal: LinesProposal
   return parts.join("\n");
 }
 
-export function reviewPrompt(input: { business: string; client: string | null; site: string | null; kept: readonly ReviewFinding[]; fixed?: readonly ReviewFinding[] }): string {
+export function reviewPrompt(input: { business: string; client: string | null; site: string | null; kept: readonly ReviewFinding[]; fixed?: readonly ReviewFinding[]; asked?: boolean }): string {
   const kept = input.kept.length
     ? `\nAlready decided on this quote, so don't raise these again, under any topic or in other words:\n${input.kept.map((f) => `- ${f.topic}: kept, "${f.reason || "no reason given"}"`).join("\n")}\n`
     : "";
@@ -406,5 +411,5 @@ Rules:
 - "put": what's on the quote now, in a few words ("14, 8, 2.5 and 2 kW"), or "".
 - "tab": "proposal" when it's about the paper's words, "breakdown" when it's about the lines. "block": the paper's block key it's in (for example "summary-0", "work-1", "units-0", "payment", "notIncluded"), or "" on the lines. "lineIds": the ids in square brackets of the lines it's about, or [].
 - "option": the option's index, or -1 for the whole quote.
-- "answers": one to three fixes, the likely one first. "label": a button's words, a verb and a noun, under 40 characters ("Use the maker's figures"). "fix": exactly what to change, as an instruction to yourself on this quote. Never offer to keep it: keeping is always offered.`;
+${input.asked ? `${COVERS_RULE}\n` : '- "covers": [], as nothing is listed under What the builder\'s set asks for.\n'}- "answers": one to three fixes, the likely one first. "label": a button's words, a verb and a noun, under 40 characters ("Use the maker's figures"). "fix": exactly what to change, as an instruction to yourself on this quote. Never offer to keep it: keeping is always offered.`;
 }

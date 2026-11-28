@@ -30,7 +30,7 @@ import { wallInstant } from "@/lib/integrations/sm8-booking-plan";
 import { zoneOr } from "@/lib/au-dates";
 import { isMoneyStoryEntry, storyLineOf } from "./job-story";
 import { readJobStoryForSummary } from "./job-summary";
-import { answersWords, asksOf, asksStamp, keptOf, withAnswer, withoutAnswer, type AskAnswer, type JobAsk, type KeptAsk } from "@/lib/jobs/job-asks";
+import { answersWords, asksOf, asksStamp, keptOf, withAnswer, withAsked, withoutAnswer, type AskAnswer, type AskAsked, type JobAsk, type KeptAsk } from "@/lib/jobs/job-asks";
 
 /* A JOB'S SCOPE, WRITTEN AND KEPT (lib/jobs/job-scope.ts says what it is).
 
@@ -113,15 +113,23 @@ async function readRow(orgId: string, jobUuid: string): Promise<ScopeRow | null>
 /** The job's asks alone, as To ask has them (job-asks.ts): for the quote's
     check before it's sent, which reads nothing else of the scope. */
 export async function readJobAsks(orgId: string, jobUuid: string): Promise<JobAsk[]> {
-  return asScope(await readRow(orgId, jobUuid))?.asks ?? [];
+  return (await readJobAsksAndSupplied(orgId, jobUuid)).asks;
+}
+/** The same, with what the job was supplied with: the check traces its fine print (review-covers.ts). */
+export async function readJobAsksAndSupplied(orgId: string, jobUuid: string): Promise<{ asks: JobAsk[]; supplied: SuppliedScope | null }> {
+  const scope = asScope(await readRow(orgId, jobUuid));
+  return { asks: scope?.asks ?? [], supplied: scope?.supplied ?? null };
 }
 
 export async function readStoredJobScope(orgId: string, jobUuid: string): Promise<JobScopeRead | null> {
   const row = await readRow(orgId, jobUuid);
   const scope = asScope(row);
   if (!scope) return null;
-  const [quoteStamp, state] = await Promise.all([quoteStampOf(orgId, jobUuid), quoteStateOf(orgId, jobUuid)]);
-  return { ...scope, quoteDue: quoteStamp !== (row?.quote_stamp ?? null), ...state };
+  const [quoteStamp, state, byHand] = await Promise.all([quoteStampOf(orgId, jobUuid), quoteStateOf(orgId, jobUuid), scope.supplied?.fine.length ? readByHand(orgId, jobUuid).catch(() => null) : Promise.resolve(null)]);
+  /* Asked for: the fine print as the quote's last check traced it (review-covers.ts) */
+  const review = byHand?.review ?? null;
+  const checked = review?.covers ? { at: review.at, covers: review.covers } : null;
+  return { ...scope, quoteDue: quoteStamp !== (row?.quote_stamp ?? null), ...state, checked };
 }
 
 /** Whether ServiceM8 has sent the quote, on what day and which version, and
@@ -334,20 +342,28 @@ export async function takeOffQuoteRail(orgId: string, remoteId: string, taken: r
   return { ok: true, scope: { ...scope, writtenAt, sincePriced: stillAdded(waiting, scope) }, wrote: false };
 }
 
-/** Save an answer to one of the job's asks, or take one back (`answer`
-    null: Undo). Kept on the scope row apart from the brief, so a brief being
-    written meanwhile neither loses it nor stops it: the brief's next read
-    takes it (`asks_stamp`). Guarded by `asks_at`, so two people answering at
-    once can't lay one answer over the other. */
-export async function answerJobAsk(orgId: string, remoteId: string, ask: Pick<JobAsk, "key" | "q" | "who" | "from">, answer: AskAnswer | null): Promise<ScopeRefreshResult> {
+/** Change the job's kept asks, apart from the brief, so a brief being
+    written meanwhile neither loses the change nor stops it: the brief's next
+    read takes an answer (`asks_stamp`). Guarded by `asks_at`, so two people
+    at once can't lay one change over the other. */
+async function changeAsks(orgId: string, remoteId: string, change: (kept: KeptAsk[]) => KeptAsk[]): Promise<ScopeRefreshResult> {
   const { parentRemoteId: jobUuid } = await resolveJobCard(orgId, remoteId);
   const row = await readRow(orgId, jobUuid);
   if (!row || !scopeOf(row.brief)) return { ok: false, reason: "There's no scope on this job." };
-  const kept = keptOf(row.asks);
-  const asks = answer ? withAnswer(kept, ask, answer) : withoutAnswer(kept, ask.key);
+  const asks = change(keptOf(row.asks));
   const at = new Date().toISOString();
   const base = supabaseAdmin.from("job_scopes").update({ asks, asks_at: at }).eq("org_id", orgId).eq("job_uuid", jobUuid);
   const { data, error } = await (row.asks_at ? base.eq("asks_at", row.asks_at) : base.is("asks_at", null)).select("job_uuid");
   if (error || (data as unknown[] | null)?.length !== 1) return { ok: false, reason: "The asks have just changed. Have another look." };
   return { ok: true, scope: await readStoredJobScope(orgId, jobUuid), wrote: false };
+}
+
+/** Save an answer to one of the job's asks, or take one back (`answer` null: Undo). */
+export async function answerJobAsk(orgId: string, remoteId: string, ask: Pick<JobAsk, "key" | "q" | "who" | "from">, answer: AskAnswer | null): Promise<ScopeRefreshResult> {
+  return changeAsks(orgId, remoteId, (kept) => (answer ? withAnswer(kept, ask, answer) : withoutAnswer(kept, ask.key)));
+}
+
+/** These asks, asked by email (slice 3): each says when, and to whom. */
+export async function markAsked(orgId: string, remoteId: string, asks: readonly Pick<JobAsk, "key" | "q" | "who" | "from">[], asked: AskAsked): Promise<ScopeRefreshResult> {
+  return changeAsks(orgId, remoteId, (kept) => withAsked(kept, asks, asked));
 }

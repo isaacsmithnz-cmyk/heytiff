@@ -1,0 +1,194 @@
+import {
+  answerLine,
+  answerOf,
+  answersWords,
+  askKey,
+  askWhere,
+  asksOf,
+  asksStamp,
+  keptOf,
+  likeness,
+  SAME_ASK,
+  sayerFor,
+  sayersFor,
+  withAnswer,
+  withoutAnswer,
+  type KeptAsk,
+} from "../job-asks";
+
+/* A JOB'S ASKS (join 3): one list, the supplied scope's questions first and
+   the brief's that aren't one of them, answered once. The questions are a
+   builder's set's, as the supplied scope and the brief each put them. */
+
+const supplied = [
+  {
+    q: "The mechanical engineer's design and specification is referred to but not supplied. Can we have it, with unit models, capacities and outdoor unit locations?",
+    who: "Architect",
+  },
+  {
+    q: "A102 shows 20 L/s and 40 L/s exhaust to PWD rooms. Which room gets which rate?",
+    who: "Architect",
+  },
+  {
+    q: "Which rooms count as living and bedroom areas for the air conditioning, and is it ducted or split?",
+    who: "Architect",
+  },
+  {
+    q: "Is kitchen and laundry exhaust to be supplied by us, and what rates apply to them and to the bathrooms?",
+    who: "Builder",
+  },
+];
+const brief = [
+  {
+    q: "Which living and bedroom rooms get air conditioning, and where do the indoor and outdoor units go?",
+    who: "Architect",
+  },
+  {
+    q: "Is there a mechanical engineer's design and specification for the ventilation and air conditioning, and can we have it?",
+    who: "Architect",
+  },
+  {
+    q: "Which PWD gets 20 L/s and which gets 40 L/s, and where are the bathrooms and laundries that need exhaust?",
+    who: "Architect",
+  },
+];
+const answer = {
+  text: "Bedrooms 1 to 8, the living, dining, kitchen and family, the study and the game room. Ducted.",
+  said: "Architect",
+  how: "call" as const,
+  at: "2026-11-28T03:00:00.000Z",
+  by: "Sam",
+};
+
+describe("the job's To ask", () => {
+  it("is the supplied scope's four, the brief's three found among them and said as both", () => {
+    const asks = asksOf(supplied, brief, []);
+    expect(asks.map((a) => [a.q.slice(0, 24), a.source])).toEqual([
+      ["The mechanical engineer'", "both"],
+      ["A102 shows 20 L/s and 40", "both"],
+      ["Which rooms count as liv", "both"],
+      ["Is kitchen and laundry e", "supplied"],
+    ]);
+    expect(asks.every((a) => a.answer === null)).toBe(true);
+  });
+
+  it("keeps a brief's question that the supplied scope doesn't ask, after its own", () => {
+    const asks = asksOf(
+      supplied.slice(0, 1),
+      [
+        ...brief.slice(1, 2),
+        {
+          q: "Where do the outdoor units go? The drawings show none.",
+          who: "",
+        },
+      ],
+      [],
+    );
+    expect(asks.map((a) => a.source)).toEqual(["both", "brief"]);
+    expect(asks[1].q).toMatch(/^Where do the outdoor units go/);
+  });
+
+  it("tells two questions apart that only share a word or two", () => {
+    expect(likeness(supplied[1].q, supplied[3].q)).toBeLessThan(SAME_ASK);
+    expect(likeness(supplied[2].q, brief[0].q)).toBeGreaterThanOrEqual(
+      SAME_ASK,
+    );
+  });
+
+  it("shows an answer against its ask, and keeps it there once the brief stops asking", () => {
+    const kept: KeptAsk[] = [
+      {
+        key: askKey(brief[0].q),
+        q: brief[0].q,
+        who: "Architect",
+        from: "",
+        answer,
+      },
+    ];
+    const now = asksOf(supplied, brief, kept);
+    expect(now.find((a) => a.q === supplied[2].q)?.answer?.text).toMatch(
+      /^Bedrooms 1 to 8/,
+    );
+    /* the brief, read again, asks it no more: the supplied scope's still does, and it's answered */
+    const after = asksOf(
+      supplied,
+      brief.filter((_, i) => i !== 0),
+      kept,
+    );
+    expect(after).toHaveLength(4);
+    expect(after.filter((a) => a.answer)).toHaveLength(1);
+    /* asked by neither any more, it stays answered at the foot */
+    const gone = asksOf([], [], kept);
+    expect(gone).toEqual([expect.objectContaining({ q: brief[0].q, answer })]);
+  });
+
+  it("says where an ask rests and who asks it", () => {
+    expect(askWhere({ from: "A102", source: "both" })).toBe(
+      "A102, in the supplied scope and the brief",
+    );
+    expect(askWhere({ from: "", source: "supplied" })).toBe(
+      "In the supplied scope",
+    );
+    expect(askWhere({ from: "", source: "brief" })).toBe("In the brief");
+  });
+});
+
+describe("an answer", () => {
+  it("needs its words, who said it and how", () => {
+    expect(answerOf({ ...answer, text: "  " })).toBeNull();
+    expect(answerOf({ ...answer, how: "fax" })).toBeNull();
+    expect(answerOf(answer)).toEqual(answer);
+  });
+
+  it("is kept once an ask, a second answer giving way, and Undo takes it back", () => {
+    const ask = {
+      key: askKey(supplied[2].q),
+      q: supplied[2].q,
+      who: "Architect",
+      from: "",
+    };
+    const one = withAnswer([], ask, answer);
+    const two = withAnswer(one, ask, { ...answer, text: "Ducted, all rooms." });
+    expect(two).toHaveLength(1);
+    expect(two[0].answer.text).toBe("Ducted, all rooms.");
+    expect(withoutAnswer(two, ask.key)).toEqual([]);
+    expect(keptOf(JSON.parse(JSON.stringify(two)))).toEqual(two);
+    expect(keptOf([{ q: "", answer }, { q: "x" }])).toEqual([]);
+  });
+
+  it("moves the stamp the brief reads, so the brief takes it", () => {
+    const ask = { key: "k", q: "q", who: "", from: "" };
+    expect(asksStamp([])).toBe("");
+    expect(asksStamp(withAnswer([], ask, answer))).not.toBe(
+      asksStamp(
+        withAnswer([], ask, { ...answer, at: "2026-11-29T00:00:00.000Z" }),
+      ),
+    );
+  });
+
+  it("reads as who said it, how and when, and so the brief's writer is told", () => {
+    expect(answerLine(answer, "Australia/Sydney")).toBe(
+      "Architect, by phone, Sat 28 Nov",
+    );
+    const kept = withAnswer(
+      [],
+      { key: "k", q: "Ducted or split?", who: "Architect", from: "" },
+      answer,
+    );
+    expect(answersWords(kept, "Australia/Sydney")).toBe(
+      `- Ducted or split? Answer: ${answer.text} (Architect, by phone, Sat 28 Nov)`,
+    );
+  });
+
+  it("offers the three who say, and the ask's own when it's another", () => {
+    expect(sayersFor("Builder")).toEqual(["Architect", "Builder", "Customer"]);
+    expect(sayersFor("Engineer")).toEqual([
+      "Architect",
+      "Builder",
+      "Customer",
+      "Engineer",
+    ]);
+    expect(sayerFor("Client")).toBe("Customer");
+    expect(sayerFor("")).toBe("Architect");
+  });
+});

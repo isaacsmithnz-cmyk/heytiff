@@ -5,6 +5,7 @@ import { IconButton } from "@/components/parts/button";
 import { Loading, Wrong } from "@/components/parts/states";
 import { CvBox } from "@/components/conversations/box";
 import { JobScope } from "@/components/jobs/job-scope";
+import { JobAsks } from "@/components/jobs/job-asks";
 import { JobSection } from "@/components/jobs/job-section";
 import { useConversation, type Opening } from "@/components/tiff/modal/use-conversation";
 import type { JobScopeRead } from "@/lib/jobs/job-scope";
@@ -111,7 +112,11 @@ export function ScopeColumn({ jobUuid, jobNumber, top, onClose }: { jobUuid: str
         {top}
         <div className="jov">
           {scope ? (
-            <JobScope scope={scope} reading={reading || working} onUndo={undo} updateHref={quoteHref(jobUuid, { update: true })} sideBySide={false} />
+            <>
+              <JobScope scope={scope} reading={reading || working} onUndo={undo} updateHref={quoteHref(jobUuid, { update: true })} sideBySide={false} asked={!!scope.asks} />
+              {/* the job's To ask, as the Scope tab has it: answered there */}
+              <JobAsks asks={scope.asks ?? []} />
+            </>
           ) : scope === null ? (
             <JobSection name="Scope" icon="file" hue="pink" className="jov-summary">
               <p className="ds-scope-none">{wrong ?? "No scope written yet"}</p>

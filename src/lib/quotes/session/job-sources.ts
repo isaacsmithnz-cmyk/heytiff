@@ -44,6 +44,8 @@ export function jobSources(input: {
   notes: readonly { id: string; text: string; at: string | null; by: string | null }[];
   /** what the person answered on the old builder, question by question */
   earlier?: readonly { question: string; answer: string }[];
+  /** the job's asks answered on its To ask (lib/jobs/job-asks.ts), each with who said it, how and when */
+  answered?: readonly { question: string; answer: string }[];
   /** the Studio designs linked to the job, newest first */
   designs?: readonly { id: string; name: string; saved: string; systems: number }[];
 }): { sources: JobSource[]; left: number } {
@@ -70,6 +72,8 @@ export function jobSources(input: {
   }
   const earlier = (input.earlier ?? []).filter((a) => a.question.trim() && a.answer.trim());
   if (earlier.length) out.push({ id: "earlier", kind: "earlier", label: "Your answers to the old builder", text: earlier.map((a) => `- ${a.question.trim()} ${a.answer.trim()}`).join("\n"), at: null });
+  const answered = (input.answered ?? []).filter((a) => a.question.trim() && a.answer.trim());
+  if (answered.length) out.push({ id: "answered", kind: "earlier", label: "Answered on the job's To ask", text: answered.map((a) => `- ${a.question.trim()} ${a.answer.trim()}`).join("\n"), at: null });
 
   /* every note, oldest first, once: a HeyTiff note sent to ServiceM8 is
      both, word for word */

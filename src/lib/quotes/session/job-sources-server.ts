@@ -7,6 +7,7 @@ import { readStoredProposal } from "../old-draft-server";
 import { designsOnJob } from "../design-read-server";
 import { scopeWords } from "@/lib/jobs/job-scope";
 import { suppliedWords } from "@/lib/jobs/supplied-scope";
+import { answerLine, openWords } from "@/lib/jobs/job-asks";
 import { readStoredJobScope } from "@/lib/workboard/job-scope-server";
 import { jobSources, type JobSource } from "./job-sources";
 
@@ -30,8 +31,17 @@ export async function readJobSources(orgId: string, cardId: string): Promise<{ s
   ]);
   return jobSources({
     description: (job.data as { job_description: string | null } | null)?.job_description ?? null,
-    /* the quoted scope, and what the job was supplied with, its fine print among it */
-    scope: scope ? [scopeWords(scope), scope.supplied ? `What the job was supplied with:\n${suppliedWords(scope.supplied)}` : ""].filter(Boolean).join("\n\n") : null,
+    /* the quoted scope, and what the job was supplied with, its fine print
+       among it; the job's To ask stands for the brief's questions (job-asks.ts) */
+    scope: scope
+      ? [
+          scopeWords(scope.asks ? { ...scope, clarify: [] } : scope),
+          scope.asks && openWords(scope.asks) ? `Still to ask on the job:\n${openWords(scope.asks)}` : "",
+          scope.supplied ? `What the job was supplied with:\n${suppliedWords(scope.supplied)}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      : null,
     sm8Quote,
     notes: [
       ...theirs.map((n) => ({ id: `sm8-${n.remoteId}`, text: n.text, at: n.writtenAt, by: n.writtenBy })),
@@ -39,6 +49,8 @@ export async function readJobSources(orgId: string, cardId: string): Promise<{ s
     ],
     /* asked on the old builder, and answered by the person */
     earlier: (old?.draft.checklist ?? []).filter((c) => c.state === "known" && !!c.question).map((c) => ({ question: c.question!, answer: c.answer })),
+    /* the job's asks answered on its To ask: the person's word */
+    answered: (scope?.asks ?? []).flatMap((a) => (a.answer ? [{ question: a.q, answer: `${a.answer.text} (${answerLine(a.answer)})` }] : [])),
     designs,
   });
 }

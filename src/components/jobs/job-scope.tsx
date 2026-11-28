@@ -71,6 +71,7 @@ export function JobScope({
   onView,
   sideBySide = true,
   part = "all",
+  asked = false,
 }: {
   scope: JobScopeRead;
   /** Which scope the card shows, when the job was supplied with something; the card keeps its own when not given. */
@@ -81,6 +82,9 @@ export function JobScope({
   /** The whole of it (the Studio's column), the brief alone from its second
       sentence, or Since the quote and Latest updates (the Scope tab). */
   part?: "all" | "brief" | "rail";
+  /** The job's To ask is drawn beside it (job-asks.tsx), so the brief's
+      own To clarify goes: the supplied scope keeps its own as written. */
+  asked?: boolean;
   /** Tiff is reading something new on the job. */
   reading?: boolean;
   onUndo?: () => Promise<void>;
@@ -171,7 +175,7 @@ export function JobScope({
               <p className="jsc-p">{scope.notOurs.join("; ")}</p>
             </div>
           )}
-          {scope.clarify.length > 0 && (
+          {!asked && scope.clarify.length > 0 && (
             <div className="jsc-part">
               <h3 className="jsc-h">To clarify</h3>
               <ol className="jsc-ol">

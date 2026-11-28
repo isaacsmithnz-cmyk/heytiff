@@ -1,6 +1,7 @@
 import { auth0 } from "@/lib/auth0";
 import { can } from "@/lib/permissions-server";
-import { takeOffQuoteRail, undoJobScope, refreshJobScope, withQuoteState } from "@/lib/workboard/job-scope-server";
+import { answerJobAsk, takeOffQuoteRail, undoJobScope, refreshJobScope, withQuoteState } from "@/lib/workboard/job-scope-server";
+import { answerOf, askKey } from "@/lib/jobs/job-asks";
 
 /* A JOB'S SCOPE, brought up to date (lib/workboard/job-scope-server.ts). A
    route handler, as the summary's is, because Tiff's read is seconds and
@@ -9,7 +10,9 @@ import { takeOffQuoteRail, undoJobScope, refreshJobScope, withQuoteState } from 
    second read. No money in it, so no money gate. `undo` puts the brief back
    as it was before Tiff's newest change, and asks nothing of her; nor does
    `off`, which takes what's been priced or left out off the quote's rail,
-   or with `into`, marks it as taken into that version of the quote.
+   or with `into`, marks it as taken into that version of the quote; nor
+   does `ask`, an answer saved to one of the job's asks (`answer` null takes
+   it back), which the brief's next read takes (lib/jobs/job-asks.ts).
    Every answer says whether the quote has gone to the client (slice 4). */
 
 export const maxDuration = 120;
@@ -24,17 +27,32 @@ export async function POST(req: Request) {
   let undo = false;
   let off: string[] = [];
   let into: number | null = null;
+  let ask: { key: string; q: string; who: string; from: string } | null = null;
+  let answer: unknown = undefined;
   try {
-    const body = (await req.json()) as { job?: unknown; undo?: unknown; off?: unknown; into?: unknown };
+    const body = (await req.json()) as { job?: unknown; undo?: unknown; off?: unknown; into?: unknown; ask?: unknown; answer?: unknown };
     job = typeof body.job === "string" ? body.job.trim().slice(0, 80) : null;
     undo = body.undo === true;
     off = Array.isArray(body.off) ? body.off.filter((t): t is string => typeof t === "string").slice(0, 12) : [];
     into = typeof body.into === "number" && Number.isInteger(body.into) && body.into >= 2 && body.into <= 99 ? body.into : null;
+    const a = body.ask && typeof body.ask === "object" ? (body.ask as Record<string, unknown>) : null;
+    const said = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+    const q = said(a?.q, 400);
+    ask = a && q ? { key: said(a.key, 200) || askKey(q), q, who: said(a.who, 60), from: said(a.from, 120) } : null;
+    answer = body.answer;
   } catch {
     job = null;
   }
   if (!job) return Response.json({ ok: false, reason: "No job named." }, { status: 400 });
 
+  if (ask) {
+    /* who saved it and when are the session's and the clock's, never the page's */
+    const by = (session?.user?.name as string | undefined) ?? "";
+    const given = answer === null ? null : answerOf({ ...(answer && typeof answer === "object" ? answer : {}), at: new Date().toISOString(), by });
+    if (answer !== null && !given) return Response.json({ ok: false, reason: "Say the answer, who said it and how." }, { status: 400 });
+    const done = await answerJobAsk(orgId, job, ask, given);
+    return Response.json(done.ok ? { ok: true, scope: await withQuoteState(orgId, job, done.scope) } : done);
+  }
   if (off.length) {
     const done = await takeOffQuoteRail(orgId, job, off, into);
     return Response.json(done.ok ? { ok: true, scope: await withQuoteState(orgId, job, done.scope) } : done);

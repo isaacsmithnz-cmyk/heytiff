@@ -102,6 +102,8 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { JobPageHead } from "@/components/jobs/job-page-head";
 import { JobOverview } from "@/components/jobs/job-overview";
 import { JobScopeTab } from "@/components/jobs/job-scope-tab";
+import type { AskGiven } from "@/components/jobs/job-asks";
+import type { JobAsk } from "@/lib/jobs/job-asks";
 import { useFitHeight } from "@/components/jobs/use-fit-height";
 import type { EquipmentRow } from "@/lib/stock/stock";
 import { JobTrackerOnBilling } from "@/components/jobs/job-tracker";
@@ -1053,11 +1055,14 @@ export function JobSheet({
     media !== null &&
     picklist !== null;
   const scopeStampNow = scopeDue ? scopeStamp(story) : null;
+  /* an answer saved on To ask that the brief hasn't read is due a read too, once (join 3) */
+  const asksDueKey = record?.scope?.asksDue ? (record.scope.asks ?? []).map((a) => (a.answer ? `${a.key}@${a.answer.at}` : "")).join("|") : "";
   useEffect(() => {
     if (!cardId || !scopeStampNow || record === undefined || record === null || recordFailed) return;
-    if ((record.scope?.stamp === scopeStampNow && !record.scope.quoteDue) || scopeAsked.current === scopeStampNow || scopeInFlight.current) return;
+    const askKey = `${scopeStampNow}#${asksDueKey}`;
+    if ((record.scope?.stamp === scopeStampNow && !record.scope.quoteDue && !asksDueKey) || scopeAsked.current === askKey || scopeInFlight.current) return;
     const asked = scopeStampNow;
-    scopeAsked.current = asked;
+    scopeAsked.current = askKey;
     scopeInFlight.current = true;
     void fetch("/api/workboard/job-scope", {
       method: "POST",
@@ -1076,7 +1081,7 @@ export function JobSheet({
         scopeInFlight.current = false;
         if (alive.current) setScopeStuckAt(asked);
       });
-  }, [cardId, record, recordFailed, scopeStampNow]);
+  }, [cardId, record, recordFailed, scopeStampNow, asksDueKey]);
   const scopeReading = !!record?.scope && !!scopeStampNow && record.scope.stamp !== scopeStampNow && scopeStuckAt !== scopeStampNow;
 
   const undoScope = async () => {
@@ -1105,6 +1110,34 @@ export function JobSheet({
     if (!alive.current) return;
     if (res.ok && res.scope) setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
     else setErr(res.reason ?? "That didn't save. Try again.");
+  };
+
+  /* TO ASK (join 3): an answer saved to one of the job's asks, or taken
+     back (null); the brief takes it at its next read, which the record's
+     asksDue asks for */
+  const keepAnswer = async (ask: JobAsk, given: AskGiven | null): Promise<boolean> => {
+    setErr(null);
+    const res = await fetch("/api/workboard/job-scope", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job: cardId, ask: { key: ask.key, q: ask.q, who: ask.who, from: ask.from }, answer: given }),
+    })
+      .then((r) => r.json() as Promise<{ ok?: boolean; scope?: JobScopeRead | null; reason?: string }>)
+      .catch(() => ({ ok: false, scope: null, reason: "That didn't save. Try again." }));
+    if (!alive.current) return false;
+    if (res.ok && res.scope) {
+      setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
+      return true;
+    }
+    setErr(res.reason ?? "That didn't save. Try again.");
+    return false;
+  };
+  const answerAsk = async (ask: JobAsk, given: AskGiven): Promise<boolean> => {
+    const ok = await keepAnswer(ask, given);
+    /* Undo puts back what it said before: the earlier answer, or none */
+    const was = ask.answer ? { text: ask.answer.text, said: ask.answer.said, how: ask.answer.how } : null;
+    if (ok) onToast("Answered: the brief and the quote will have it", () => void keepAnswer(ask, was));
+    return ok;
   };
 
   const makeProject = () => {
@@ -2717,6 +2750,8 @@ export function JobSheet({
                 busy={scopeBusy}
                 onUndo={undoScope}
                 onLeave={leaveScope}
+                onAnswer={cardId ? answerAsk : undefined}
+                zone={detail?.timezone ?? undefined}
                 onUpdate={
                   cardId
                     ? () => {

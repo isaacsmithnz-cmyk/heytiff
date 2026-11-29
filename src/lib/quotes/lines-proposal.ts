@@ -37,12 +37,13 @@ export type LinesProposal = {
   approvedBy: string | null;
   /** THE BLOCKS A PERSON TYPED (the Price overhaul, decision 5, 18 November
       2026: "1", Tiff keeps them): "title", "intro", "notIncluded",
-      "summary-N", "work-N", "included-N". Tiff writes over one only when
-      the change asked for is in it, and says so. */
+      "summary-N", "work-N", "included-N", and "payment" once a person
+      picks the kind of job. Tiff writes over one only when the change
+      asked for is in it, and says so. */
   typed: string[];
 };
 
-const BLOCK = /^(?:title|intro|notIncluded|(?:summary|work|included)-\d{1,2})$/;
+const BLOCK = /^(?:title|intro|notIncluded|payment|(?:summary|work|included)-\d{1,2})$/;
 const MAX_TEXT = 2000;
 const MAX_ITEM = 300;
 const MAX_ITEMS = 30;
@@ -131,6 +132,7 @@ export function blocksChanged(was: LinesProposal, now: LinesProposal): string[] 
     if (!same(a?.included ?? [], b?.included ?? [])) out.push(`included-${i}`);
   }
   if (!same(was.notIncluded, now.notIncluded)) out.push("notIncluded");
+  if (!same(was.payment, now.payment)) out.push("payment");
   return out;
 }
 
@@ -139,6 +141,7 @@ export function blockWords(key: string): string {
   if (key === "title") return "the title";
   if (key === "intro") return "the introduction";
   if (key === "notIncluded") return "what isn't included";
+  if (key === "payment") return "the payment terms";
   const m = /^(summary|work|included)-(\d+)$/.exec(key);
   if (!m) return key;
   const n = Number(m[2]) + 1;
@@ -179,6 +182,20 @@ export function approvalStands(p: Pick<LinesProposal, "approvedAt" | "updatedAt"
   if (!p.approvedAt) return false;
   const last = [p.updatedAt, ...lineTimes].filter(Boolean).sort().at(-1) ?? "";
   return p.approvedAt >= last;
+}
+
+/** A patch that picks the kind of job with no stages of its own takes the
+    business's stages for it (Admin, Templates), so the phone, the panel's
+    switch and Tiff send the kind alone (Isaac, 29 November 2026: "Yes,
+    build it" to https://claude.ai/artifact/XzPYLgWcva3u3qgKyymqUp). */
+export function withTermStages(patch: unknown, terms: Partial<Record<PaymentPreset, { stages: readonly PaymentStage[] }>> | null): unknown {
+  const p = obj(patch);
+  const pay = obj(p.payment);
+  if (!("payment" in p) || !(PAYMENT_PRESET_KEYS as readonly unknown[]).includes(pay.preset)) return patch;
+  if (Array.isArray(pay.stages) && pay.stages.length > 0) return patch;
+  const preset = pay.preset as PaymentPreset;
+  const stages = (terms?.[preset]?.stages?.length ? terms[preset]!.stages : PAYMENT_PRESETS[preset].stages).map((s) => ({ ...s }));
+  return { ...p, payment: { preset, stages } };
 }
 
 /** Each payment stage's amount, of a price inc GST, cents; null for a claim

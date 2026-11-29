@@ -143,7 +143,7 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
     /* the 24 October bench, 3363: "I've built option 0", twice */
     "- Say an option the way the person counts it: the first is option 1, though the tools count from 0.",
     "- When the customer names an item that isn't the business's usual (a grille, a controller, a brand), keep the usual in option 1 and put theirs on a copy of it, so the difference is the upgrade.",
-    "- When the quote is built, write the proposal's words (write_proposal) if they aren't written: what each option is and why, the work by area, what's included and what isn't, in the client's plain words. Rewrite what a change to the lines has made wrong; a person's own words stand unless they ask.",
+    "- When the quote is built, write the proposal's words (write_proposal) if they aren't written: what each option is and why, the work by area, what's included and what isn't, in the client's plain words, and the kind of job its payment terms follow. Rewrite what a change to the lines has made wrong; a person's own words stand unless they ask.",
     /* Isaac, 2026-10-15, on 3231's "with about 5 zones": "That's something
        that we told her, but the client doesn't want to hear about five zones.
        They need something a bit more… professional." */

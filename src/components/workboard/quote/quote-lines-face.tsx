@@ -20,7 +20,7 @@ import { qualificationsOf, reviewStep, type QuoteReview } from "@/lib/quotes/rev
 import { WAIT_FIX } from "@/lib/quotes/review-asks";
 import { LinesProposalPaper } from "./lines-proposal-paper";
 import { proposalOf, type LinesProposal } from "@/lib/quotes/lines-proposal";
-import { PAYMENT_PRESETS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
+import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
 import { Icon } from "@/components/shell/icon";
 import type { QuoteNote } from "@/lib/templates/settings";
 import { buildProgress, type PlannedPart } from "@/lib/quotes/build-progress";
@@ -854,7 +854,32 @@ export function QuoteLinesFace({
         <h2 className="qx-head">The proposal</h2>
         <div className="qx-card qx-rows">
           {paperRow("choice", "Customer picks", words.choice === "any" ? "Any they want" : "One option")}
-          {paperRow("payment", "Payment", (view?.paymentTerms ?? PAYMENT_PRESETS)[words.payment.preset]?.label ?? "")}
+          {/* THE KIND OF JOB, ONE OF THREE (Isaac, 29 November 2026: "payment
+              terms comes up a lot. should this be a switch to select at
+              proposal stage?", then "Yes, build it" to
+              https://claude.ai/artifact/XzPYLgWcva3u3qgKyymqUp): Tiff picks it
+              as she writes, one press here changes it, and the stages follow
+              from Templates */}
+          <div className="qx-row qx-pay">
+            <b>Payment</b>
+            <div className="qx-seg" role="radiogroup" aria-label="Payment">
+              {PAYMENT_PRESET_KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={words.payment.preset === k}
+                  className={words.payment.preset === k ? "on" : undefined}
+                  disabled={busy}
+                  onClick={() => {
+                    if (words.payment.preset !== k) void act({ op: "proposal", patch: { payment: { preset: k } } }).then((v) => v?.ok && setSavedAt(new Date().toISOString()));
+                  }}
+                >
+                  {(view?.paymentTerms ?? PAYMENT_PRESETS)[k]?.label ?? PAYMENT_PRESETS[k].label}
+                </button>
+              ))}
+            </div>
+          </div>
           {paperRow("notes", "Notes", notesOn === 0 ? "None" : `${notesOn} ${notesOn === 1 ? "note" : "notes"}`)}
         </div>
       </section>

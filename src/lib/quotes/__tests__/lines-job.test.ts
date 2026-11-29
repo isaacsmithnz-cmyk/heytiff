@@ -365,3 +365,13 @@ describe("a line kept past its fit check", () => {
     expect(byHandOf({}).keptFits).toBeUndefined();
   });
 });
+
+/* a person's pick of the kind of job is theirs; Tiff's isn't */
+describe("the payment block, by whom", () => {
+  const none = byHandOf(null);
+  it("is a person's once they pick it, and stays Tiff's when she does", () => {
+    const pay = { payment: { preset: "domestic_construction", stages: [{ when: "Deposit", percent: 10 }] } };
+    expect(withProposal(none, pay, "2026-11-29T01:00:00Z", 1, true).proposal!.typed).toEqual(["payment"]);
+    expect(withProposal(none, pay, "2026-11-29T01:00:00Z", 1, false).proposal!.typed).toEqual([]);
+  });
+});

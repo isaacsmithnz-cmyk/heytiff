@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { unitSpecsOf } from "./fit-server";
+import { orgTemplates } from "@/lib/templates/query";
 import {
   byHandOf,
   linesDraft,
@@ -38,7 +39,7 @@ import type { ProposalDraft } from "./proposal";
 import { readStoredProposal } from "./old-draft-server";
 import type { QuoteReview } from "./review";
 import type { ResearchDetail } from "./research";
-import { approvalStands } from "./lines-proposal";
+import { approvalStands, withTermStages } from "./lines-proposal";
 import { readQuotePrice } from "./quote-price-server";
 import { versionSnapshot } from "./quote-versions";
 import { dropVersion, keepVersion, readVersions } from "./quote-versions-server";
@@ -112,8 +113,10 @@ export async function putResearchedOn(orgId: string, cardId: string, by: string,
 /** The proposal's words changed (7.1), one set of words an option: by a
     person, whose blocks are then theirs, or by Tiff (`person` false). */
 export async function saveProposal(orgId: string, cardId: string, patch: unknown, by: string, person = true) {
-  const options = Math.max(1, ...(await readLines(orgId, cardId)).map((l) => l.optionIndex + 1));
-  return changeByHand(orgId, cardId, by, (b) => withProposal(b, patch, new Date().toISOString(), options, person));
+  const [lines, terms] = await Promise.all([readLines(orgId, cardId), orgTemplates(orgId).then((t) => t.paymentTerms).catch(() => null)]);
+  const options = Math.max(1, ...lines.map((l) => l.optionIndex + 1));
+  const filled = withTermStages(patch, terms);
+  return changeByHand(orgId, cardId, by, (b) => withProposal(b, filled, new Date().toISOString(), options, person));
 }
 /** A person saying this version of the proposal is right to go. */
 export const approveProposal = (orgId: string, cardId: string, by: string) => changeByHand(orgId, cardId, by, (b) => withApproval(b, by, new Date().toISOString()));

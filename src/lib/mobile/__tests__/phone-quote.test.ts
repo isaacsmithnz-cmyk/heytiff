@@ -3,6 +3,7 @@
  */
 import { doingOf, openQuestions, phoneQuoteOf, phoneTurns, scopeOf, wordOf, type LinesView, type Thread } from "../phone-quote";
 import type { QuoteLine } from "@/lib/quotes/lines";
+import { proposalOf } from "@/lib/quotes/lines-proposal";
 import type { QuotePrice } from "@/lib/quotes/quote-price-server";
 
 /* The phone's quote says what the web's figures say, with no buy price on it. */
@@ -189,5 +190,22 @@ describe("what she's at, on the phone", () => {
     expect(doingOf(events, null, { tool: "write_up", text: "" })).toMatchObject({ step: "Writing the proposal" });
     expect(doingOf(events, null, { tool: null, text: "The total is **$6,995**" })).toMatchObject({ step: "Reading the job", typing: "The total is $6,995" });
     expect(doingOf(events, null, null).typing).toBeUndefined();
+  });
+});
+
+/* the payment switch on the phone (29 November 2026): the kind of job and
+   the three to press, in the business's own words */
+describe("the proposal's kind of job", () => {
+  it("says which kind it is and the three, in Templates' words", () => {
+    const proposal = proposalOf({ title: "Air conditioning", payment: { preset: "domestic_construction" } });
+    const q = phoneQuoteOf(view({ proposal, paymentTerms: { domestic_small: { label: "Small home job" } } }), null, [], 0, false, {});
+    expect(q.proposal).toMatchObject({
+      payment: "domestic_construction",
+      kinds: [
+        { key: "domestic_small", label: "Small home job" },
+        { key: "domestic_construction", label: "Home, construction" },
+        { key: "commercial", label: "Business" },
+      ],
+    });
   });
 });

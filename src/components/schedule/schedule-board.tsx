@@ -561,6 +561,34 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       document.removeEventListener("dragover", move);
     };
   }, [placeCard]);
+  /* LET GO OFF THE CALENDAR, IT GOES BACK (Isaac, 30 November 2026: "drag
+     to book is broken. releasing card should send it back to list if not
+     placed on the calendar"): a drag that ends anywhere but a column or a
+     day puts what it carried down, so a job goes back to Jobs and a booking
+     stays where it was, instead of staying on the hand. A drop that lands
+     says so (dropOn), and every drag starts unlanded. */
+  const landed = useRef(false);
+  useEffect(() => {
+    const began = () => {
+      landed.current = false;
+    };
+    const ended = () => {
+      if (landed.current) return;
+      /* after the pick a drag queues as it starts, however short the drag */
+      window.setTimeout(() => {
+        setHeld(null);
+        setAt(null);
+        setAsk(null);
+        setWho(null);
+      }, 0);
+    };
+    document.addEventListener("dragstart", began);
+    document.addEventListener("dragend", ended);
+    return () => {
+      document.removeEventListener("dragstart", began);
+      document.removeEventListener("dragend", ended);
+    };
+  }, []);
   const setCard = useCallback(
     (el: HTMLDivElement | null) => {
       cardRef.current = el;
@@ -826,6 +854,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       team's asks who of them it's for. */
   const dropOn = (group: BoardGroup, place: { min: number; day: string }) => {
     if (!held) return;
+    landed.current = true;
     if (held.move) {
       /* one person's booking onto a team: which of them takes it */
       if (group.rows.length > 1 && held.move.acts.length === 1 && group.key !== held.move.from) {

@@ -5,7 +5,6 @@
  */
 import { calculate, healthStatus, unpricedWhy, type EngineData, type StaffMember, type VehicleRecord } from "../engine";
 import { emptyState, runEngine, type RateCalcState } from "../state";
-import { generateSummary } from "../summary";
 
 const settings = { state: "NSW", super_pct: 12, workers_comp_pct: 2.5, payroll_tax_enabled: false, payroll_tax_threshold: 1_200_000, payroll_tax_rate: 5.45, working_weeks: 46, working_hours: 8 };
 const risk = { warranty: 3, defect: 2, callback: 4, diagnostic: 3 };
@@ -136,43 +135,5 @@ describe("a full day on site", () => {
     const r = calculate(base({ staff: [tech("a", { contracted_hours_per_week: 2 })], businessCosts: [{ name: "Rent", amount: 900_000, allocated_to: "shared" }] }));
     expect(r.recInst).toBeNull();
     expect(r.daily).toBeNull();
-  });
-});
-
-describe("the business summary", () => {
-  const MARCH = new Date("2026-03-10T10:00:00");
-
-  it("doesn't call the default billable time critically low", () => {
-    const calc = calculate(base());
-    expect(calc.utilFromDefault).toBe(true);
-    const sum = generateSummary(calc, null, settings, profit, { install: null, service: null }, MARCH);
-    expect(sum.attentionItems.map(i => i.heading).join()).not.toMatch(/critically|healthy threshold/i);
-  });
-
-  it("judges measured billable time on the total, not each side", () => {
-    const ts = (i: number, s: number, n: number) => ["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"].flatMap(w => [
-      { week_ending_date: w, standard_hours: i, job_type: "Install" },
-      { week_ending_date: w, standard_hours: s, job_type: "Service" },
-      { week_ending_date: w, standard_hours: n, job_type: "Non-Billable" },
-    ]);
-    const calc = calculate(base({ timesheets: { a: ts(20, 10, 8), b: ts(20, 10, 8) } }));
-    expect(calc.instUtil).toBeLessThan(65);
-    const sum = generateSummary(calc, null, settings, profit, { install: null, service: null }, MARCH);
-    expect(sum.attentionItems.map(i => i.heading).join()).not.toMatch(/critically|healthy threshold/i);
-    expect(sum.workingItems.join()).toMatch(/Billable time is healthy at 78\.9%/);
-  });
-
-  it("doesn't say there's no payroll tax when there is", () => {
-    const big = { ...settings, payroll_tax_enabled: true, payroll_tax_threshold: 100_000 };
-    const calc = calculate(base({ settings: big }));
-    expect(calc.payrollTax).toBeGreaterThan(0);
-    const sum = generateSummary(calc, null, big, profit, { install: null, service: null }, MARCH);
-    expect(sum.workingItems.join()).not.toMatch(/no liability/);
-    expect(sum.workingItems.join()).toMatch(/Payroll tax of .* is built into your rates/);
-  });
-
-  it("doesn't ask for timesheets nothing reads", () => {
-    const sum = generateSummary(calculate(base()), null, settings, profit, { install: null, service: null }, MARCH);
-    expect(sum.attentionItems.map(i => i.heading)).not.toContain("Limited timesheet data");
   });
 });

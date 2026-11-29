@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { auth0 } from "@/lib/auth0";
 import { can } from "@/lib/permissions-server";
 import { loadRateCalcState } from "@/app/actions/rate-calc";
-import { rosterForRateCalc } from "@/lib/staff/rate-roster";
+import { loadRateCalcInputs } from "@/lib/staff/rate-inputs-server";
+import { readQuoteSettings } from "@/lib/quotes/settings-query";
 import { RateCalculator } from "@/components/rate-calculator/rate-calculator";
 import { getConnectionView } from "@/lib/integrations/store";
 import { getPaySettings } from "@/lib/timepay/query";
@@ -20,16 +21,19 @@ export default async function RateCalculatorPage() {
   if (!(await can("financials"))) redirect("/dashboard");
 
   const orgId = session.orgId as string | undefined;
-  // Staff are read from the roster now — the tool never writes wages. The same
-  // `financials` gate on this page protects the wage columns the query selects.
-  const [row, roster, connection, pay] = await Promise.all([
+  // The team, its job time and paid hours, and Fleet's vans are read on
+  // every load and never saved — the tool never writes wages. The same
+  // `financials` gate on this page protects the wage columns they select.
+  const [row, inputs, connection, pay, quoting] = await Promise.all([
     loadRateCalcState(),
-    orgId ? rosterForRateCalc(orgId) : Promise.resolve([]),
+    orgId ? loadRateCalcInputs(orgId) : Promise.resolve(null),
     // Only whether a grant exists — the Business step offers Xero as a source
     // of overheads, and needs nothing else about the connection to do that.
     orgId ? getConnectionView(orgId, "xero") : Promise.resolve(null),
     // pay_settings owns the super rate now; the calculator reads it
     orgId ? getPaySettings(orgId) : Promise.resolve(null),
+    // what quotes use now, beside each rate
+    orgId ? readQuoteSettings(orgId) : Promise.resolve(null),
   ]);
 
   return (
@@ -38,7 +42,12 @@ export default async function RateCalculatorPage() {
         <RateCalculator
           initialState={row?.state ?? null}
           initialUpdatedAt={row?.updatedAt ?? null}
-          roster={roster}
+          orgId={orgId ?? ""}
+          roster={inputs?.staff ?? []}
+          timesheets={inputs?.timesheets ?? {}}
+          fleet={inputs?.vehicles ?? []}
+          jobTime={inputs?.jobTime ?? null}
+          quotingRateCents={quoting?.chargeOutCents ?? null}
           xeroConnected={connection?.status === "connected"}
           orgSuperPct={pay?.settings.superPct ?? null}
         />

@@ -13,7 +13,7 @@ import React from "react";
 import { DEFAULT_WORKING_WEEKS, PAYROLL_TAX, type CalcSettings } from "./engine";
 import type { RateCalcState } from "./state";
 import { money } from "./format";
-import { Amount, SettingRow, parseRate } from "./ui";
+import { Amount, SettingRow } from "./ui";
 import { Button } from "@/components/parts/button";
 import { Chooser } from "@/components/parts/chooser";
 import { Dialog } from "@/components/parts/dialog";
@@ -54,23 +54,13 @@ function HoursField({ value, onChange }: { value: number | null; onChange: (v: n
   );
 }
 
-/** What you charge now, $ an hour, blank when not known. */
-function RateField({ label, value, onChange }: { label: string; value: number | null; onChange: (v: number | null) => void }) {
-  return (
-    <>
-      <TextInput aria-label={label} inputMode="decimal" className="rc-num rc-w-sm" value={value == null ? "" : String(value)} onChange={e => onChange(parseRate(e.target.value))} />
-      <span className="rc-unit">$ an hour</span>
-    </>
-  );
-}
-
 /* HOW THE RATES ARE WORKED OUT, shown on request: what goes in, what's left
    out on purpose, and the arithmetic, so a figure can be checked by hand. */
 function HowItsWorkedOut() {
   return (
     <div className="rc-how">
       <p><b>What goes in.</b> Wages and the on-costs every employer carries: super, workers comp, and paid leave for permanent staff, with leave loading. Overtime at its real cost when timesheets show it. The fleet&apos;s running cost, loaded onto the work each driver does. Overheads: rent, software, accounting, phones, insurance, marketing. Payroll tax, only above your state&apos;s threshold.</p>
-      <p><b>The hours.</b> Costs are spread over the hours you can invoice, not the hours you pay for. Timesheets measure that share; until they do, the calculator takes 75% and says so.</p>
+      <p><b>The hours.</b> Costs are spread over the hours you can invoice, not the hours you pay for. Each person&apos;s ServiceM8 job time, against the hours their timesheets pay, measures that share; until it can, the calculator takes 75% and says so.</p>
       <p><b>What&apos;s left out.</b> Job materials, which are quoted per job. Super and workers comp as their own lines, since they&apos;re added to wages already. Depreciation, which isn&apos;t cash. Tax, dividends, interest and finance, which come out of profit. Employee on-costs for casuals and subcontractors.</p>
       <ol>
         <li>Each side&apos;s year of cost: its labour, its share of the fleet and of the overheads.</li>
@@ -151,16 +141,6 @@ export function SettingsDialog({ st: committed, patch: commit, onClose, onReset,
       }
     >
       <div className="rc-dlg">
-        <div>
-          <h3>What you charge now</h3>
-          <SettingRow name="Install">
-            <RateField label="Settings install rate" value={st.currentRates.install} onChange={v => patch({ currentRates: { ...st.currentRates, install: v } })} />
-          </SettingRow>
-          <SettingRow name="Service">
-            <RateField label="Settings service rate" value={st.currentRates.service} onChange={v => patch({ currentRates: { ...st.currentRates, service: v } })} />
-          </SettingRow>
-        </div>
-
         <div>
           <h3>Where you are and on-costs</h3>
           <SettingRow name="State" line={pt ? `Payroll tax ${pt.rate}% over ${money(pt.threshold)}, ${pt.fy}` : undefined}>

@@ -15,7 +15,7 @@ jest.mock("@/lib/supabase-server", () => ({
   },
 }));
 let team: unknown[] = [];
-jest.mock("@/lib/staff/rate-roster", () => ({ rosterForRateCalc: async () => team }));
+jest.mock("@/lib/staff/rate-inputs-server", () => ({ loadRateCalcInputs: async () => ({ staff: team, timesheets: {}, vehicles: [], jobTime: { paid: 0, install: 0, service: 0, warranty: 0 } }) }));
 jest.mock("@/lib/timepay/query", () => ({ getPaySettings: async () => ({ settings: { superPct: 12 }, configured: true }) }));
 
 import { readCalcDay } from "../org-day-server";

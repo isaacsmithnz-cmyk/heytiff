@@ -196,3 +196,20 @@
 .rc-how { display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:20px; }
 .rc-how p + p { margin-top:4px; }
 .rc-how ol { margin:0; padding-left:24px; list-style:decimal; display:flex; flex-direction:column; gap:4px; }
+
+/* THE ORIGINAL'S LAYOUT, MORE COLOUR (29 November 2026): where an hour
+   goes under each rate, a person's and a van's split as a small bar, each
+   beside its figures (rule 20). */
+.rc-hour { height:8px; margin:4px 0 2px; }
+.rc-hour span { height:8px; }
+.rc-hourkey { gap:4px 12px; padding-top:12px; border-top:1px solid var(--line); font-size:12px; line-height:16px; color:var(--q); }
+.rc-good { color:var(--green-w); }
+.rc-split { display:inline-flex; align-items:center; gap:8px; }
+.rc-mini { display:flex; width:56px; height:6px; border-radius:var(--r-control); overflow:hidden; background:var(--sel); }
+.rc-mini span { display:block; height:6px; }
+.rc-card > .pt-btn { width:100%; }
+.rc-foot-gap { flex:none; width:1px; }
+.rc-review > .pt-state { flex:none; }
+.rc-van { display:flex; flex-direction:column; }
+.rc-van b { font-weight:600; }
+.rc-van em { font-style:normal; color:var(--q); }

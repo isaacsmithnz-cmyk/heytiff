@@ -248,28 +248,32 @@ export type RegoCertificateRead = {
   issuer: string | null;
 };
 
+/* Text fields come back "" when not said, not null: the API refuses a schema
+   with more than 16 nullable fields, and this one had 19, so every read failed
+   before Tiff saw the paper (bug 147, Isaac, 29 November 2026). Numbers keep
+   null; the parser reads "" as nothing. */
 export const REGO_CERT_SCHEMA = {
   type: "object",
   properties: {
-    plate: nullable("string"),
-    plateState: nullable("string"),
-    make: nullable("string"),
-    model: nullable("string"),
-    variant: nullable("string"),
+    plate: { type: "string" },
+    plateState: { type: "string" },
+    make: { type: "string" },
+    model: { type: "string" },
+    variant: { type: "string" },
     year: nullable("integer"),
     bodyType: { anyOf: [{ type: "string", enum: [...BODY_TYPES] }, { type: "null" }] },
-    colour: nullable("string"),
-    vin: nullable("string"),
-    engineNumber: nullable("string"),
+    colour: { type: "string" },
+    vin: { type: "string" },
+    engineNumber: { type: "string" },
     engineCapacityCc: nullable("number"),
     seating: nullable("integer"),
     tareKg: nullable("number"),
     gvmKg: nullable("number"),
     atmKg: nullable("number"),
-    expiresOn: nullable("string"),
+    expiresOn: { type: "string" },
     renewalAmount: nullable("number"),
-    customerNo: nullable("string"),
-    issuer: nullable("string"),
+    customerNo: { type: "string" },
+    issuer: { type: "string" },
   },
   required: [
     "plate",
@@ -297,7 +301,10 @@ export const REGO_CERT_SCHEMA = {
 
 export const REGO_CERT_PROMPT =
   "This is an Australian vehicle registration document — a Certificate of Registration, " +
-  "a registration renewal notice, or one page carrying both. Extract:\n" +
+  "a registration renewal notice, or one page carrying both — or another paper about one " +
+  "vehicle, such as the dealer's contract or tax invoice for a new one: read from it what it " +
+  "shows of the vehicle, including the rego expiry and state where it prints them (\"Rego. " +
+  "Expiry\", \"Rego. State\"), and leave the rest empty. Extract:\n" +
   "- plate: the registration / plate number, letters and digits only\n" +
   "- plateState: the state or territory whose road authority issued it, as a code: NSW, VIC, " +
   "QLD, SA, WA, TAS, NT or ACT. Transport for NSW and Service NSW mean NSW; VicRoads means " +
@@ -306,7 +313,7 @@ export const REGO_CERT_PROMPT =
   "is Toyota, HOLD is Holden, ISUZ is Isuzu, HYUN is Hyundai, NISS is Nissan, MERC is " +
   "Mercedes-Benz, VOLK is Volkswagen, MAZD is Mazda. Expand them.\n" +
   "- model: the model name (e.g. \"Triton\", \"Hiace\")\n" +
-  "- variant: the variant or series code exactly as printed (e.g. \"MR4W30-\"), or null\n" +
+  "- variant: the variant or series code exactly as printed (e.g. \"MR4W30-\"), or empty\n" +
   "- year: the year of manufacture\n" +
   "- bodyType: classify the vehicle as \"van\", \"ute\", \"car\", \"truck\" or \"trailer\" " +
   "from its description, shape and weights. A cab chassis or dual cab is a ute; a trailer " +
@@ -324,11 +331,13 @@ export const REGO_CERT_PROMPT =
   "not the payment due date.\n" +
   "- renewalAmount: if a renewal notice is present, its TOTAL amount payable in AUD; null " +
   "otherwise\n" +
-  "- customerNo: the road authority's customer number for this registration, if printed\n" +
-  "- issuer: the issuing authority's name as printed (e.g. \"Transport for NSW\")\n\n" +
-  "Use null for anything not clearly readable — a guessed VIN or expiry is worse than a " +
-  "blank one. If this is not a vehicle registration document at all, return null for " +
-  "every field.";
+  "- customerNo: the road authority's customer number for this registration, if printed. " +
+  "Empty on any paper that isn't the road authority's: a dealer's customer number is not it\n" +
+  "- issuer: the issuing road authority's name as printed (e.g. \"Transport for NSW\"). " +
+  "Empty on any paper that isn't the road authority's\n\n" +
+  "Leave a text field empty (\"\") and a number null for anything not clearly readable — " +
+  "a guessed VIN or expiry is worse than a blank one. If this is not a vehicle registration " +
+  "document or a paper about one vehicle at all, leave every field empty or null.";
 
 /* The abbreviations NSW certificates actually print. The prompt asks for the
    full name and usually gets it; this is the net under the wire, and it feeds

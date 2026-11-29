@@ -1,4 +1,8 @@
 import {
+  replyLine,
+  repliesOf,
+  repliesPrompt,
+  withReplies,
   askDraft,
   askedLine,
   peopleOfEmails,
@@ -258,5 +262,46 @@ describe("asking them by email (slice 3)", () => {
     ]);
     /* a forward from webmail leaves webmail people in */
     expect(peopleOfEmails([{ at: "2026-11-10T00:00:00Z", forwarder: "sam@gmail.com", body: "From: arch@gmail.com", contact: null }], ["sam@gmail.com"]).map((p) => p.email)).toEqual(["arch@gmail.com"]);
+  });
+});
+
+describe("take the answer (slice 4)", () => {
+  const asks = asksOf(supplied, [], []);
+  const emails = [{ id: "e1", at: "2026-12-01T23:00:00.000Z", from: "Jo Bloggs", subject: "Re: Job 3570", body: "PWD 1 gets 20 L/s, PWD 2 gets 40 L/s." }];
+
+  it("hands her the open asks and the new emails by id", () => {
+    const p = repliesPrompt(asks.slice(1, 2), emails);
+    expect(p).toBe(`The job's open questions:\n- [${askId(asks[1].key)}] ${supplied[1].q} (for the architect)\n\n## Email [e1], 2026-12-01, from Jo Bloggs\nSubject: Re: Job 3570\nPWD 1 gets 20 L/s, PWD 2 gets 40 L/s.`);
+  });
+
+  it("keeps only an open ask and an email she was handed, once each", () => {
+    const answered = asksOf(supplied, [], [{ key: asks[0].key, q: asks[0].q, who: "", from: "", answer }]);
+    const found = repliesOf(
+      {
+        found: [
+          { ask: askId(asks[1].key), email: "e1", answer: "PWD 1 gets 20 L/s, PWD 2 gets 40 L/s." },
+          { ask: askId(asks[1].key), email: "e1", answer: "again" },
+          { ask: askId(asks[0].key), email: "e1", answer: "answered already" },
+          { ask: "ask-nope", email: "e1", answer: "x" },
+          { ask: askId(asks[2].key), email: "e9", answer: "not handed" },
+        ],
+      },
+      answered,
+      emails,
+    );
+    expect(found).toEqual([{ ask: answered[1], reply: { text: "PWD 1 gets 20 L/s, PWD 2 gets 40 L/s.", email: "e1", at: emails[0].at, from: "Jo Bloggs" } }]);
+  });
+
+  it("puts what it says on the ask, gone once it's answered", () => {
+    const reply = { text: "PWD 1 gets 20 L/s.", email: "e1", at: emails[0].at, from: "Jo Bloggs" };
+    const kept = withReplies([], [{ ask: asks[1], reply }]);
+    expect(asksOf(supplied, [], kept)[1].reply).toEqual(reply);
+    expect(replyLine(reply, "Australia/Sydney")).toBe("Jo Bloggs's email of Wed 2 Dec answers this");
+    expect(replyLine({ ...reply, from: "" }, "Australia/Sydney")).toBe("An email of Wed 2 Dec answers this");
+    const taken = withAnswer(kept, asks[1], { ...answer, how: "email" });
+    expect(taken[0]).not.toHaveProperty("reply");
+    /* an answered ask isn't given a reply */
+    expect(withReplies(taken, [{ ask: asks[1], reply }])[0]).not.toHaveProperty("reply");
+    expect(keptOf(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
   });
 });

@@ -1083,6 +1083,24 @@ export function JobSheet({
         if (alive.current) setScopeStuckAt(asked);
       });
   }, [cardId, record, recordFailed, scopeStampNow, asksDueKey]);
+  /* TAKE THE ANSWER (join 3, slice 4): an email filed since, with an ask
+     open, is read once for the asks it answers; the job's record says when */
+  const repliesAsked = useRef(false);
+  const repliesDue = !!record?.scope?.repliesDue;
+  useEffect(() => {
+    if (!cardId || !repliesDue || repliesAsked.current) return;
+    repliesAsked.current = true;
+    void fetch("/api/workboard/job-scope", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job: cardId, replies: true }),
+    })
+      .then((r) => r.json())
+      .then((res: { ok?: boolean; scope?: JobScopeRead | null }) => {
+        if (alive.current && res?.ok && res.scope) setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
+      })
+      .catch(() => {});
+  }, [cardId, repliesDue]);
   const scopeReading = !!record?.scope && !!scopeStampNow && record.scope.stamp !== scopeStampNow && scopeStuckAt !== scopeStampNow;
 
   const undoScope = async () => {

@@ -13,13 +13,15 @@ const updated = jest.fn();
 jest.mock("@/lib/supabase-server", () => ({
   supabaseAdmin: {
     from: () => ({
-      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle, limit: () => ({ maybeSingle: hasLines }) }) }) }),
+      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle, limit: () => ({ maybeSingle: hasLines }), in: () => ({ order: () => ({ limit: async () => ({ data: filed() }) }) }) }) }) }),
       upsert,
       update: (change: unknown) => (update(change), whereUpdate),
     }),
   },
 }));
 const hasLines = jest.fn(async () => ({ data: { id: "l-1" } }));
+/* the emails filed on the job (Take the answer): none unless a test says */
+const filed = jest.fn((): unknown[] => []);
 jest.mock("@/lib/quotes/lines-job-server", () => ({ readByHand: async () => ({ proposal: null }) }));
 const readJobStoryForSummary = jest.fn();
 jest.mock("../all-jobs-query", () => ({ resolveJobCard: async (_o: string, id: string) => ({ parentRemoteId: id }) }));
@@ -29,7 +31,7 @@ jest.mock("../job-summary", () => ({ readJobStoryForSummary: (...a: unknown[]) =
 const suppliedNow = jest.fn();
 jest.mock("@/lib/jobs/supplied-scope-server", () => ({ suppliedNow: (...a: unknown[]) => suppliedNow(...a) }));
 
-import { answerJobAsk, refreshJobScope, takeOffQuoteRail, undoJobScope } from "../job-scope-server";
+import { answerJobAsk, readReplies, refreshJobScope, takeOffQuoteRail, undoJobScope } from "../job-scope-server";
 import { asksStamp } from "@/lib/jobs/job-asks";
 import { scopeStamp } from "@/lib/jobs/job-scope";
 import type { StoryEntry } from "../job-story";
@@ -294,5 +296,39 @@ describe("an answer on the job's To ask (join 3)", () => {
     expect(create).not.toHaveBeenCalled();
     expect(res.ok && res.scope?.asks).toEqual([expect.objectContaining({ q: Q, source: "brief", answer: ANSWER })]);
     expect(res.ok && res.scope?.asksDue).toBe(false);
+  });
+});
+
+describe("take the answer (join 3, slice 4)", () => {
+  const Q = "Which PWD gets 20 L/s?";
+  const asked = { ...BRIEF, clarify: [{ q: Q, who: "Architect" }] };
+  const EMAIL = { id: "e1", received_at: "2026-12-01T23:00:00.000Z", subject: "Re: Job 3570", body: "PWD 1 gets 20 L/s.", proposal: { contact: { first: "Jo", last: "Bloggs" } } };
+  beforeEach(() => filed.mockReset().mockReturnValue([]));
+
+  it("reads an email filed since for the asks it answers, puts it on the ask, and marks it read", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP }) });
+    filed.mockReturnValue([EMAIL]);
+    const { askId, askKey } = jest.requireActual("@/lib/jobs/job-asks");
+    const create = jest.fn(async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ found: [{ ask: askId(askKey(Q)), email: "e1", answer: "PWD 1 gets 20 L/s." }] }) }] }));
+    const res = await readReplies("org", "j-1", { messages: { create } } as unknown as Anthropic);
+    expect(res.ok).toBe(true);
+    const prompt = (create.mock.calls[0] as unknown as [{ messages: { content: string }[] }])[0].messages[0].content;
+    expect(prompt).toContain("## Email [e1], 2026-12-01, from Jo Bloggs");
+    const change = update.mock.calls[0][0] as { asks: { reply?: unknown }[]; asks_read: string[] };
+    expect(change.asks[0].reply).toEqual({ text: "PWD 1 gets 20 L/s.", email: "e1", at: EMAIL.received_at, from: "Jo Bloggs" });
+    expect(change.asks_read).toEqual(["e1"]);
+  });
+
+  it("spends nothing on an email it's read, or while nothing's open", async () => {
+    const { client: c, create } = client();
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, asks_read: ["e1"] }) });
+    filed.mockReturnValue([EMAIL]);
+    expect((await readReplies("org", "j-1", c)).ok).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+    /* nothing open: marked read, no read */
+    maybeSingle.mockResolvedValue({ data: row({ brief: BRIEF }) });
+    expect((await readReplies("org", "j-1", c)).ok).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+    expect(update.mock.calls[0][0]).toMatchObject({ asks_read: ["e1"] });
   });
 });

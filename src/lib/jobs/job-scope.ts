@@ -110,6 +110,8 @@ export type JobScopeRead = JobScope & {
   asksDue?: boolean;
   /** The supplied fine print as the quote's last check traced it, and when (Asked for, review-covers.ts). */
   checked?: { at: string; covers: Cover[] } | null;
+  /** An email's been filed on the job since Tiff last read them for the asks they answer, and one's open (Take the answer). */
+  repliesDue?: boolean;
 };
 
 export type ScopeQuoted = { on: string; version: number };

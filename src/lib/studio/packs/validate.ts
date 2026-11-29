@@ -381,6 +381,11 @@ export function validatePack(pack: DataPack): ValidationResult {
     if (!(REFRIGERANTS as readonly string[]).includes(o.refrigerant))
       push(`refrigerant invalid: ${o.refrigerant}`);
     checkSound((m) => warn("outdoor_units", o.model ?? "-", m), o.sound_low_dba, o.sound_high_dba);
+    for (const [label, v] of [
+      ["sound_cool_dba", o.sound_cool_dba],
+      ["sound_heat_dba", o.sound_heat_dba],
+    ] as const)
+      if (v != null && (!num(v) || v < 15 || v > 90)) warn("outdoor_units", o.model ?? "-", `${label} implausible: ${v} (expected 15–90 dBA)`);
     (o.ratio_max_pct_by_heads ?? []).forEach((t, i) => {
       if (!Number.isInteger(t.min_heads) || t.min_heads < 2)
         push(`ratio_max_pct_by_heads[${i}].min_heads not a whole number ≥ 2`);

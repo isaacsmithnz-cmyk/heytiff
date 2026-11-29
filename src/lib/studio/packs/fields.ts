@@ -132,6 +132,8 @@ export const EDITABLE_FIELDS: readonly EditableFieldSpec[] = [
   { section: "outdoor_units", field: "height_mm", label: "Height", unit: "mm", type: "number", ...MM },
   { section: "outdoor_units", field: "sound_low_dba", label: "Sound (Lo)", unit: "dBA", type: "number", ...DBA },
   { section: "outdoor_units", field: "sound_high_dba", label: "Sound (Hi)", unit: "dBA", type: "number", ...DBA },
+  { section: "outdoor_units", field: "sound_cool_dba", label: "Sound (cooling)", unit: "dBA", type: "number", ...DBA },
+  { section: "outdoor_units", field: "sound_heat_dba", label: "Sound (heating)", unit: "dBA", type: "number", ...DBA },
   { section: "outdoor_units", field: "weight_kg", label: "Weight", unit: "kg", type: "number", ...KG },
   { section: "outdoor_units", field: "refrigerant", label: "Refrigerant", type: "enum", enumValues: REFRIGERANTS },
 

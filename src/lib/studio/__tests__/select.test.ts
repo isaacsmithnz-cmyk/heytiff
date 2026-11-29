@@ -340,9 +340,23 @@ describe("representative sound/electrical data (PEAD range — drift lock)", () 
     expect(partnerModels.size).toBe(13);
     for (const model of partnerModels) {
       const o = pack.outdoor_units.find((x) => x.model === model)!;
-      expect(o.sound_high_dba).toBeGreaterThan(0);
+      /* the ducted brochure gives an outdoor's sound in cooling and in heating */
+      expect(o.sound_cool_dba).toBeGreaterThan(0);
+      expect(o.sound_heat_dba).toBeGreaterThanOrEqual(o.sound_cool_dba!);
+      expect(o.sound_low_dba).toBeUndefined();
       expect(o.power_supply).toBeTruthy();
       expect(o.power_supply).toContain(o.phase === "3" ? "Three-phase" : "Single-phase");
     }
+  });
+});
+
+/* Isaac, 29 November 2026, on 3569: the PUZ-ZM140's outdoor 50 and 52 were
+   said as low and high fan; the ducted brochure (2024, p.28) gives them under
+   Cooling and under Heating, and the 16 kW's 58 and 59 */
+describe("an outdoor unit's sound by mode (Mitsubishi Electric ducted brochure)", () => {
+  it("holds the PUZ-ZM140 and PUZ-ZM160 in cooling and in heating", () => {
+    const by = (m: string) => pack.outdoor_units.find((x) => x.model === m)!;
+    expect([by("PUZ-ZM140YKA2-A").sound_cool_dba, by("PUZ-ZM140YKA2-A").sound_heat_dba]).toEqual([50, 52]);
+    for (const m of ["PUZ-ZM160VKA-A", "PUZ-ZM160YKA-A"]) expect([by(m).sound_cool_dba, by(m).sound_heat_dba]).toEqual([58, 59]);
   });
 });

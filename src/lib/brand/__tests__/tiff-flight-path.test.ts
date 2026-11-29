@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { FLIGHT, flightAt, landAt, orbitAt, throwAt } from "../tiff-flight-path";
+import { FLIGHT, flightAt, landAt, orbitAt, stretchedLapAt, throwAt } from "../tiff-flight-path";
 
 /* The front page's 3D boomerang flies the app's own flight. The numbers live
    twice, in scripts/tiff-flight.mjs (which writes the app's keyframes) and in
@@ -81,5 +81,22 @@ describe("the front page's boomerang flies the app's flight", () => {
       prev = p;
     }
     expect(worst).toBeLessThan(FLIGHT.R / 4);
+  });
+
+  /* Isaac, 29 November 2026: "boomerang throws only when you start to scroll
+     ... comes back to chevron at the bottom of the page". The front page's
+     lap leaves her hand and comes home, and with one reach it is the app's
+     lap exactly; the page only chooses the reach along the way. */
+  it("flies the front page's one lap from her hand and home, the app's lap with the reach chosen along it", () => {
+    for (const f of [0, 1]) {
+      const p = stretchedLapAt(f, () => 9);
+      expect(Math.hypot(p.x, p.y, p.z)).toBeLessThan(1e-9);
+    }
+    for (const f of [0.1, 0.35, 0.6, 0.85]) {
+      const a = stretchedLapAt(f, () => 2.5), b = flightAt(f, 2.5);
+      expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(1e-9);
+    }
+    const wide = stretchedLapAt(0.5, (p) => 1.3 + 7.7 * Math.min(1, p / 0.2)), close = stretchedLapAt(0.5, () => 1.3);
+    expect(Math.hypot(wide.x, wide.y)).toBeGreaterThan(Math.hypot(close.x, close.y) * 5);
   });
 });

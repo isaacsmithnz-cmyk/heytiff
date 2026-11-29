@@ -11,7 +11,7 @@ import { Landing } from "@/components/landing/landing";
    the app's rules is in docs/design.md under Named exemptions.
 
    The front door's old blurred light stays gone (frame-still.test): the one
-   light here is the horizon's edge behind the quote, which is the page's,
+   light here is the horizon's edge, on the first screen and the last, which is the page's,
    not the frame's. */
 
 export const metadata: Metadata = {

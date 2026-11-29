@@ -139,6 +139,15 @@ export function landAt(f: number, reach = 1, spin = 0): FlightPoint {
   return onLoop(p, smooth((1 - p) / 0.2), reach, spin);
 }
 
+/** One lap from her hand and home, as `flightAt` paces it, with the reach
+    chosen along the lap: the front page throws it close first and then wide,
+    so the throw is seen beside her before it goes out (Isaac, 29 November
+    2026). `f` is the share of the lap, 0 to 1; the spin is the caller's. */
+export function stretchedLapAt(f: number, reachAt: (p: number) => number): FlightPoint {
+  const p = lapAt(Math.max(0, Math.min(1, f)));
+  return onLoop(p, smooth(p / 0.16) * smooth((1 - p) / 0.2), reachAt(p), 0);
+}
+
 /** One lap from her hand and home: `f` is the share of the lap's time, 0 to 1. */
 export function flightAt(f: number, reach = 1): FlightPoint {
   const t = Math.max(0, Math.min(1, f));

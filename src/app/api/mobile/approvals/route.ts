@@ -1,9 +1,9 @@
 import { pendingRequests } from "@/lib/timepay/leave-query";
 import { loadTimepay } from "@/lib/timepay/page-data";
 import { staffIdFor } from "@/lib/workboard/projects-query";
-import { derive, type WeekCtx } from "@/components/timepay/logic";
+import { approveSheet } from "@/lib/mobile/approve-sheet";
 import { approveLeave, declineLeave } from "@/app/actions/leave";
-import { approveWeek, sendBackWeek } from "@/app/actions/timepay";
+import { approveWeek, sendBackWeek, undoSendBack } from "@/app/actions/timepay";
 import { approveClaim, declineClaim } from "@/app/actions/expenses";
 import { CATEGORY_LABEL } from "@/lib/expenses/claim";
 import { teamClaims } from "@/lib/expenses/query";
@@ -21,7 +21,15 @@ import { actAsPhoneUser, ok, requireMobile } from "@/lib/mobile/auth";
    EXPENSE CLAIMS joined them (Isaac, 28 October 2026, "Looks good" on the
    phone's expense claims): someone else's, sent and waiting, with the
    receipt to look at first; approved (approveClaim) or declined with the
-   reason (declineClaim). Paying one stays on the web, beside Xero. */
+   reason (declineClaim). Paying one stays on the web, beside Xero.
+
+   A TIMESHEET OPENS (Isaac, 28 November 2026, "Yes, build it" to
+   https://claude.ai/artifact/8yn1TWAa6Tna6DUZxXpSg9): each one in the list
+   says how many of its days have something to check, or that it's ready;
+   asked with `staff` and `period`, one sheet comes back whole, its days as
+   their own phone shows them with what to check on each (lib/mobile/
+   approve-sheet). Sending it back can name the days the question is about,
+   and Undo takes a send-back back while the sheet is still as you left it. */
 
 const no = (status: number, error: string) => Response.json({ error }, { status, headers: { "cache-control": "no-store" } });
 
@@ -30,6 +38,23 @@ export async function GET(request: Request) {
   if (ctx instanceof Response) return ctx;
   if (!ctx.caps.has("approvals")) return no(403, "You don't approve leave, timesheets or claims here.");
   const me = await staffIdFor(ctx.orgId, ctx.userId).catch(() => null);
+
+  const url = new URL(request.url);
+  const staffId = url.searchParams.get("staff");
+  const periodStart = url.searchParams.get("period");
+  if (staffId || periodStart) {
+    if (!staffId || !periodStart || !/^\d{4}-\d{2}-\d{2}$/.test(periodStart)) return no(400, "Say whose timesheet, and which period.");
+    if (staffId === me) return no(403, "You don't approve your own timesheet.");
+    const sheet = await actAsPhoneUser(ctx, async () => {
+      const t = await loadTimepay({ pay: false }, periodStart);
+      const period = t?.periods[t.periodIndex];
+      /* the loader falls back to the current period for one it doesn't offer */
+      if (!t || !period || period.start !== periodStart) return null;
+      const s = t.staff.find((x) => x.id === staffId);
+      return s ? approveSheet(t, s, { start: period.start, range: period.range }, t.sheets[s.id]?.status ?? "draft") : null;
+    });
+    return sheet ? ok({ sheet }) : no(404, "That timesheet isn't here.");
+  }
 
   const leave = (await pendingRequests(ctx.orgId))
     .filter((r) => r.staffId !== me)
@@ -57,17 +82,14 @@ export async function GET(request: Request) {
       return t.staff
         .filter((s) => s.id !== me && t.sheets[s.id]?.status === "submitted")
         .map((s) => {
-          const week: WeekCtx = { week: t.week, today: t.today, through: t.through, workDays: s.workDays, dayHours: s.dayHours, holidays: s.holidayDays, certMissing: s.certMissing };
-          const d = derive(s, t.settings, week);
+          const d = approveSheet(t, s, { start: period.start, range: period.range }, "submitted");
           return {
             staffId: s.id,
             name: s.name,
-            period: { start: period.start, range: period.range },
-            worked: d.worked,
-            normal: d.normal,
-            ot: d.ot,
-            ot2: d.ot2,
-            paidAbsence: d.leave + d.sick + d.ph,
+            period: d.period,
+            ...d.totals,
+            ready: d.ready,
+            toCheck: d.toCheck,
           };
         });
     });
@@ -102,6 +124,7 @@ export async function POST(request: Request) {
     staffId?: unknown;
     period?: unknown;
     question?: unknown;
+    days?: unknown;
   } | null;
   const text = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -120,8 +143,12 @@ export async function POST(request: Request) {
       body.decision === "approve"
         ? await actAsPhoneUser(ctx, () => approveWeek(text(body.staffId), text(body.period)))
         : body.decision === "send_back"
-          ? await actAsPhoneUser(ctx, () => sendBackWeek(text(body.staffId), text(body.period), text(body.question)))
-          : null;
+          ? await actAsPhoneUser(ctx, () =>
+              sendBackWeek(text(body.staffId), text(body.period), text(body.question), Array.isArray(body.days) ? body.days.filter((d): d is string => typeof d === "string") : []),
+            )
+          : body.decision === "undo"
+            ? await actAsPhoneUser(ctx, () => undoSendBack(text(body.staffId), text(body.period)))
+            : null;
     if (!r) return no(400, "Approve or send back.");
     return r.ok ? ok({ ok: true }) : no(400, r.error);
   }

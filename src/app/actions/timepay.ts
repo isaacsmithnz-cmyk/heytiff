@@ -10,6 +10,7 @@ import {
   dateOfDay,
   isIsoDate,
   periodConfig,
+  periodDays,
   periodLength,
   periodStartFor,
   type PeriodConfig,
@@ -227,7 +228,7 @@ export async function submitWeek(periodStart: string): Promise<TimepayResult> {
 async function review(
   staffProfileId: string,
   periodStart: string,
-  patch: { status: "approved" | "sent_back"; review_note: string | null },
+  patch: { status: "approved" | "sent_back"; review_note: string | null; review_days: string[] | null },
 ): Promise<TimepayResult> {
   const ctx = await context();
   if (!ctx) return { ok: false, error: "Not signed in." };
@@ -237,6 +238,9 @@ async function review(
     return { ok: false, error: "You can't review your own timesheet." };
   const period = await guardPeriod(ctx.orgId, periodStart);
   if (!period.ok) return period;
+  /* a send-back's days are kept to the sheet's own dates */
+  const own = new Set(periodDays(periodStart, period.cfg).map((_, i) => dateOfDay(periodStart, i)));
+  const days = [...new Set((patch.review_days ?? []).filter((d) => own.has(d)))].sort();
 
   const { data: target } = await supabaseAdmin
     .from("staff_profiles")
@@ -261,6 +265,7 @@ async function review(
       staff_profile_id: staffProfileId,
       period_start: periodStart,
       ...patch,
+      review_days: days.length ? days : null,
       reviewed_by: ctx.staffId,
       reviewed_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -276,20 +281,52 @@ export async function approveWeek(
   staffProfileId: string,
   periodStart: string,
 ): Promise<TimepayResult> {
-  return review(staffProfileId, periodStart, { status: "approved", review_note: null });
+  return review(staffProfileId, periodStart, { status: "approved", review_note: null, review_days: null });
 }
 
 export async function sendBackWeek(
   staffProfileId: string,
   periodStart: string,
   question: string,
+  /** the days the question is about, as the phone's Send back ticks them:
+      dates inside the period, kept so the person's sheet marks those days */
+  days: readonly string[] = [],
 ): Promise<TimepayResult> {
   if (!question.trim())
     return { ok: false, error: "Say what needs changing — a sent-back sheet without a reason is a dead end." };
   return review(staffProfileId, periodStart, {
     status: "sent_back",
     review_note: question.trim().slice(0, 500),
+    review_days: [...days],
   });
+}
+
+/* UNDO, from the phone's toast: a sheet you sent back a moment ago goes back
+   to waiting for you, as it was, while its person hasn't touched it. Only
+   your own decision, only while it is still sent back. */
+export async function undoSendBack(staffProfileId: string, periodStart: string): Promise<TimepayResult> {
+  const ctx = await context();
+  if (!ctx) return { ok: false, error: "Not signed in." };
+  if (!(await can("approvals"))) return { ok: false, error: "You can't approve timesheets." };
+  const { data: row } = await supabaseAdmin
+    .from("timesheets")
+    .select("status, reviewed_by")
+    .eq("org_id", ctx.orgId)
+    .eq("staff_profile_id", staffProfileId)
+    .eq("period_start", periodStart)
+    .maybeSingle();
+  if (!row || row.status !== "sent_back" || (row.reviewed_by ?? null) !== (ctx.staffId ?? null))
+    return { ok: false, error: "That sheet has moved on since, so it can't be taken back." };
+  const { error } = await supabaseAdmin
+    .from("timesheets")
+    .update({ status: "submitted", review_note: null, review_days: null, reviewed_by: null, reviewed_at: null, updated_at: new Date().toISOString() })
+    .eq("org_id", ctx.orgId)
+    .eq("staff_profile_id", staffProfileId)
+    .eq("period_start", periodStart)
+    .eq("status", "sent_back");
+  if (error) return { ok: false, error: "Couldn't take that back." };
+  refresh();
+  return { ok: true };
 }
 
 /* ---------------- unavailability (casuals) ---------------- */

@@ -20,6 +20,15 @@ import {
 import { SOURCE_NOTE, clampBreak, dayWord, sheetLine } from "@/components/timepay/sheet-line";
 import { saveDay, submitWeek } from "@/app/actions/timepay";
 import { actAsPhoneUser, ok, requireMobile } from "@/lib/mobile/auth";
+import { supabaseAdmin } from "@/lib/supabase-server";
+
+/* who sent a sheet back, by the name they go by */
+async function firstNameOf(orgId: string, staffId: string | null): Promise<string | null> {
+  if (!staffId) return null;
+  const { data } = await supabaseAdmin.from("staff_profiles").select("preferred_name, first_name").eq("org_id", orgId).eq("id", staffId).maybeSingle();
+  const r = data as { preferred_name: string | null; first_name: string | null } | null;
+  return r?.preferred_name?.trim() || r?.first_name?.trim() || null;
+}
 
 /* YOUR TIMESHEET for the phone: one pay period, read by the same loader My
    timesheet reads with (timepay/page-data's loadTimesheetFor), so the week
@@ -72,7 +81,13 @@ export async function GET(request: Request) {
   /* the days can't be changed here: a sent week, a closed period, a week
      locked at its send moment, or a salaried week, which pays itself */
   const locked = line.frozenSent || (!live && !line.reopened) || line.closedAtSend || t.salaried;
+  /* SENT BACK: the question, who asked it, and the days it's about where they named them (the phone's Send back) */
+  const back =
+    t.sheet.status === "sent_back" && t.sheet.reviewNote
+      ? { by: await firstNameOf(ctx.orgId, t.sheet.reviewedBy).catch(() => null), question: t.sheet.reviewNote, days: t.sheet.reviewDays ?? [] }
+      : null;
   return ok({
+    back,
     period: { start: t.periodStart, end: t.periodEnd, range: period?.range ?? null, live },
     periods: t.periods.map((p) => ({ start: p.start, range: p.range, live: p.live })),
     status: t.sheet.status,

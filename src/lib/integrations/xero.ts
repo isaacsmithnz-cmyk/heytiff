@@ -31,6 +31,24 @@ export type XeroConfig = {
   redirectUri: string;
 };
 
+/* The Xero app was registered when HeyTiff lived at heytiff.vercel.app, and
+   that is the only production address it knows: Xero refuses any other with
+   "Invalid redirect_uri". The app can't be edited from the login that runs
+   the books, so production asks Xero to come back to the old address, which
+   Vercel forwards to go.hey-tiff.com with the code and state untouched (a
+   308 that keeps the path and query). XERO_REDIRECT_BASE overrides it once
+   the app lists the new address (Isaac, 30 November 2026: "i need to connect
+   my real xero"). */
+const REGISTERED_BASE: Record<string, string> = {
+  "go.hey-tiff.com": "https://heytiff.vercel.app",
+};
+
+export function xeroRedirectBase(appBase: string): string {
+  const override = process.env.XERO_REDIRECT_BASE;
+  if (override) return override;
+  return REGISTERED_BASE[new URL(appBase).host] ?? appBase;
+}
+
 export function xeroConfig(): XeroConfig | null {
   const clientId = process.env.XERO_CLIENT_ID;
   const clientSecret = process.env.XERO_CLIENT_SECRET;
@@ -39,7 +57,7 @@ export function xeroConfig(): XeroConfig | null {
   return {
     clientId,
     clientSecret,
-    redirectUri: new URL(XERO_CALLBACK_PATH, base).toString(),
+    redirectUri: new URL(XERO_CALLBACK_PATH, xeroRedirectBase(base)).toString(),
   };
 }
 

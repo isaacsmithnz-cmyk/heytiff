@@ -23,6 +23,7 @@
    diagram with no lettering; those come back empty and stay counted as
    unreadable rather than being indexed as a chunk of nothing. */
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { mapCapped } from "./fanout";
 import { isScannedPage } from "./extract";
@@ -199,7 +200,7 @@ export async function readPageGroup(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("ocr");
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: MAX_TOKENS,

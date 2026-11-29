@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -27,7 +28,7 @@ function reasonFor(err: unknown): string {
 export async function readCodeLetters(
   bytes: Buffer,
   mediaType: LettersMedia,
-  client: Anthropic = new Anthropic()
+  client: Anthropic = meteredClient("code-letters")
 ): Promise<{ ok: true; read: LettersRead } | { ok: false; reason: string }> {
   const data = bytes.toString("base64");
   const file: Anthropic.Beta.Messages.BetaContentBlockParam =

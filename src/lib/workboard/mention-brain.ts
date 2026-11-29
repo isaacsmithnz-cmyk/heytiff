@@ -58,6 +58,7 @@
      failed   an answer that couldn't be read: counted, and set aside after
               a few. */
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { fmtAuWeekdayDateLong } from "@/lib/au-dates";
 import { RECORD_IN_ENGLISH, RECORD_LANGUAGE } from "@/lib/lang/policy";
@@ -415,7 +416,7 @@ async function read<T>(
 ): Promise<BrainResult<T>> {
   if (!canReadAsks()) return { ok: false, error: NO_KEY, why: "outage" };
   const started = Date.now();
-  const client = new Anthropic();
+  const client = meteredClient("mention");
   let response: Anthropic.Beta.BetaMessage;
   try {
     response = await client.beta.messages.create(

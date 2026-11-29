@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { getSm8Timezone } from "./query";
@@ -296,7 +297,7 @@ function reasonFor(err: unknown): string {
 
 export async function runSummaryWrite(
   read: JobStoryServerRead,
-  client: Anthropic = new Anthropic()
+  client: Anthropic = meteredClient("job-summary", { cheapFirst: true })
 ): Promise<SummaryWriteResult> {
   try {
     const response = await client.messages.create({

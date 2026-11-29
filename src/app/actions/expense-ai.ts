@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { getDbRole } from "@/lib/permissions-server";
 import {
@@ -94,7 +95,7 @@ export async function readExpenseReceipt(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("receipt", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,

@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { can, getDbRole } from "@/lib/permissions-server";
 import type { RenewalKind } from "@/components/fleet/logic";
@@ -115,7 +116,7 @@ export async function readFuelReceipt(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -214,7 +215,7 @@ export async function readPurchaseInvoice(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -267,7 +268,7 @@ export async function readRenewalDocument(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -323,7 +324,7 @@ export async function readRegoCertificate(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -384,7 +385,7 @@ export async function readFinanceAgreement(fileBase64: string, mediaType: string
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -432,7 +433,7 @@ export async function readServiceRecord(fileBase64: string, mediaType: string): 
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,

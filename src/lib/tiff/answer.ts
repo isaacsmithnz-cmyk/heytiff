@@ -22,6 +22,7 @@
    the route never needs the SDK mocked — the house rule is that no test mocks
    `@anthropic-ai/sdk`. */
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { REPLY_IN_KIND } from "@/lib/lang/policy";
 import type { AskTurn } from "./ask-client";
@@ -209,7 +210,7 @@ export async function* streamAnswer(input: AnswerInput): AsyncGenerator<AnswerEv
     return;
   }
 
-  const client = new Anthropic();
+  const client = meteredClient("library-answer");
 
   /* Each excerpt is its own document block, in the ranking order the search
      produced — `document_index` on a citation is an index into THIS array, so

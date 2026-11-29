@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 
 /* WHAT A FLEET VALUE IS ALLOWED TO CLAIM.
@@ -116,7 +117,7 @@ export function anySearchSucceeded(content: Anthropic.ContentBlock[]): boolean {
 
 export async function runFleetValuation(
   vehicles: FleetAiVehicle[],
-  client: Anthropic = new Anthropic(),
+  client: Anthropic = meteredClient("valuation"),
 ): Promise<ValueFleetResult> {
   if (vehicles.length === 0) return { ok: false, reason: "No vehicles to value." };
 

@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -30,7 +31,7 @@ export async function factsOf(orgId: string, cardId: string): Promise<{ business
 
 /** The check, run: the counted rules, then Tiff's read, kept on the quote.
     A check that still stands is handed back as it is, and nothing is spent. */
-export async function runReview(orgId: string, cardId: string, by: string, client: Anthropic = new Anthropic()): Promise<Answer<{ review: QuoteReview }>> {
+export async function runReview(orgId: string, cardId: string, by: string, client: Anthropic = meteredClient("quote-review")): Promise<Answer<{ review: QuoteReview }>> {
   const [lines, byHand, facts] = await Promise.all([readLines(orgId, cardId), readByHand(orgId, cardId), factsOf(orgId, cardId)]);
   if (lines.length === 0) return { ok: false, reason: "There's nothing on the quote to check." };
   const proposal = byHand.proposal ?? null;

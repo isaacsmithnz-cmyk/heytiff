@@ -20,7 +20,7 @@
    a page with no drawing on it comes back empty, which costs a page read and
    stores nothing. */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { meteredClient } from "@/lib/ai/client";
 import { mapCapped } from "./fanout";
 import { planOcrGroups, shapePageTexts, slicePdf } from "./ocr";
 
@@ -95,7 +95,7 @@ export async function readDrawingGroup(bytes: Uint8Array, pages: readonly number
     return { ok: false, error: "Those pages couldn't be prepared." };
   }
   try {
-    const response = await new Anthropic().messages.create({
+    const response = await meteredClient("drawings").messages.create({
       model: MODEL,
       max_tokens: MAX_TOKENS,
       output_config: { effort: "medium", format: { type: "json_schema", schema: PAGES_SCHEMA } },

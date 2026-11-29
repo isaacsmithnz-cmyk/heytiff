@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -34,7 +35,7 @@ export async function askInvoiceReader<T>(
   bytes: Buffer,
   mediaType: InvoiceMedia,
   parse: (raw: unknown, today: string) => T,
-  client: Anthropic = new Anthropic()
+  client: Anthropic = meteredClient("invoice-read")
 ): Promise<{ ok: true; read: T } | { ok: false; reason: string }> {
   const data = bytes.toString("base64");
   const file: Anthropic.Beta.Messages.BetaContentBlockParam =
@@ -91,7 +92,7 @@ export async function readInvoice(
   supplier: Supplier,
   bytes: Buffer,
   mediaType: InvoiceMedia,
-  client: Anthropic = new Anthropic()
+  client: Anthropic = meteredClient("invoice-read")
 ): Promise<{ ok: true; read: ReadInvoice } | { ok: false; reason: string }> {
   const asked = await askInvoiceReader<InvoiceRead>(bytes, mediaType, parseInvoiceRead, client);
   if (!asked.ok) return asked;

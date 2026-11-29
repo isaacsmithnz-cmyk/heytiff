@@ -372,5 +372,12 @@ export function newPiece(name: string, n: number): Piece | null {
 }
 export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));
 
-/** The drawing as it is now, to compare with the state at its last share. */
-export const shareState = (pieces: Piece[], note: string) => JSON.stringify(pieces) + note;
+/** Keys sorted all the way down: the database hands jsonb back with its keys in its own order. */
+export function canonical(v: unknown): string {
+  if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+  if (v && typeof v === "object")
+    return "{" + Object.keys(v as Record<string, unknown>).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonical((v as Record<string, unknown>)[k])).join(",") + "}";
+  return JSON.stringify(v ?? null);
+}
+/** The drawing as it is now, to compare with the state at its last share. Same pieces, same state, whatever the key order. */
+export const shareState = (pieces: Piece[], note: string) => canonical(pieces) + note;

@@ -1,4 +1,4 @@
-import { addSpig, change, newPiece, rows, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { addSpig, change, newPiece, rows, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
@@ -138,6 +138,16 @@ describe("telling Tiff", () => {
     expect(r).toMatchObject({ said: "", changed: false });
     expect(r.pieces).toBe(ps);
     expect(NOT_UNDERSTOOD).toMatch(/which line/);
+  });
+});
+
+describe("shared, then changed", () => {
+  it("the same drawing is the same state whatever order its keys come back in", () => {
+    const a = fresh();
+    const b = JSON.parse(JSON.stringify(a, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v)));
+    expect(shareState(a, "x")).toBe(shareState(b, "x"));
+    (b[0] as ElbowPiece).p.W = 1200;
+    expect(shareState(a, "x")).not.toBe(shareState(b, "x"));
   });
 });
 

@@ -94,6 +94,15 @@ const ACCESS = { accessToken: "token-1", tenantId: TENANT, grant: "g1", meter: T
 const day = (days: number) => localNow(ZONE, Date.now() + days * 86_400_000)!.slice(0, 10);
 const TOMORROW = day(1);
 const at = (d: string, hhmm: string) => `${d} ${hhmm}:00`;
+/** The instant a Sydney wall time is. */
+const instantOf = (wall: string) => {
+  const t = Date.parse(`${wall.replace(" ", "T")}Z`);
+  const shown = Date.parse(`${localNow(ZONE, t)!.replace(" ", "T")}Z`);
+  return t - (shown - t);
+};
+/* the clock the pushes are judged by: 6 am tomorrow, so tomorrow's bookings
+   are within 24 hours whatever time the tests run */
+let NOW = instantOf(`${TOMORROW} 06:00:00`);
 
 const writes = () => fake.db.sm8_writes as Row[];
 const creates = () => writes().filter((w) => w.op === "create");
@@ -120,7 +129,7 @@ const push = jest.fn(async (_orgId: string, _staffIds: readonly string[], _messa
 async function change(c: ScheduleChange, opts: { tell?: boolean; who?: Partial<MobileCtx> } = {}) {
   getSession.mockResolvedValue({ orgId: ORG, user: { sub: "auth0|sam" } });
   const press = await sm8PressFromSession();
-  return changeSchedule(ctx(opts.who), press, { change: c, tell: opts.tell ?? true }, { push });
+  return changeSchedule(ctx(opts.who), press, { change: c, tell: opts.tell ?? true }, { push, now: NOW });
 }
 
 /** A booking made in ServiceM8, and in the mirror. */
@@ -393,6 +402,18 @@ describe("bookings picked up on the web's Schedule and put down somewhere else (
     if (!answer.ok || !answer.undo) throw new Error("no undo");
     expect(await change(answer.undo, { tell: false })).toMatchObject({ ok: true, state: "sent", said: "Sam is on 9002 8:00 to 12:00 now" });
     expect(live()).toEqual([[SAM_SM8, OTHER_JOB, at(TOMORROW, "08:00"), at(TOMORROW, "12:00")]]);
+  });
+
+  it("tells nobody of a change more than 24 hours out (Isaac, 30 November 2026: \"staff only get notified of job/sched changes within 24hrs\")", async () => {
+    booked(SAM_ON_OTHER, OTHER_JOB, SAM_SM8, at(TOMORROW, "08:00"), at(TOMORROW, "12:00"));
+    NOW = instantOf(`${day(-1)} 06:00:00`);
+    try {
+      const answer = await change({ do: "shift", bookings: [{ activity: SAM_ON_OTHER, to: ALEX_SM8, start: at(TOMORROW, "13:00"), end: at(TOMORROW, "15:00") }] });
+      expect(answer).toMatchObject({ ok: true, state: "sent" });
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      NOW = instantOf(`${TOMORROW} 06:00:00`);
+    }
   });
 
   it("a team's booking moves together in one press, and its Undo puts each of them back", async () => {

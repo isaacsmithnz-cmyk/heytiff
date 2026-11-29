@@ -3,6 +3,7 @@ import { sm8StaffLinkMap } from "@/lib/integrations/links";
 import { ok, requireMobile } from "@/lib/mobile/auth";
 import { deleteUser } from "@/lib/integrations/auth0-management";
 import { setupNeeds } from "@/lib/mobile/setup-needs";
+import { ensureProfileRow } from "@/lib/mobile/profile-row";
 
 /* WHO THE PHONE IS SIGNED IN AS: the person, the workspace it's reading
    (and any others they belong to, to switch between), what they may do
@@ -15,7 +16,9 @@ export async function GET(request: Request) {
   const ctx = await requireMobile(request);
   if (ctx instanceof Response) return ctx;
 
-  const [card, orgs] = await Promise.all([
+  const [, card, orgs] = await Promise.all([
+    /* someone who only ever signs in here gets the profile row the web's sign-in writes */
+    ensureProfileRow(request, ctx.userId),
     supabaseAdmin
       .from("staff_profiles")
       .select("id, full_name")

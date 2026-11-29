@@ -346,6 +346,29 @@ describe("the Day as a calendar", () => {
     expect(document.querySelector(".sc-heldcard")).toBeNull();
   });
 
+  it("a job dragged and let go off the calendar goes back to Jobs; one dropped on a team stays held for the question", async () => {
+    render(<ScheduleBoard data={page({ payloads: [team()] })} />);
+    const jobs = await openJobs();
+    const job = await within(jobs).findByRole("button", { name: "3450 QRS Build" });
+    const dataTransfer = { setData: jest.fn(), setDragImage: jest.fn(), effectAllowed: "" };
+    fireEvent.dragStart(job, { dataTransfer });
+    await waitFor(() => expect(document.querySelector(".sc-heldcard")).not.toBeNull());
+    const cols = document.querySelectorAll<HTMLElement>(".sc-col");
+    fireEvent.dragOver(cols[1], { dataTransfer });
+    fireEvent.dragEnd(job, { dataTransfer });
+    await waitFor(() => expect(document.querySelector(".sc-heldcard")).toBeNull());
+    expect(job).toHaveAttribute("aria-pressed", "false");
+    expect(readBookInContext).not.toHaveBeenCalled();
+    /* landed on the team: it waits on who it's for */
+    fireEvent.dragStart(job, { dataTransfer });
+    await waitFor(() => expect(document.querySelector(".sc-heldcard")).not.toBeNull());
+    fireEvent.drop(cols[0], { dataTransfer });
+    fireEvent.dragEnd(job, { dataTransfer });
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    expect(document.querySelector(".sc-heldcard")).not.toBeNull();
+    expect(screen.getByText(/Who goes on 3450/)).toBeInTheDocument();
+  });
+
   it("a drop on a team's column asks who it's for, and All books every one of them in one go", async () => {
     readBookInContext.mockResolvedValue({ ok: true, job: { editDate: null }, readAt: "now" });
     bookJobIn.mockResolvedValue({ ok: true, rowIds: ["r1", "r2"] });
@@ -450,6 +473,17 @@ describe("a booking, moved", () => {
     await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
     /* the same person: no one is named to take it */
     expect(moveBookings.mock.calls[0][0]).toEqual({ bookings: [{ activity: `a-${ANN}`, start: `${DAY} 10:00:00`, end: `${DAY} 12:00:00` }] });
+  });
+
+  it("a booking dragged and let go off the calendar stays where it was", async () => {
+    render(<ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />);
+    const dataTransfer = transfer();
+    fireEvent.dragStart(card(), { dataTransfer });
+    await waitFor(() => expect(document.querySelector(".sc-heldcard")).not.toBeNull());
+    fireEvent.dragEnd(card(), { dataTransfer });
+    await waitFor(() => expect(document.querySelector(".sc-heldcard")).toBeNull());
+    expect(card()).not.toHaveClass("sc-bkmoving");
+    expect(moveBookings).not.toHaveBeenCalled();
   });
 
   it("put down where it was moves nothing, and a longer one is chosen in the head before it's dropped", async () => {

@@ -1,4 +1,5 @@
-import { designFromPlan, designFromPlans, floorOptions, type JobPlan, type JobPlanPage } from "../plans";
+import { designFromPlan, designFromPlans, floorOptions, stateOfRead, type JobPlan, type JobPlanPage } from "../plans";
+import { readQuestions } from "../read-questions";
 import { withJobPlans } from "@/lib/studio/job-plan-floors";
 import { createDesign } from "@/lib/studio/document";
 import { floorBasesM } from "@/lib/studio/graph";
@@ -113,5 +114,22 @@ describe("a set read again, now finding a garage's page", () => {
     expect(garage).toMatchObject({ name: "Garage" });
     const floor = taken.floors.find((f) => f.buildingId === garage!.id)!;
     expect(taken.objects.filter((o) => o.type === "room" && o.floorId === floor.id).map((o) => o.props.name)).toEqual(["Guest living"]);
+  });
+});
+
+describe("a set read with a garage and a cabana (3570 read again, 29 November 2026)", () => {
+  const sheet = (name: string) => ({ sheetId: "x", spaces: [name, `${name} 2`].map((n) => ({ name: n, named: true, kind: "room" as const, outline: [{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 300, y: 300 }, { x: 0, y: 300 }], written: "", existing: false, openTo: "", stair: "" })), openings: [], marks: [], furniture: [], checklist: [], flags: [], planUp: "" });
+  const reading = { at: "2026-11-29T01:28:00Z", model: "m", floors: { p10: [sheet("Lounge")], p11: [sheet("Bed")], p13: [sheet("Garage")], p14: [sheet("Cabana")] }, failed: [] };
+
+  it("never asks which is the ground floor when the others are another building's", () => {
+    expect(stateOfRead(set.pages, reading)).toEqual({ state: "read", said: null });
+    expect(readQuestions({ ...set, reading, state: "read" }).filter((q) => q.key.startsWith("level:"))).toEqual([]);
+  });
+
+  it("still asks when two pages of one building read at one level", () => {
+    const twice = [...set.pages, page(15, "Garage", 0, "193.850", "Garage")];
+    const r = { ...reading, floors: { ...reading.floors, p15: [sheet("Store")] } };
+    expect(stateOfRead(twice, r).said).toBe("Pages 13 and 15 both read as Garage: choose which floor each is");
+    expect(readQuestions({ ...set, pages: twice, reading: r, state: "check" }).map((q) => q.key)).toContain("level:0:Garage");
   });
 });

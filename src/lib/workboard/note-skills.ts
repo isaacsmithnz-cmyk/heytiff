@@ -64,7 +64,8 @@ export type SkillLine = { kind: LineKind; what: string; hours: number; qty: numb
 export type ProposedSkill = SkillBody & { whoId?: string | null };
 type SkillBody =
   | { kind: "used"; what: string; qty: number; unit: string }
-  | { kind: "time_on_job"; from: string; until: string }
+  /* times as said, or only how long ("45 minutes"): `minutes`, ending as it's said */
+  | { kind: "time_on_job"; from: string; until: string; minutes?: number }
   | { kind: "job_status"; to: JobStatusTo }
   | { kind: "new_job"; work: string; address: string; client: string; phone: string; email: string }
   | { kind: "block_out"; whoHint: string; day: string; start: string; end: string; what: string }
@@ -111,8 +112,8 @@ export const SKILL_TOOLS: Record<SkillKind, { description: string; item: ReturnT
     item: obj({ what: str, qty: num, unit: str }),
   },
   time_on_job: {
-    description: "The speaker's own time on this job today, from and until.",
-    item: obj({ from: str, until: str }),
+    description: "The speaker's own time on this job today: from and until, or only how long.",
+    item: obj({ from: str, until: str, minutes: num }),
   },
   job_status: {
     description: "Change this job's status: finished (completed), accepted (work_order) or lost (unsuccessful).",
@@ -175,7 +176,9 @@ export const SKILL_RULES = [
   "  L or kg as said. 'About 14 metres of 3/8 5/8' is 14 m of 3/8 5/8 pair",
   "  coil. Not also a task or a progress bullet.",
   "- time_on_job: the speaker's own time on this job today, `from` and",
-  "  `until` HH:MM as said ('8 till 11' is 08:00 to 11:00).",
+  "  `until` HH:MM as said ('8 till 11' is 08:00 to 11:00), `minutes` 0.",
+  "  Only how long, no times ('spent 45 minutes measuring up') is `minutes`",
+  "  45 with `from` and `until` \"\". Time is this skill, never a note line.",
   "- job_status: only when they ask for the job to be closed off, marked",
   "  finished, accepted or lost. 'Job's finished' alone is a progress bullet.",
   "- new_job: a different job to make ('the neighbour wants a quote').",
@@ -252,7 +255,9 @@ export function skillFields(kind: SkillKind, r: Record<string, unknown>): Propos
     case "time_on_job": {
       const from = hhmm(r.from);
       const until = hhmm(r.until);
-      return from && until && minutesOf(until) > minutesOf(from) ? { kind, from, until } : null;
+      if (from && until) return minutesOf(until) > minutesOf(from) ? { kind, from, until } : null;
+      const minutes = Math.round(amount(r.minutes, 12 * 60));
+      return minutes ? { kind, from: "", until: "", minutes } : null;
     }
     case "job_status":
       return (JOB_STATUSES as readonly unknown[]).includes(r.to) ? { kind, to: r.to as JobStatusTo } : null;
@@ -375,6 +380,10 @@ export function shortDay(day: string, long = false): string {
   return long ? `${DAYS[at.getUTCDay()]} ${+d[3]} ${MONTHS[+d[2] - 1]}` : DAYS[at.getUTCDay()]!;
 }
 /** "8:00", "3:30" from "08:00", "15:30": the clock as the mock says it. */
+/** "45 minutes", "1 hour", "1 h 30 min". */
+export const spanWords = (m: number): string =>
+  m < 60 ? `${m} minute${m === 1 ? "" : "s"}` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} hour${m === 60 ? "" : "s"}`;
+
 export const clock = (t: string): string => {
   const h = Number(t.slice(0, 2));
   return `${h > 12 ? h - 12 : h}:${t.slice(3, 5)}`;
@@ -400,7 +409,7 @@ export function skillRow(s: ProposedSkill, who: string): { lead: string; text: s
     case "used":
       return { lead: "Used", text: s.qty ? join(s.what, qtyWords(s.qty, s.unit)) : `${s.what}, how many?`, needs: !s.qty };
     case "time_on_job":
-      return { lead: who || "You", text: `on the job today, ${clock(s.from)} to ${clock(s.until)}`, needs: false };
+      return { lead: who || "You", text: s.from ? `on the job today, ${clock(s.from)} to ${clock(s.until)}` : `on the job today, ${spanWords(s.minutes ?? 0)}`, needs: false };
     case "job_status":
       return { lead: "Job", text: STATUS_WORDS[s.to], needs: true };
     case "new_job":

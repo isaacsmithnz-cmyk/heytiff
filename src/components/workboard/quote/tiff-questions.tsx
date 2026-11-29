@@ -30,6 +30,8 @@ export type Ask = {
   deltas: (number | null)[];
   /** your answer: tapped, typed, or from your message */
   done: { label: string; typed: boolean } | null;
+  /** one of the job's asks on its To ask, by its id (join 3): answered here, it's answered there */
+  jobAsk?: string;
 };
 
 /** A price difference as an answer shows it: nothing for none. */
@@ -55,7 +57,8 @@ export function AskCard({
   draft: string;
   onDraft: (words: string) => void;
   onPick: (index: number) => void;
-  onOwn: () => void;
+  /** your own words to her; none where she isn't on, and then no box */
+  onOwn?: () => void;
   /** set while an answered one is being changed */
   onLeave?: () => void;
   /** in Settle: the question large */
@@ -65,6 +68,7 @@ export function AskCard({
   return (
     <div className={`qx-card qx-ask qx-now${large ? " qx-now--large" : ""}`}>
       <p className="qx-step">{step}</p>
+      {ask.jobAsk && <p className="qx-askfrom">From the job&rsquo;s To ask</p>}
       <p className="qx-askq">{ask.question}</p>
       {changing && ask.done ? <p className="qx-askput">{`Your answer: ${ask.done.label}`}</p> : ask.put && <p className="qx-askput">{`On the quote now: ${ask.put}`}</p>}
       <div className="qx-answers">
@@ -85,9 +89,11 @@ export function AskCard({
             </Button>
           );
         })}
-        <div className="qx-own">
-          <CvBox value={draft} onChange={onDraft} onSubmit={onOwn} label={`Your own answer to: ${ask.question}`} placeholder="Your own answer" sendWord="Send" sendLabel="Send your answer to Tiff" waiting={busy} dict={null} tiff={false} />
-        </div>
+        {onOwn && (
+          <div className="qx-own">
+            <CvBox value={draft} onChange={onDraft} onSubmit={onOwn} label={`Your own answer to: ${ask.question}`} placeholder="Your own answer" sendWord="Send" sendLabel="Send your answer to Tiff" waiting={busy} dict={null} tiff={false} />
+          </div>
+        )}
         {onLeave && (
           <Button kind="second" size={44} className="qx-answer" disabled={busy} onClick={onLeave}>
             Leave it as it is

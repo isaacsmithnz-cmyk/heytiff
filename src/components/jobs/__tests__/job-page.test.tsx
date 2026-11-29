@@ -42,6 +42,8 @@ jest.mock("@/app/actions/workboard-maintenance", () => ({
   addPackingItem: jest.fn(),
 }));
 jest.mock("@/app/actions/workboard-projects", () => ({ spawnAgreementFromProject: jest.fn() }));
+/* Ask the architect (join 3, slice 3): its server action, never reached here */
+jest.mock("@/app/actions/job-asks", () => ({ readAskEmail: jest.fn(async () => null), sendAskEmail: jest.fn() }));
 jest.mock("@/app/actions/workboard", () => ({ searchJobs: jest.fn(async () => []) }));
 jest.mock("@/app/actions/workboard-ai", () => ({ analyseSm8JobForAgreement: jest.fn() }));
 jest.mock("@/components/notes/note-token", () => ({ NoteToken: () => <textarea aria-label="access notes" /> }));

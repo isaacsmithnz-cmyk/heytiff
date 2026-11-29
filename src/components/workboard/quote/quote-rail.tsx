@@ -133,6 +133,32 @@ export function QuoteTotal({
   );
 }
 
+/** WITH THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build it"):
+    under the total, the lowest and the highest the quote could come to ex
+    GST over the option's choices, each a row, the figures in the column.
+    Only where the option has choices. */
+export function ChoiceRange({ lowCents, highCents }: { lowCents: number; highCents: number }) {
+  return (
+    <section className="qx-sec" aria-label="With the customer's choices">
+      <h2 className="qx-head">With the customer&rsquo;s choices</h2>
+      <div className="qx-card qx-range">
+        <div className="qx-line">
+          <span>Lowest</span>
+          <b>
+            <RollingFigure value={cents2(lowCents)} />
+          </b>
+        </div>
+        <div className="qx-line">
+          <span>Highest</span>
+          <b>
+            <RollingFigure value={cents2(highCents)} />
+          </b>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 /** Which option the panel's figures are, and the way to another where the
     slider isn't on the page (Build and Proposal): a quiet word that opens
     every option and its total. On Breakdown the slider picks, and this is
@@ -183,10 +209,12 @@ export function WhereUpTo({
   children?: ReactNode;
 }) {
   const lastDone = steps.findLastIndex((s) => s.state === "done");
+  /* a done step that's kept in view: the Design row, Same as the quote */
+  const kept = steps.filter((s, i) => s.keep && s.state === "done" && i !== lastDone);
   const due = steps.filter((s) => s.state === "due");
   const next = steps.find((s, i) => i > lastDone && !stepPassed(s) && s.state !== "due");
   const row = (s: QuoteStep, tone: "done" | "look" | "next") => (
-    <li key={s.key} className={`qx-row qx-step ${tone}`} aria-current={tone === "next" ? "step" : undefined}>
+    <li key={s.key} className={`qx-row qx-step ${tone}${s.keep && tone === "done" ? " kept" : ""}`} aria-current={tone === "next" ? "step" : undefined}>
       <i className="qx-dot" aria-hidden="true" />
       <b>{s.label}</b>
       <span className="qx-r">{s.words || (tone === "next" ? "Not yet" : "")}</span>
@@ -203,6 +231,7 @@ export function WhereUpTo({
       <div className="qx-card qx-rows">
         {(lastDone >= 0 || due.length > 0) && (
           <ol className="qx-steps" aria-label="Where the quote is">
+            {kept.map((s) => row(s, "done"))}
             {lastDone >= 0 && row(steps[lastDone]!, "done")}
             {due.map((s) => row(s, "look"))}
           </ol>
@@ -330,7 +359,10 @@ export function QuoteRail({
   sm8,
   actions,
   proposal,
+  range,
 }: {
+  /** under the total: the lowest and highest with the customer's choices (ChoiceRange) */
+  range?: ReactNode;
   /** where it's up to, with what's to confirm inside it */
   progress: ReactNode;
   /** what's landed on the job since it was priced */
@@ -361,6 +393,7 @@ export function QuoteRail({
         ) : (
           building
         )}
+        {card ? range : null}
         {proposal}
         {progress}
         {added}

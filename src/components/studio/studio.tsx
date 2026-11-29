@@ -84,6 +84,9 @@ import { SystemsPanel } from "./systems-panel";
 import { canLeaveOut, leaveOut, putBack } from "@/lib/studio/left-out";
 import { addQuotedOption, canAddQuoted, quotedInDesign, quotedOptions, type QuotedLine } from "@/lib/studio/from-quote";
 import { SystemScreen, SystemsList } from "./systems-stack";
+import { BuildingScreen, BuildingsScreen, MoveZonesScreen } from "./buildings-stack";
+import { BuildingKeeper } from "./building-keeper";
+import { addBuilding, addFloorTo, apartOn, buildingsOf, floorRowName, floorWord, HOUSE, keepApart, levelWords, makeBuilding, moveZones, nameForApart, tidyBuildings } from "@/lib/studio/buildings";
 import { AirPanel, type AirShow } from "./air-panel";
 import { airRows, airTags } from "@/lib/studio/air-view";
 import { SetupPanel } from "./setup-panel";
@@ -94,6 +97,9 @@ import type { Suggestion } from "@/lib/studio/rooms-from-reading";
 import { RISER_PAINT } from "@/lib/studio/duct-size";
 import { StudioFlowContext, useStudioFlow, type StudioFlow } from "./flow";
 import { ClearDesignDialog } from "./clear-design-dialog";
+import { QuoteTakes } from "./quote-takes";
+import type { QuoteOnDesign } from "@/lib/quotes/design-units-server";
+import { cents2 } from "@/lib/quotes/quote-sum";
 import { clearKeeping, keptLabelOf } from "@/lib/studio/clear-design";
 import { measuredForJob, setupNeeds, shareAcrossSet } from "@/lib/studio/plan-set";
 import { InstallQuestions } from "./install-questions";
@@ -154,6 +160,7 @@ import { useNoteScopeScreen } from "@/components/notes/note-context";
 import { TIFF_APPLY, type TiffApply } from "@/lib/brain/ask-client";
 import type { RoofReading } from "@/lib/studio/reading";
 import { DesignHome } from "./home";
+import type { JobPlanFixes } from "./new-design";
 import { RoomsFromPlan } from "./rooms-from-plan";
 import { ALL_FLOORS, View3D, type About3D, type Look3D, type Pick3D } from "./view-3d";
 import { sceneOf, type Scene3D } from "@/lib/studio/scene3d";
@@ -246,9 +253,12 @@ export function Studio({
   brand: servedBrand,
   library,
   planReader,
+  jobPlanFixes = JOB_PLAN_FIXES,
 }: {
   /** Tiff's plan reader; the server's in the app, a stand-in in tests */
   planReader?: PlanReader;
+  /** New design's Settle N first on the job's own plans; the job card's actions in the app, stand-ins in tests */
+  jobPlanFixes?: JobPlanFixes;
   store?: DesignStore;
   planImages?: PlanImages;
   packLoader?: PackLoader;
@@ -1039,7 +1049,7 @@ export function Studio({
               /* the floors and Tiff's reading come with the job's plan
                  (lib/jobs/plans.ts): nothing is read again */
               const made = designFromPlans(plans);
-              const d: DesignDocument = { ...newDesignFor(name, "plan", job), floors: made.floors, planImport: made.planImport };
+              const d: DesignDocument = { ...newDesignFor(name, "plan", job), floors: made.floors, planImport: made.planImport, ...(made.buildings ? { buildings: made.buildings } : {}) };
               /* and it opens with its scale and its rooms on: the loads are there to look at */
               const withReading = made.reading ? readyFromPlans({ ...d, reading: withChecks(made.reading, d) }) : d;
               return throughSwap(async () => {
@@ -1052,6 +1062,7 @@ export function Studio({
             jobPlans={jobPlans ?? null}
             loadJobPlans={loadJobPlans}
             addJobPlan={addJobPlan}
+            jobPlanFixes={jobPlanFixes}
             onOpen={(id) =>
               throughSwap(
                 () => getStore().load(id),
@@ -1139,6 +1150,14 @@ const savePlanScaleOnJob = (planId: string, page: number, mmPerPx: number) =>
 /* The job's plans (lib/jobs/plans.ts), for New design. Out here, not in
    the component: the React Compiler takes no import() inside one. */
 const loadJobPlans = (jobUuid: string) => import("@/app/actions/job-plans").then((a) => a.readPlansOnJob(jobUuid));
+/** New design's Settle N first, on the job's own plans: an answer's floors
+    on the pages it names, a page's picture and its scale, and the pages big */
+const JOB_PLAN_FIXES: JobPlanFixes = {
+  answer: (job, plan, chosen) => import("@/app/actions/job-plans").then((a) => a.chooseFloorsOnPlan(job, plan, chosen, "these")),
+  page: (job, plan, n) => import("@/app/actions/job-plans").then((a) => a.pageForScale(job, plan, n)),
+  scale: (job, plan, n, from, to, mm) => import("@/app/actions/job-plans").then((a) => a.setScaleOnPlan(job, plan, n, from, to, mm)),
+  pages: (job, plan) => import("@/app/actions/job-plans").then((a) => a.pagesToView(job, plan)),
+};
 /** The floors chosen in the Plans dialog, kept on the job's plan. */
 /** a height box in metres, as mm; blank or nothing = not known */
 const metresToMm = (v: string): number | null => (v === "" || !(Number(v) > 0) ? null : Math.round(Number(v) * 1000));
@@ -1678,6 +1697,11 @@ function Editor({
   const [combining, setCombining] = useState(false);
   /* every room Tiff found on the plan, or the living spaces only */
   const [showAllFound, setShowAllFound] = useState(false);
+  /* THE JOB'S BUILDINGS (buildings.ts): the Buildings screen ("list") or a
+     building's, by its id; and the building whose floor zones are being
+     ticked to move onto */
+  const [bldgScreen, setBldgScreen] = useState<string | null>(null);
+  const [movingInto, setMovingInto] = useState<string | null>(null);
   const promptedFloors = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (step !== 1 || !activeFloorId || flow === "next") return;
@@ -1708,6 +1732,18 @@ function Editor({
   const openRoom = (id: string | null) => {
     setHeldRoomId(null);
     setSelectedId(id);
+  };
+  /* parts of a floor standing apart from the rest of it, to be a building (buildings.ts) */
+  const apart = useMemo(() => (flow === "next" ? apartOn(doc) : []), [flow, doc]);
+  /* Move zones here: onto the floor of the building you're on, else its first */
+  const into = movingInto ? buildingsOf(doc).find((b) => b.id === movingInto) : undefined;
+  const moveFloorId = into ? (into.floors.find((f) => f.id === activeFloorId) ?? into.floors[0])?.id ?? null : null;
+  const moveHere = (ids: string[]) => {
+    if (!moveFloorId) return;
+    const to = moveFloorId;
+    mutate((d) => moveZones(d, ids, to) ?? d);
+    setMovingInto(null);
+    setPickedFloorId(to);
   };
   const showRooms =
     roomsOpen ||
@@ -1812,6 +1848,37 @@ function Editor({
       on = false;
     };
   }, [quoteJob, packLoader]);
+  /* ON THE QUOTE (the units mock, board 4): what the job's quote did with
+     each of this design's systems, read as it opens, when its tab is come
+     back to, and when the quote changed with it */
+  const [quoteOn, setQuoteOn] = useState<{ job: string; design: string; on: QuoteOnDesign } | null>(null);
+  const [quoteRev, setQuoteRev] = useState(0);
+  useEffect(() => {
+    if (!quoteJob || packLoader) return;
+    let on = true;
+    const look = () =>
+      void studioActions()
+        .then((a) => a.readQuoteOnDesign(quoteJob, doc.id))
+        .then((r) => {
+          if (on) setQuoteOn(r ? { job: quoteJob, design: doc.id, on: r } : null);
+        })
+        .catch(() => {});
+    look();
+    const back = () => {
+      if (document.visibilityState === "visible") look();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      on = false;
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, [quoteJob, packLoader, doc.id, quoteRev]);
+  const quoteOnSystem = (systemId: string) => {
+    if (!quoteOn || quoteOn.job !== quoteJob || quoteOn.design !== doc.id || !quoteJob) return null;
+    const sys = quoteOn.on.systems[systemId];
+    if (!sys) return null;
+    return { option: quoteOn.on.option, value: sys.cents == null ? null : cents2(sys.cents), customer: quoteOn.on.customer, href: jobPageHref(quoteJob, "price") };
+  };
   const quoted = useMemo(() => {
     if (!pack || !quotedRead || quotedRead.job !== quoteJob) return [];
     const all = quotedOptions(doc, pack, quotedRead.lines, quotedRead.accepted, quotedRead.names);
@@ -2113,25 +2180,22 @@ function Editor({
     [activeFloorId, mutate]
   );
 
+  /* a floor over the top one of the building you're on: the house's, or
+     another building's (buildings.ts) */
   const addFloor = useCallback(() => {
-    mutate((d) => {
-      const maxLevel = d.floors.reduce((m, f) => Math.max(m, f.level), -1);
-      return {
-        ...d,
-        floors: [
-          ...d.floors,
-          {
-            id: newId("flr"),
-            name: maxLevel < 0 ? "Ground floor" : `Level ${maxLevel + 1}`,
-            level: maxLevel + 1,
-            scaleMmPerUnit: 10,
-            northDeg: null,
-            northPos: null,
-            plans: [],
-          },
-        ],
-      };
-    });
+    const on = docRef.current.floors.find((f) => f.id === activeFloorId)?.buildingId ?? null;
+    mutate((d) => addFloorTo(d, on && d.buildings?.some((b) => b.id === on) ? on : null).doc);
+  }, [mutate, activeFloorId]);
+
+  /* A BUILDING ADDED BY HAND: its ground floor blank, its screen open to name it */
+  const addBuildingNow = useCallback(() => {
+    const d = docRef.current;
+    const made = addBuilding(d, `Building ${(d.buildings?.length ?? 0) + 2}`);
+    mutate(() => made.doc);
+    setPickedFloorId(made.floorId);
+    setSelectedId(null);
+    setMovingInto(null);
+    setBldgScreen(made.id);
   }, [mutate]);
 
   /* delete a floor: drop it, its rooms/units/pipework, its plan images from
@@ -2147,7 +2211,8 @@ function Editor({
       mutate((doc0) => {
         // the floor's zones leave every system that claims them first
         const d = releaseZones(doc0, pack, removedRoomIds(doc0.objects, keep));
-        return {
+        /* a building whose last floor this was goes with it (buildings.ts) */
+        return tidyBuildings({
           ...d,
           floors: d.floors.filter((f) => f.id !== id),
           // cross-floor runs (risers) lose attaches to what went with the floor
@@ -2160,7 +2225,7 @@ function Editor({
                 ),
               }
             : d.planImport,
-        };
+        });
       });
       for (const ref of goneRefs) void planImages.remove(ref).catch(() => {});
     },
@@ -2319,6 +2384,8 @@ function Editor({
         <CanvasControls
           onSetup={flow === "next" ? () => setSetupOpen(true) : undefined}
           floors={doc.floors}
+          buildings={doc.buildings}
+          onAddBuilding={flow === "next" ? addBuildingNow : undefined}
           floor={activeFloor}
           onFloor={setPickedFloorId}
           onAddFloor={addFloor}
@@ -2377,6 +2444,10 @@ function Editor({
           a plan, the same pill in the plan's own corner beside zoom (Isaac,
           2 November 2026: she looked out of place in the tool bar) */}
       {(flow !== "next" || step !== 1 || !activeFloor) && <AskTiffPill />}
+      {/* what the quote's answers left for the design to take (take-from-quote.ts); not where the pack is a test's */}
+      {/* what a zone's set on goes back to the job's plans, and comes from them (building-kept.ts) */}
+      {flow === "next" && doc.jobLink && <BuildingKeeper job={doc.jobLink.remoteId} doc={doc} docRef={docRef} mutate={mutate} plans={jobPlans} onPlans={setJobPlans} />}
+      {quoteJob && !packLoader && <QuoteTakes job={quoteJob} designId={doc.id} pack={pack} doc={doc} docRef={docRef} mutate={mutate} onQuote={() => setQuoteRev((n) => n + 1)} />}
       {/* three tracks so the tab switcher sits dead-centre: the flanks share
           the leftover width equally, whatever each of them holds */}
       <header className="ds-topbar">
@@ -2722,6 +2793,34 @@ function Editor({
               onRemoveZone={onRemoveZone}
               onClaimZone={onClaimZone}
             />
+          ) : flow === "next" && movingInto && moveFloorId ? (
+            <MoveZonesScreen doc={doc} id={movingInto} floorId={moveFloorId} onCancel={() => setMovingInto(null)} onMove={moveHere} />
+          ) : flow === "next" && (bldgScreen === "list" || (bldgScreen && bldgScreen !== HOUSE && !doc.buildings?.some((b) => b.id === bldgScreen))) ? (
+            <BuildingsScreen doc={doc} onBack={() => setBldgScreen(null)} onOpen={setBldgScreen} onAdd={addBuildingNow} />
+          ) : flow === "next" && bldgScreen ? (
+            <BuildingScreen
+              key={bldgScreen}
+              doc={doc}
+              id={bldgScreen}
+              onBack={() => setBldgScreen("list")}
+              onMutate={mutate}
+              onFloor={(id) => {
+                setSelectedId(null);
+                setPickedFloorId(id);
+              }}
+              onOpenZone={(id) => {
+                const z = doc.objects.find((o) => o.id === id);
+                if (z) setPickedFloorId(z.floorId);
+                openRoom(id);
+              }}
+              onMoveHere={() => setMovingInto(bldgScreen)}
+              onDelete={() => {
+                const gone = doc.floors.filter((f) => f.buildingId === bldgScreen);
+                for (const f of gone) deleteFloor(f.id);
+                setBldgScreen("list");
+                setPickedFloorId(null);
+              }}
+            />
           ) : flow === "next" && showRooms ? (
             <RoomsPanel
               back="Systems"
@@ -2763,6 +2862,7 @@ function Editor({
             <SystemScreen
               doc={doc}
               pack={pack}
+              quote={quoteOnSystem(effectiveSystemId)}
               basis={doc.settings.sizingBasis}
               systemId={effectiveSystemId}
               claiming={claiming === effectiveSystemId}
@@ -2812,6 +2912,17 @@ function Editor({
                 mutate((d) => addQuotedOption(d, pack, d.settings.sizingBasis, o).doc);
               }}
               onLeaveOut={(ids) => mutate((d) => leaveOut(d, ids))}
+              apart={apart}
+              onKeepApart={(f) => mutate((d) => keepApart(d, f.zoneIds))}
+              onMakeBuilding={(f) => {
+                const made = makeBuilding(docRef.current, nameForApart(f), f.zoneIds, f.under);
+                if (!made) return;
+                mutate(() => made.doc);
+                setSelectedId(null);
+                setPickedFloorId(made.floorId);
+                setBldgScreen(made.id);
+              }}
+              onOpenBuildings={() => setBldgScreen("list")}
             />
           ) : (
           <SystemsPanel
@@ -3710,6 +3821,8 @@ function ThreeDControls({
 
 function CanvasControls({
   floors,
+  buildings,
+  onAddBuilding,
   floor,
   onFloor,
   onAddFloor,
@@ -3745,6 +3858,10 @@ function CanvasControls({
   onFullscreen?: () => void;
   fullscreen?: boolean;
   floors: DesignDocument["floors"];
+  /** the buildings other than the house (buildings.ts): the floor menu holds each over its floors */
+  buildings?: DesignDocument["buildings"];
+  /** Add a building, under the floors */
+  onAddBuilding?: () => void;
   floor: DesignDocument["floors"][number];
   onFloor: (id: string) => void;
   onAddFloor: () => void;
@@ -3782,7 +3899,12 @@ function CanvasControls({
   const wheelMode = useWheelMode();
   const hintsOn = useHintsOn();
   const pipeUnits = usePipeUnits();
-  const sorted = [...floors].sort((a, b) => a.level - b.level);
+  /* the house's floors, then each building's, each lowest first; a heading over each building's first */
+  const grouped = !!buildings?.length;
+  const views = buildingsOf({ floors, objects: [], buildings });
+  const sorted = views.flatMap((v) => v.floors);
+  const houseFloors = views[0].floors;
+  const headOf = new Map(grouped ? views.filter((v) => v.floors.length).map((v) => [v.floors[0].id, { name: v.name, note: v.building ? levelWords(v.building.floorMm) : "" }]) : []);
   // two-step delete of a floor — armed per floor id so switching floors
   // mid-arm can't delete the wrong one
   const [armedDelFloor, setArmedDelFloor] = useState<string | null>(null);
@@ -3863,15 +3985,23 @@ function CanvasControls({
           }}
         >
           <Icon name="layers" size={13} />
-          {formatLevel(floor.level)}
+          {floorWord({ floors, buildings }, floor)}
           <Icon name="chevD" size={12} />
         </button>
         {floorMenuOpen && (
-          <div className="ds-layers-menu ds-floor-menu" role="menu" ref={floorMenuRef}>
-            {sorted.map((f, fi) => (
+          <div className={`ds-layers-menu ds-floor-menu${grouped ? " grouped" : ""}`} role="menu" ref={floorMenuRef}>
+            {/* EACH BUILDING OVER ITS FLOORS (the building mock, board 3): its
+                name and where it sits against the house, then its floors */}
+            {sorted.map((f) => (
               <Fragment key={f.id}>
-              {/* the subfloor rides under the lowest floor, the roof space over the top one */}
-              {fi === 0 && spaces && spaceRow("under")}
+              {grouped && headOf.get(f.id) && (
+                <p className="ds-floor-bldg">
+                  <b>{headOf.get(f.id)!.name}</b>
+                  {headOf.get(f.id)!.note ? <span>{headOf.get(f.id)!.note}</span> : null}
+                </p>
+              )}
+              {/* the subfloor rides under the house's lowest floor, the roof space over its top one */}
+              {f.id === houseFloors[0]?.id && spaces && spaceRow("under")}
               <div className={`ds-floor-row${f.id === floor.id ? " on" : ""}`}>
                 <button
                   className="ds-floor-pick"
@@ -3881,7 +4011,7 @@ function CanvasControls({
                   }}
                 >
                   <span className="lvl">{formatLevel(f.level)}</span>
-                  <span className="nm">{floorDisplayName(f)}</span>
+                  <span className="nm">{floorRowName({ buildings }, f)}</span>
                 </button>
                 {/* its height, floor to the floor above: a riser up from it
                     is this tall, and the VRF lift limits stack the floors by
@@ -3932,7 +4062,7 @@ function CanvasControls({
                   )
                 )}
               </div>
-              {fi === sorted.length - 1 && spaces && spaceRow("over")}
+              {f.id === houseFloors.at(-1)?.id && spaces && spaceRow("over")}
               </Fragment>
             ))}
             <button
@@ -3943,8 +4073,20 @@ function CanvasControls({
               }}
             >
               <Icon name="plus" size={13} />
-              Add floor
+Add floor
             </button>
+            {onAddBuilding && (
+              <button
+                className="ds-floor-add"
+                onClick={() => {
+                  onAddBuilding();
+                  setFloorMenuOpen(false);
+                }}
+              >
+                <Icon name="plus" size={13} />
+                Add a building
+              </button>
+            )}
             {spaces &&
               (["under", "over"] as const).map(
                 (kind) =>

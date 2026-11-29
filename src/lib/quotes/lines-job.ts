@@ -5,6 +5,7 @@ import type { UnitSpecs } from "./lookups";
 import { normaliseDraft, type ProposalDraft, type UnitLine, type UnitRole } from "./proposal";
 import { roomIn } from "./unit-name";
 import { reviewOf, type QuoteReview } from "./review";
+import { choicesOf, type QuoteChoice } from "./choices";
 
 /* A QUOTE BUILT ON ITS KEPT LINES, AS THE JOB READS IT (slice 3.3) — the
    ServiceM8 send, the accepted option's materials, the Installation hours
@@ -50,7 +51,46 @@ export type ByHand = {
   noDesign?: { at: string; by: string } | null;
   /** Tiff's check before it's marked ready to send (review.ts) */
   review?: QuoteReview | null;
+  /** lines a fit check flags that a person kept as they are, by id: the
+      line as it stood when kept (`fitPrint`), so a new code, name or
+      quantity asks again (Isaac, 27 November 2026: "Keep the line") */
+  keptFits?: Record<string, string>;
+  /** the design's systems a person left off the quote, and its units a
+      person said go, for the Studio to take out (design-units.ts) */
+  designJoin?: DesignJoinMarks;
+  /** the customer's choices: one build, and pick-one groups of lines that
+      swap in and out of it (choices.ts; Isaac, 29 November 2026: "Yes,
+      build it"). Absent: none */
+  choices?: QuoteChoice[];
 };
+
+export type DesignJoinMarks = { leftOff: string[]; drop: string[] };
+
+const ids = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && /^[\w-]{1,60}$/.test(x)))].slice(0, 200) : []);
+
+/** The design's marks on the quote, made safe. */
+export function designJoinOf(raw: unknown): DesignJoinMarks {
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return { leftOff: ids(o.leftOff), drop: ids(o.drop) };
+}
+
+/** Units the Studio was to take out, taken back: the design keeps them (its Undo). */
+export function withoutDesignDrops(b: ByHand, ids: readonly string[]): ByHand {
+  const was = b.designJoin ?? { leftOff: [], drop: [] };
+  return { ...b, designJoin: { leftOff: was.leftOff, drop: was.drop.filter((d) => !ids.includes(d)) } };
+}
+
+/** A system left off the quote, or a unit for the Studio to take out. */
+export function withDesignMark(b: ByHand, mark: { leftOff?: string; drop?: string }): ByHand {
+  const was = b.designJoin ?? { leftOff: [], drop: [] };
+  return {
+    ...b,
+    designJoin: {
+      leftOff: mark.leftOff && !was.leftOff.includes(mark.leftOff) ? [...was.leftOff, mark.leftOff] : was.leftOff,
+      drop: mark.drop && !was.drop.includes(mark.drop) ? [...was.drop, mark.drop] : was.drop,
+    },
+  };
+}
 
 /** A VARIATION TO THE ACCEPTED QUOTE: an option of its own, started as a
     copy of the accepted one and changed from there, priced as the
@@ -134,6 +174,16 @@ export function loadingOf(raw: unknown): OptionLoading | null {
   return { pct: Math.min(MAX_LOADING_PCT, Math.round(pct * 10) / 10), reason: said(o.reason, 200) };
 }
 
+/** The option a job's money is about: the one accepted, or the only one
+    there is; null when there are several and none is taken yet. The job's
+    money, its tracker and its purchases all measure against this one. Pure. */
+export function pickOption(accepted: readonly number[], present: readonly number[]): number | null {
+  const there = [...new Set(present)].sort((a, b) => a - b);
+  const took = accepted.find((i) => there.includes(i));
+  if (took !== undefined) return took;
+  return there.length === 1 ? there[0]! : null;
+}
+
 /** The by-hand record a stored draft holds; empty when it holds none. */
 export function byHandOf(draft: unknown): ByHand {
   const r = draft && typeof draft === "object" ? (draft as Record<string, unknown>).byHand : null;
@@ -194,7 +244,44 @@ export function byHandOf(draft: unknown): ByHand {
   const rawNoDesign = o.noDesign && typeof o.noDesign === "object" ? (o.noDesign as Record<string, unknown>) : null;
   const noDesign = rawNoDesign && typeof rawNoDesign.at === "string" && rawNoDesign.at ? { at: rawNoDesign.at, by: said(rawNoDesign.by, 120) } : null;
   const review = reviewOf(o.review);
-  return { accepted, names, loading, compare, supplier, proposal, researched, variations, ...(sent ? { sent } : {}), ...(noDesign ? { noDesign } : {}), ...(review ? { review } : {}) };
+  const keptFits: Record<string, string> = {};
+  const rawKept = o.keptFits && typeof o.keptFits === "object" ? (o.keptFits as Record<string, unknown>) : {};
+  for (const [id, v] of Object.entries(rawKept).slice(0, 200)) if (/^[\w-]{1,60}$/.test(id) && typeof v === "string" && v.length <= 400) keptFits[id] = v;
+  const choices = choicesOf(o.choices);
+  return {
+    accepted,
+    names,
+    loading,
+    compare,
+    supplier,
+    proposal,
+    researched,
+    variations,
+    ...(sent ? { sent } : {}),
+    ...(noDesign ? { noDesign } : {}),
+    ...(review ? { review } : {}),
+    ...(Object.keys(keptFits).length ? { keptFits } : {}),
+    ...(o.designJoin ? { designJoin: designJoinOf(o.designJoin) } : {}),
+    ...(choices.length ? { choices } : {}),
+  };
+}
+
+/** The quote's choices, as a change left them (choices.ts). */
+export const withChoices = (b: ByHand, choices: readonly QuoteChoice[]): ByHand => ({ ...b, choices: [...choices] });
+
+/** A line as a fit check sees it: what it is and how many. Kept against
+    this, so changing any of it brings the check back. */
+export const fitPrint = (l: { code?: string | null; name: string; qty: number }): string => `${(l.code ?? "").trim()}|${l.name.trim()}|${l.qty}`;
+
+/** Whether a person kept this line, as it now is, past its fit check. */
+export const fitKept = (kept: Readonly<Record<string, string>> | null | undefined, l: { id: string; code?: string | null; name: string; qty: number }): boolean => kept?.[l.id] === fitPrint(l);
+
+/** A line kept past its fit check as it now is, or the keep taken back. */
+export function withKeptFit(b: ByHand, l: { id: string; code?: string | null; name: string; qty: number }, keep: boolean): ByHand {
+  const keptFits = { ...(b.keptFits ?? {}) };
+  if (keep) keptFits[l.id] = fitPrint(l);
+  else delete keptFits[l.id];
+  return { ...b, keptFits };
 }
 
 /** Tiff's check kept on the quote, or taken off. */

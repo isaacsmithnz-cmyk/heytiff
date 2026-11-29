@@ -244,6 +244,10 @@ export type JobMediaItem = {
   /** A photo of ours (taken with the phone): what ServiceM8 has of it, in
       the Documents face's words. Absent everywhere else. */
   sent?: { word: string; tone: "ok" | "warn" | "bad" | null } | null;
+  /** A video of ours: where its words are (captions and what was said,
+      lib/jobs/video-cues VideoWords), signed for the same hour, once HeyTiff
+      has heard it. Absent until then, and on everything else. */
+  wordsUrl?: string;
 };
 
 export type JobMediaGroups = {
@@ -256,6 +260,14 @@ export type JobMediaGroups = {
   /** Unrecognised files — named, never fetched. */
   elsewhere: JobMediaItem[];
 };
+
+/** The pictures a quote's proposal can show: the job's photos, and a picture
+    filed with its papers, as a photo of a rating plate that came in by email
+    is (bug 123, Isaac, 26 November 2026: "add photo doesnt work": 3608's
+    only pictures were papers, so the button never woke). */
+export function proposalPictures(g: Pick<JobMediaGroups, "photos" | "documents">): JobMediaItem[] {
+  return [...g.photos.filter((m) => m.kind === "photo"), ...g.documents.filter((m) => jobMediaKind(m.fileType) === "photo")];
+}
 
 /** Split one job's attachments into the three things the sheet renders.
     Order is preserved inside each group, so whatever the loader sorted by

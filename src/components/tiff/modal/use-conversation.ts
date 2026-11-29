@@ -4,8 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { withoutPlaceTag } from "@/lib/brain/place-tag";
 import { appendSpoken, useDictation } from "@/components/notes/dictation";
 import { askBrain, TIFF_APPLY } from "@/lib/brain/ask-client";
-import { readOut, startReading, stopSpeaking, unlockSpeech } from "@/lib/voice/speaker";
-import { readKey } from "@/components/tiff/read-out";
+import { stopSpeaking, unlockSpeech } from "@/lib/voice/speaker";
 import { looksLikeMove, looksLikeWorkForSomeone, looksLikeQuestion, priceIntent } from "@/lib/brain/intent";
 import {
   answerVisit,
@@ -36,7 +35,7 @@ import { filesNothing } from "@/lib/workboard/note-draft";
 import type { NoteDoor, NoteDoorKind } from "@/lib/workboard/note-applied";
 import { KEPT_AS_SAID, WHICH_JOB, earlierTurns, type EarlierTurn, type TiffRoom, type WhoAsk } from "@/lib/workboard/note-turns";
 import { notedLine } from "@/lib/calendar/line";
-import { askLine, calendarRows, lastTiff, planView, tiffSince, withVariationCards, type PlanRowView } from "./plan-view";
+import { askLine, calendarRows, lastTiff, planView, saidBeforeAsking, tiffSince, withVariationCards, type PlanRowView } from "./plan-view";
 import { quietLimit } from "./quiet";
 import { openRecordByName, type OpenResult } from "@/app/actions/tiff-open";
 import { addQuickPriceToQuote, type AddQuickResult } from "@/app/actions/quick-price";
@@ -452,13 +451,16 @@ export function useConversation({
       /* a variation's row says what it became, and opens on the quote */
       const rows = withVariationCards(planView(n.proposal, n.staff, false).filter((row) => !gone.has(row.key)), res.variations);
       return settle(() => {
-        tiffSays(lastTiff(res.turns) || "Done.", "filed", {
-          rows,
-          doors: res.doors,
-          noteId: n.id,
-          undo: "ready",
-          filed: true,
-        });
+        /* what she filed, said once: the question she ends on is the ask's */
+        const filedLine = res.ask ? saidBeforeAsking(res.turns, res.ask.question) : lastTiff(res.turns) || "Done.";
+        if (filedLine || !res.ask)
+          tiffSays(filedLine, "filed", {
+            rows,
+            doors: res.doors,
+            noteId: n.id,
+            undo: "ready",
+            filed: true,
+          });
         /* A visit with no clear time is asked once the rest is filed
            (decision 13): "which time?", the person's free starts tapped. */
         if (res.ask) {
@@ -582,19 +584,6 @@ export function useConversation({
     const ctl = new AbortController();
     asking.current = ctl;
     const key = nextKey("tiff");
-    /* ASKED OUT LOUD, ANSWERED OUT LOUD (Tiff speaks, 26 November 2026):
-       words you said have her answer read out as it arrives, by the reader
-       her Read out door uses, so the door says Stop reading meanwhile. Fed
-       what the page shows, so a place tag is never said either. */
-    const reader = listenBack.current ? startReading(readKey(key)) : null;
-    let fed = "";
-    const feed = () => {
-      if (!reader) return;
-      const words = withoutPlaceTag(run.text);
-      if (!words.startsWith(fed)) return;
-      reader.feed(words.slice(fed.length));
-      fed = words;
-    };
     const run: { text: string; shown: boolean; pending: boolean; done: boolean; moveTo: string | null; offer: unknown } = {
       text: "",
       shown: false,
@@ -636,7 +625,6 @@ export function useConversation({
         onDelta: (t) => {
           if (!on()) return;
           run.text += t;
-          feed();
           if (run.shown) patchTurn(key, () => ({ text: withoutPlaceTag(run.text) }));
           else if (!run.pending) {
             run.pending = true;
@@ -661,7 +649,6 @@ export function useConversation({
         onError: (message) => {
           if (!on()) return;
           run.done = true;
-          reader?.finish();
           if (run.shown) {
             patchTurn(key, () => ({ streaming: false }));
             tiffSays(message, "failed");
@@ -670,7 +657,6 @@ export function useConversation({
         onDone: () => {
           if (!on()) return;
           run.done = true;
-          reader?.finish();
           /* HER QUESTION BACK. An answer that ends asking something ("Which
              Dane?") is waiting on the reply, so the next words go back to
              the ask loop rather than being filed as a note. */
@@ -1037,21 +1023,11 @@ export function useConversation({
     listenBack.current = false;
     talk(null);
   });
-  /* Said out loud, her question is asked out loud too, and the microphone
-     opens once she has finished asking it, so she never hears herself. */
-  const askBack = useEffectEvent((): (() => void) | void => {
-    const q = [...turns].reverse().find((t) => t.who === "tiff");
-    if (!q?.text.trim()) return listenNow();
-    let gone = false;
-    void readOut(readKey(q.key), q.text).then(() => {
-      if (!gone && alive.current && listenBack.current) listenNow();
-    });
-    return () => {
-      gone = true;
-    };
-  });
+  /* Her question is written, never read out by itself (Isaac, 28 November
+     2026: "do the speaker button"): the microphone opens on it, and Read out
+     under it says it. */
   useEffect(() => {
-    if (stage === "asking" && listenBack.current) return askBack();
+    if (stage === "asking" && listenBack.current) listenNow();
   }, [stage]);
 
   /** Typing into the listening dock's box: the recording stops as the first
@@ -1128,7 +1104,8 @@ export function useConversation({
     return settle(() => {
       if (res.ask) {
         n.waiting = true;
-        return asks(n, line || res.ask.question, res.ask.options, res.ask.who);
+        /* what the answer did, then the next question, each once */
+        return asks(n, tiffSince(res.turns) || line || res.ask.question, res.ask.options, res.ask.who);
       }
       n.waiting = false;
       tiffSays(line, res.ok ? "filed" : "failed", res.ok && res.visit ? { noteId: n.id } : {});

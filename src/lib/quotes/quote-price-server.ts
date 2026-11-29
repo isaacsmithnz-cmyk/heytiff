@@ -8,6 +8,7 @@ import { readOrgDay } from "./org-day-server";
 import { recordQuoteItems } from "./book-view-server";
 import { readQuoteSettings } from "./settings-query";
 import { byHandOf, optionNames } from "./lines-job";
+import { priceChoices, type ChoicesPrice } from "./choices";
 import { supabaseAdmin } from "@/lib/supabase-server";
 
 /* A JOB'S QUOTE, PRICED, OPTION BY OPTION, from its own kept lines
@@ -24,7 +25,14 @@ export type OptionPrice = { name: string; build: BuildUp; unpriced: Unpriced[]; 
     the duct contingency's hours come to (quote-sum.ts). */
 export type QuotePrice =
   | { ok: false; unset: BuildUnset[] }
-  | { ok: true; options: OptionPrice[]; chargeOutCents: number };
+  | {
+      ok: true;
+      options: OptionPrice[];
+      chargeOutCents: number;
+      /** what each of the customer's choices does to its option's price, and
+          the lowest and highest it could come to (choices.ts); absent with none */
+      choices?: ChoicesPrice;
+    };
 
 export async function readQuotePrice(orgId: string, jobUuid: string): Promise<QuotePrice> {
   const [settings, day] = await Promise.all([readQuoteSettings(orgId), readOrgDay(orgId)]);
@@ -40,5 +48,7 @@ export async function readQuotePrice(orgId: string, jobUuid: string): Promise<Qu
   /* what this quote pulled from the price book, for the price book's Most used */
   const parts = lines.filter((l) => l.kind !== "labour" && !stillUnknown(l)).map(buildLineOf);
   if (parts.length > 0) await recordQuoteItems(orgId, jobUuid, parts);
-  return { ok: true, options, chargeOutCents: built.settings.chargeOutCents };
+  /* each alternative priced by pricing its option again with it swapped in */
+  const choices = byHand.choices?.length ? priceChoices(lines, byHand.choices, built.settings, byHand.loading) : null;
+  return { ok: true, options, chargeOutCents: built.settings.chargeOutCents, ...(choices ? { choices } : {}) };
 }

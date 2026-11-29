@@ -4,8 +4,10 @@ import { loadSchedulePage } from "@/lib/schedule/schedule-page-query";
 import { ScheduleBoard } from "@/components/schedule/schedule-board";
 
 /* SCHEDULE (v2, step 5; docs/plans/layout-2026-10/6-revisions.md, 18
-   October). A row per person, time across, for a day or a week, and Jobs on
-   the right: drag a job onto someone's row to book them. Gated like the
+   October; a calendar since 29 November 2026). The Day is a column per
+   person with the hours down it, the Week a row per person with a column
+   per day, and Jobs is always there down the right: drag a job onto
+   someone to book them, or a booking to move it. Gated like the
    Workboard, by `workboard`. The view and the day ride in the address, so a
    tab holds them.
 

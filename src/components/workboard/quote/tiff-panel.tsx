@@ -16,7 +16,16 @@ import { replyBlocks, type ReplySpan } from "@/lib/quotes/session/reply-blocks";
 import { latestAsked } from "@/lib/quotes/session/answers";
 import { buildingFirst, liveWords, stepOf, stepOfTool, timeLeft, turnStartOf, type LiveNow, type Took } from "@/lib/quotes/session/time-left";
 import { waitingIds } from "@/lib/quotes/session/queued";
+import { stopsAfterTurn } from "@/lib/quotes/session/stopped";
 import { fmtAud } from "@/lib/workboard/project-money";
+import type { JoinAsk } from "@/lib/quotes/design-units";
+
+/** A join question's place among hers: a number of its own, below hers, kept as the list changes. */
+const joinAskId = (id: string) => {
+  let h = 5381;
+  for (let i = 0; i < id.length; i++) h = ((h * 33) ^ id.charCodeAt(i)) | 0;
+  return -1 - (Math.abs(h) % 1_000_000_000);
+};
 
 /* TIFF ON THE QUOTE: the page's main column (the chat-first quote page,
    Isaac, 2026-10-13; it was a grey card in the rail, slice 5.1). The
@@ -45,6 +54,8 @@ const ROUTE = "/api/workboard/quote-session";
 /** How often the thread is read while she works, ms: her reply types out
     between reads (Typing), so a read a second keeps it near her. */
 const POLL_MS = 1000;
+/** the lines of her working in view while she works (bug 121) */
+const LIVE_TAIL = 3;
 
 type Ev = { id: number; turnId: string | null; kind: string; author: string; body: Record<string, unknown>; at: string };
 type QState = { deltas: (number | null)[]; answered: { index: number; label: string; by: string; typed?: true } | null };
@@ -163,6 +174,8 @@ export function TiffPanel({
   say = null,
   onSaid,
   settle = 0,
+  joins = [],
+  onJoin,
 }: {
   job: string;
   onChanged: () => void;
@@ -183,6 +196,11 @@ export function TiffPanel({
   onSaid?: () => void;
   /** bumped by the panel's Settle button: Settle opens over the talk */
   settle?: number;
+  /** ONE LIST OF UNITS (design-units.ts): where the quote and the job's
+      design don't agree, asked as hers are, before them */
+  joins?: readonly JoinAsk[];
+  /** an answer to one of those: true once it's carried out */
+  onJoin?: (id: string, index: number) => Promise<boolean>;
 }) {
   /* null until her thread is first read: the page lays out nothing of hers
      or the lines' until it knows which */
@@ -203,6 +221,8 @@ export function TiffPanel({
   const [answersIn, setAnswersIn] = useState(false);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
+  /* Stop Tiff pressed, until her turn has ended where she was */
+  const [stopping, setStopping] = useState(false);
   /* your answers given here, until her thread has them: the next question
      comes up at once, while she works on this one (tiff-questions.tsx) */
   const [mine, setMine] = useState<Record<number, { label: string; typed: boolean }>>({});
@@ -267,6 +287,8 @@ export function TiffPanel({
       });
       /* her lines appear as she adds them */
       if (fresh.some((e) => e.kind === "tool")) onChanged();
+      /* a turn's end: the one stopped is over, even if what was sent meanwhile starts the next */
+      if (fresh.some((e) => e.kind === "usage")) setStopping(false);
     }
     if (v.questions) {
       setQuestions(v.questions);
@@ -275,6 +297,7 @@ export function TiffPanel({
     const was = busyNow.current;
     busyNow.current = !!v.working;
     setWorking(!!v.working);
+    if (!v.working) setStopping(false);
     setLiveNow(v.working ? (v.live ?? null) : null);
     if (v.took) setTook(v.took);
     /* she's done: the quote as she left it, her questions priced against it */
@@ -397,6 +420,24 @@ export function TiffPanel({
     return true;
   };
 
+  /* STOP TIFF (bug 139, Isaac, 27 November 2026, quote 3569: "no way to stop
+     tiff mid task"): she stops where she is, what she'd done kept, and the
+     thread says who stopped her; the box is hers again once she has */
+  const stop = async () => {
+    if (stopping) return;
+    setStopping(true);
+    setNote(null);
+    const r = await fetch(ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, op: "stop" }) }).catch(() => null);
+    const a = r ? ((await r.json().catch(() => null)) as { ok: boolean; stopped?: boolean; reason?: string } | null) : null;
+    if (!a?.ok) {
+      setStopping(false);
+      setNote(a?.reason ?? "She didn't stop. Try again.");
+      return;
+    }
+    if (!a.stopped) setStopping(false);
+    void read(false);
+  };
+
   /* the page's words (Price them): what's in the box stays in the box */
   const saidLast = useRef(0);
   const sayNow = useEffectEvent((text: string) => {
@@ -478,7 +519,7 @@ export function TiffPanel({
   const asking = new Set(latestAsked(events));
   /* in the talk itself: while one is open, every question of hers still
      open and the ones of the same asking already answered */
-  const asks: Ask[] = (open.length > 0 || changing != null ? events.filter((e) => e.kind === "question" && (!doneOf(e.id) || asking.has(e.id) || e.id === changing)) : []).map((e) => ({
+  const herAsks: Ask[] = (open.length > 0 || changing != null ? events.filter((e) => e.kind === "question" && (!doneOf(e.id) || asking.has(e.id) || e.id === changing)) : []).map((e) => ({
     id: e.id,
     question: String(e.body.question ?? ""),
     topic: typeof e.body.topic === "string" && e.body.topic ? e.body.topic : String(e.body.question ?? ""),
@@ -486,7 +527,14 @@ export function TiffPanel({
     answers: (Array.isArray(e.body.answers) ? e.body.answers : []) as Answer[],
     deltas: questions[e.id]?.deltas ?? [],
     done: doneOf(e.id),
+    ...(typeof e.body.jobAsk === "string" && e.body.jobAsk ? { jobAsk: e.body.jobAsk } : {}),
   }));
+  /* the design's questions first: what's on the quote follows from them */
+  const joinKey = new Map(joins.map((j) => [joinAskId(j.id), j.id]));
+  const asks: Ask[] = [
+    ...(onJoin ? joins.map((j) => ({ id: joinAskId(j.id), question: j.question, topic: j.topic, put: j.put, answers: j.answers, deltas: j.deltas, done: mine[joinAskId(j.id)] ?? null })) : []),
+    ...herAsks,
+  ];
   /* the one you're on: the first still open you haven't skipped, or the
      first open once all left are skipped */
   const openAsks = asks.filter((a) => !a.done);
@@ -495,6 +543,13 @@ export function TiffPanel({
     /* the question goes with your words so she knows which they're to, as the phone sends them */
     const sent = await send(false, `${a.question} ${label}`);
     if (!sent) return;
+    /* one of the job's asks: your words are its answer on the job too (join 3) */
+    if (a.jobAsk && !a.done)
+      void fetch("/api/workboard/job-scope", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job, askId: a.jobAsk, answer: { text: label } }),
+      }).catch(() => {});
     setMine((m) => ({ ...m, [a.id]: { label, typed: typedHere } }));
     setDrafts((d) => ({ ...d, [a.id]: "" }));
     setChanging(null);
@@ -504,7 +559,8 @@ export function TiffPanel({
     /* a change goes to her: she changes the quote for it */
     if (a.done) return void toTiff(a, label, false);
     setMine((m) => ({ ...m, [a.id]: { label, typed: false } }));
-    void answer(a.id, index).then((ok) => {
+    const key = joinKey.get(a.id);
+    void (key && onJoin ? onJoin(key, index) : answer(a.id, index)).then((ok) => {
       if (!ok)
         setMine((m) => Object.fromEntries(Object.entries(m).filter(([k]) => Number(k) !== a.id)));
     });
@@ -554,17 +610,22 @@ export function TiffPanel({
         if (!next.delete(key)) next.add(key);
         return next;
       });
+    /* while she works only her last few lines show, the rest under the fold
+       (bug 121, Isaac, 26 November 2026: "too much text displayed while
+       working"): 25 lines of book searches pushed the talk off the page */
+    const tail = live && !opened.has(key) && run.length > LIVE_TAIL;
+    const shown = tail ? run.slice(-LIVE_TAIL) : run;
     thread.push(
       <div key={`steps-${key}`} className={`qt-dids qt-fold${landed(key)}`}>
-        {!live && (
-          <button type="button" className="qt-foldbtn" aria-expanded={open} onClick={flip}>
+        {(!live || run.length > LIVE_TAIL) && (
+          <button type="button" className="qt-foldbtn" aria-expanded={live ? !tail : open} onClick={flip}>
             <Icon name="chevR" size={14} />
-            <b>Worked through it</b>
+            <b>{live ? "Working through it" : "Worked through it"}</b>
             <span>{`${n} ${n === 1 ? "step" : "steps"}`}</span>
           </button>
         )}
         {open &&
-          run.map((e) =>
+          shown.map((e) =>
             e.kind === "reply" ? (
               <p key={e.id} className={`qt-did note${landed(e.id)}`}>
                 {String(e.body.text ?? "")}
@@ -579,7 +640,7 @@ export function TiffPanel({
     );
     steps = [];
   };
-  for (const e of events) {
+  for (const e of stopsAfterTurn(events)) {
     const research = e.kind === "tool" && e.body.ok !== false && e.body.name === "research_price" ? researchDetailOf((e.body.detail as { research?: unknown } | undefined)?.research) : null;
     /* a note she wrote on the way to her tools is part of her working */
     if ((e.kind === "tool" && !research) || (e.kind === "reply" && e.body.working === true)) {
@@ -608,7 +669,7 @@ export function TiffPanel({
           <div className={mine ? "qt-bub me" : "qt-bub them"}>{paras(text)}</div>
           <span className="qt-meta">{who(e.author)}</span>
           {/* sent while she worked: she takes it up when she's free */}
-          {waiting.has(e.id) && <span className="qt-meta">Next</span>}
+          {waiting.has(e.id) && <span className="qt-meta">{"Tiff reads it when she's done"}</span>}
         </div>
       );
       hers = false;
@@ -782,6 +843,9 @@ export function TiffPanel({
             sendLabel="Send to Tiff"
             /* you can answer while she works: it waits its turn (Isaac, 13 November 2026, "Build E") */
             waiting={busy}
+            /* while she works, Stop Tiff where ↑ stands until you type (bug 139) */
+            onStop={working ? () => void stop() : undefined}
+            stopping={stopping}
             dict={voiceEnabled ? dict : null}
             boxRef={box}
           />

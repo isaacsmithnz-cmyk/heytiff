@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -26,6 +27,7 @@ import { staffDisplayNames } from "@/lib/workboard/job-notes-query";
 import type { DrawnFull, DrawnPreview, PlanPagesAnswer } from "@/app/print/plan-pages/plan-pages";
 import { chooseFloors, guessPageByWords, type ChooseHow, pageKey, pageScale, stateOfRead, type JobPlan, type JobPlanKind, type SpecWords, type JobPlanPage, type JobPlanRead, type PageGuess, type PlanPageKind, type PlanPick, type PlanProgress , type PageWalled } from "./plans";
 import { planRoomsOf, planRoomsSaid, type JobPlanRooms } from "./plan-rooms";
+import { plansWith, type KeptWrite } from "@/lib/studio/building-kept";
 
 /* PLANS ON THE JOB, THE SERVER SIDE (lib/jobs/plans.ts says what a plan is).
 
@@ -132,6 +134,15 @@ export async function readJobPlans(orgId: string, jobUuid: string): Promise<JobP
     }
     return { ...plan, thumbs, usedBy: used.get(plan.id) ?? 0 };
   });
+}
+
+/** The job's plans as kept, oldest first, for Read the job: what Tiff read
+    off each is on its row, so nothing is signed, measured or read again.
+    Empty when they can't be read. */
+export async function keptJobPlans(orgId: string, jobUuid: string): Promise<JobPlan[]> {
+  const { data, error } = await supabaseAdmin.from("job_plans").select(COLS).eq("org_id", orgId).eq("job_uuid", jobUuid).order("added_at", { ascending: true });
+  if (error) return [];
+  return ((data ?? []) as Row[]).map((r) => planOf(r, new Map()));
 }
 
 /** One plan, for the read and for a poll. */
@@ -491,8 +502,9 @@ export async function roofFacesOf(bytes: Uint8Array, pages: readonly JobPlanPage
     /* the floors drawn on a sheet of the roof plan's size, in that sheet's pixels to a point */
     const W = Math.round(v.width * v.rasterScale);
     const H = Math.round(v.height * v.rasterScale);
+    /* the house's floors: a garage's or a cabana's own roof isn't over them */
     const under: FloorUnder[] = read
-      .filter((p) => Math.abs(p.width - W) <= 2 && Math.abs(p.height - H) <= 2)
+      .filter((p) => !p.building && Math.abs(p.width - W) <= 2 && Math.abs(p.height - H) <= 2)
       .map((p) => {
         const sheet = reading.floors[pageKey(p.n)][0];
         return {
@@ -705,12 +717,13 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["page", "kind", "level_name", "level"],
+          required: ["page", "kind", "level_name", "level", "building"],
           properties: {
             page: { type: "number" },
             kind: { type: "string", enum: KINDS },
             level_name: { type: "string", description: 'for a floor plan, the level as the set names it: "Ground floor", "Level 1", "Basement"; else ""' },
-            level: { type: "number", description: "for a floor plan, its place in the stack: the ground 0, the floor above 1, a basement -1; else 0" },
+            level: { type: "number", description: "for a floor plan, its place in its building's stack: the ground 0, the floor above 1, a basement -1; else 0" },
+            building: { type: "string", description: 'for a floor plan of a building on the site other than the main house, its name as the set gives it: "Garage", "Pool & cabana", "Granny flat"; else ""' },
           },
         },
       },
@@ -718,7 +731,7 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
   };
   const text =
     `These are the pages of a building's drawing set, small. For each page say what it is: a floor plan (the rooms of one level, seen from above), a site plan, a roof plan, elevations, sections, or other (a cover, notes, details, a schedule, electrical or drainage, a demolition plan). ` +
-    `A floor plan of the existing building before the work is "other"; only the proposed floors are floor plans. Give one entry per page, in order.`;
+    `A floor plan of the existing building before the work is "other"; only the proposed floors are floor plans. A floor plan of another building on the site (a garage, a cabana, a granny flat) is a floor plan too: give its building, and its level in that building. Give one entry per page, in order.`;
   const response = await client.beta.messages.create({
     model: CLASSIFY_MODEL,
     max_tokens: 4000,
@@ -727,11 +740,14 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
     messages: [{ role: "user", content: [...blocks, { type: "text", text }] }],
   });
   const block = [...response.content].reverse().find((b) => b.type === "text");
-  const raw = block && block.type === "text" ? (JSON.parse(block.text) as { pages?: { page: number; kind: string; level_name: string; level: number }[] }) : {};
+  const raw = block && block.type === "text" ? (JSON.parse(block.text) as { pages?: { page: number; kind: string; level_name: string; level: number; building?: string }[] }) : {};
   const out = new Map<number, PageGuess>();
   for (const p of raw.pages ?? []) {
     const kind = (KINDS as string[]).includes(p.kind) ? (p.kind as PlanPageKind) : "other";
-    out.set(p.page, { kind, name: kind === "floor" ? p.level_name.trim() || "" : "", level: kind === "floor" ? Math.round(Number(p.level) || 0) : null });
+    const building = kind === "floor" ? (p.building ?? "").trim().slice(0, 40) : "";
+    const level = kind === "floor" ? Math.round(Number(p.level) || 0) : null;
+    const name = kind === "floor" ? p.level_name.trim() || "" : "";
+    out.set(p.page, { kind, name: building ? (level === 0 || !name ? building : `${building}, ${name.toLowerCase()}`) : name, level, ...(building ? { building } : {}) });
   }
   return out;
 }
@@ -928,6 +944,27 @@ export async function keepSubfloorHeight(orgId: string, planId: string, heightMm
   }
 }
 
+/** What a design set on its zones by hand, kept on the rooms of the job's
+    plans they were read off (building-kept.ts): every other design, a
+    design made from the plans and the quote start with it. Null once kept,
+    or the reason. */
+export async function keepSpaceSets(orgId: string, jobUuid: string, writes: readonly KeptWrite[], staffId: string | null, design: string): Promise<string | null> {
+  const by = staffId ? ((await staffDisplayNames(orgId, [staffId])).get(staffId) ?? null) : null;
+  const meta = { by: by?.split(" ")[0] ?? null, design: design.slice(0, 80), at: new Date().toISOString() };
+  for (const planId of [...new Set(writes.map((w) => w.planId))]) {
+    const plan = await readJobPlan(orgId, planId);
+    if (!plan || plan.jobUuid !== jobUuid) return "That isn't one of this job's plans.";
+    if (!plan.reading) continue;
+    const [next] = plansWith([plan], writes, meta);
+    try {
+      await write(orgId, planId, { reading: next.reading });
+    } catch {
+      return "The building couldn't be kept on the job. Try again.";
+    }
+  }
+  return null;
+}
+
 /* ── the rooms off the job's plans, for a quote and the heat load ── */
 
 /** how long an ask waits on a read it started before saying it's still going */
@@ -1082,7 +1119,7 @@ async function readSpec(orgId: string, planId: string, file: FileAt): Promise<Re
     roof and the site off the set, the row written as it goes. Only what is
     missing is done: a plan whose pages are drawn goes straight to the read,
     a plan read before is left as it is. */
-export async function readPlan(orgId: string, planId: string, origin: string, client: Anthropic = new Anthropic()): Promise<ReadPlanOutcome> {
+export async function readPlan(orgId: string, planId: string, origin: string, client: Anthropic = meteredClient("plans")): Promise<ReadPlanOutcome> {
   const plan = await readJobPlan(orgId, planId);
   if (!plan) return { ok: false, error: "That plan isn't on the job." };
   if (plan.reading && plan.state !== "reading") return { ok: true, state: plan.state };
@@ -1176,6 +1213,7 @@ export async function readPlan(orgId: string, planId: string, origin: string, cl
           kind: g.kind,
           name: floor ? g.name : "",
           level: floor ? (g.level ?? 0) : null,
+          ...(floor && g.building ? { building: g.building } : {}),
           ref: null,
           preview: previewRefs.get(pv.n) ?? null,
           width: pv.width,

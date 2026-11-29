@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -372,7 +373,7 @@ type ListContent = Anthropic.Beta.Messages.BetaContentBlockParam[];
 /** One reading, of a file or an email: what is on it, in the list's shape. */
 async function askTiff(content: ListContent): Promise<ReadListResult> {
   try {
-    const client = new Anthropic();
+    const client = meteredClient("certificate", { cheapFirst: true });
     const response = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -418,7 +419,7 @@ export async function readJobDescription(jobUuid: string): Promise<ReadDescripti
   const text = (job?.description ?? "").trim().slice(0, DESCRIPTION_MAX);
   if (!text) return { ok: false };
   try {
-    const client = new Anthropic();
+    const client = meteredClient("certificate", { cheapFirst: true });
     const response = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 16000,

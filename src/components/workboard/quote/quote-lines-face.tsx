@@ -13,15 +13,18 @@ import { leftOn, priceState } from "./quote-parts";
 import { answerWord, confirmWord, priceWord } from "@/lib/quotes/quote-left";
 import { estimatesOf, unpricedOf } from "@/lib/quotes/quote-card";
 import { TiffPanel } from "./tiff-panel";
+import { JoinCard } from "./join-card";
+import type { JoinView } from "@/lib/quotes/design-units";
 import { ReviewWalk } from "./quote-review";
 import { qualificationsOf, reviewStep, type QuoteReview } from "@/lib/quotes/review";
+import { WAIT_FIX } from "@/lib/quotes/review-asks";
 import { LinesProposalPaper } from "./lines-proposal-paper";
 import { proposalOf, type LinesProposal } from "@/lib/quotes/lines-proposal";
-import { PAYMENT_PRESETS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
+import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
 import { Icon } from "@/components/shell/icon";
 import type { QuoteNote } from "@/lib/templates/settings";
 import { buildProgress, type PlannedPart } from "@/lib/quotes/build-progress";
-import type { Variation } from "@/lib/quotes/lines-job";
+import { fitKept, type Variation } from "@/lib/quotes/lines-job";
 import { VariationPaper } from "./variation-paper";
 import { VariationSm8 } from "./variation-sm8";
 import type { VariationSendAnswer } from "@/app/actions/quote-sm8";
@@ -31,7 +34,9 @@ import type { JobMediaItem } from "@/lib/workboard/job-media";
 import type { Sm8Quote } from "./sm8-quote-of";
 import { QuoteLineItems, RemoveLine, groupKey, sellEachOf } from "./quote-line-items";
 import { optionsWords, twinsOf } from "@/lib/quotes/line-twins";
-import { AddedRows, InServiceM8, OptionPick, QuoteRail, QuoteTotal, WhereUpTo, signed } from "./quote-rail";
+import { AddedRows, ChoiceRange, InServiceM8, OptionPick, QuoteRail, QuoteTotal, WhereUpTo, signed } from "./quote-rail";
+import { AltDialog, ChoiceDialog, ChoicesCard, type ChoiceAsk } from "./quote-choices";
+import { asBuiltWords, type ChoiceView } from "@/lib/quotes/choices";
 import { changingWords, pastQuote as goneToClient, priceThemWords, withoutAdded, type JobScopeRead, type ScopeAdded, type ScopeQuoted } from "@/lib/jobs/job-scope";
 import { FormatBar, type BarPhoto } from "./format-bar";
 import { panelFoot, QuoteActions, Share, type Moved } from "./quote-actions";
@@ -75,7 +80,7 @@ export type QuoteStage = {
   good?: boolean;
   undo?: (() => void) | null;
   /** what moved off the panel's one-button foot, for the head's Actions */
-  actions?: { key: string; label: string }[];
+  actions?: { key: string; label: string; hint?: string }[];
   act?: (key: string) => void;
 };
 
@@ -94,6 +99,8 @@ export type LinesView = {
   fits?: Fit[];
   /** each unit line's cooling kW off its maker's pack, else its book name (fit-server.ts coolingOf) */
   coolKw?: Record<string, number>;
+  /** lines a person kept past their fit check, as they stood then (lines-job.ts fitPrint) */
+  keptFits?: Record<string, string>;
   /** the option the client took, marked by a person (lines-job.ts) */
   accepted?: number[];
   /** changes after it was accepted, each an option of its own (lines-job.ts) */
@@ -134,6 +141,9 @@ export type LinesView = {
   onJob?: { added: number; removed: number } | null;
   /** each option's labour by the business's own task hours (task-hours.ts) */
   tasks?: ({ hours: number; words: string; quoted: number } | null)[];
+  /** the customer's choices, by name and in words (choices.ts); what each
+      does to the price comes with the price */
+  choices?: ChoiceView[];
 };
 
 /** The job's brief, brought up to date or changed (route job-scope). */
@@ -165,6 +175,36 @@ export function useQuoteLines(job: string, enabled: boolean) {
     return v;
   };
   return { view, post, reload: () => setRev((n) => n + 1) };
+}
+
+const JOIN_ROUTE = "/api/workboard/quote-join";
+
+/** ONE LIST OF UNITS (design-units.ts): how the quote and the job's design
+    share their units, read whenever the lines are, while the job has a
+    design; an answer carried out, then the lines read again. */
+function useDesignJoin(job: string, enabled: boolean, lines: unknown, onChanged: () => void) {
+  const [join, setJoin] = useState<JoinView | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    fetch(`${JOIN_ROUTE}?job=${encodeURIComponent(job)}`)
+      .then((r) => r.json() as Promise<{ ok: boolean; join?: JoinView | null }>)
+      .then((a) => live && setJoin(a.ok ? (a.join ?? null) : null))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [job, enabled, lines]);
+  const answer = async (id: string, index: number): Promise<{ ok: boolean; reason?: string }> => {
+    const r = await fetch(JOIN_ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, question: id, answer: index }) }).catch(() => null);
+    const a = r ? ((await r.json().catch(() => null)) as { ok: boolean; reason?: string; join?: JoinView | null } | null) : null;
+    if (a?.ok) {
+      setJoin(a.join ?? null);
+      onChanged();
+    }
+    return { ok: !!a?.ok, reason: a?.reason };
+  };
+  return { join: enabled ? join : null, answer };
 }
 
 /** Who a quote went to, as the Update dialog says it: "Bloggs, Jo" is Jo,
@@ -312,8 +352,16 @@ export function QuoteLinesFace({
     view && designs
       ? designState({ designs: designs.length, noDesign: !!view.noDesign, onWithout: !!view.approved || !!view.sent || accepted.length > 0 || pastQuote })
       : null;
+  const { join, answer: answerJoin } = useDesignJoin(job, !!designs && designs.length > 0, view?.lines, () => {
+    reload();
+    onPriced();
+  });
+  /* her questions and the design's, for what's left to answer */
+  const joinOpen = join?.asks.length ?? 0;
+  const toAnswer = asked + joinOpen;
   const steps = linesSteps({
     design,
+    designJoin: join ? { open: joinOpen, waiting: join.waiting, since: join.sent ? (join.changes?.count ?? 0) : 0, sinceCents: join.changes?.deltaCents ?? null } : null,
     accepted,
     approved: view?.approved ?? false,
     version,
@@ -402,7 +450,7 @@ export function QuoteLinesFace({
      and Proposal, the paper as the customer gets it, which is the money's.
      Tiff's questions still open turn Build amber (rule 31). */
   const tabsOffered: TabItem[] = [
-    ...(chat ? [{ key: "build", label: "Build", ...(asked > 0 ? { tone: "look" as const } : {}) }] : []),
+    ...(chat ? [{ key: "build", label: "Build", ...(toAnswer > 0 ? { tone: "look" as const } : {}) }] : []),
     { key: "breakdown", label: "Breakdown" },
     ...(money && all.length > 0 ? [{ key: "proposal", label: "Proposal" }] : []),
   ];
@@ -429,8 +477,8 @@ export function QuoteLinesFace({
         ? { word: "Sent", settle: false, good: true }
         : view.approved
           ? { word: "Ready to send", settle: false, good: true }
-          : asked > 0
-            ? { word: answerWord(asked), settle: true }
+          : toAnswer > 0
+            ? { word: answerWord(toAnswer), settle: true }
             : toPriceAll > 0
               ? { word: priceWord(toPriceAll), settle: true }
               : estimatesOf(all) > 0
@@ -492,6 +540,80 @@ export function QuoteLinesFace({
       })();
     });
   };
+
+  /* KEEP THE LINE (Isaac, 27 November 2026, on https://claude.ai/artifact/Tx16qpWRbxfusq6xCEWKYn):
+     a line its fit check flags but that's right on purpose leaves To confirm
+     until its code, name or quantity changes, and the toast's Undo asks again */
+  const keepLine = async (l: QuoteLine) => {
+    const v = await act({ op: "keep-fit", id: l.id, keep: true });
+    if (!v?.ok) return;
+    onToast?.(`${l.name} kept as it is`, () => {
+      void act({ op: "keep-fit", id: l.id, keep: false });
+    });
+  };
+
+  /* THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build it"): one
+     build, and pick-one groups of its lines that plus or minus the price.
+     The row open, the dialog that makes or changes one (null: a new one),
+     and the alternative being named */
+  const [choiceOpen, setChoiceOpen] = useState<string | null>(null);
+  const [choiceAsk, setChoiceAsk] = useState<{ key: string | null } | null>(null);
+  const [altAsk, setAltAsk] = useState<string | null>(null);
+  const allChoices = view?.choices ?? [];
+  const choicesHere = allChoices.filter((c) => c.option === at);
+  /* an alternative put in the price, its lines swapped in; Undo puts back the one that was */
+  const pickAlt = async (c: ChoiceView, alt: number) => {
+    const from = c.inPrice;
+    const v = await act({ op: "choice-price", key: c.key, alt, altName: c.alts[alt]!.name });
+    if (!v?.ok) return;
+    onToast?.(`${c.name}: ${c.alts[alt]!.name} in the price`, () => {
+      void act({ op: "choice-price", key: c.key, alt: from, altName: c.alts[from]!.name });
+    });
+  };
+  const addChoice = async (ask: ChoiceAsk) => {
+    const v = await act({ op: "choice-add", option: at, name: ask.name, inName: ask.inName, lineIds: ask.lineIds });
+    if (!v?.ok) return;
+    setChoiceAsk(null);
+    const made = (v.choices ?? []).find((c) => c.option === at && c.name.toLowerCase() === ask.name.toLowerCase());
+    if (made) setChoiceOpen(made.key);
+    onToast?.(`${ask.name} added`, made ? () => void act({ op: "choice-remove", key: made.key }) : undefined);
+  };
+  /* a choice changed: its name, then each alternative's, then its lines,
+     then what's taken off, last first so the rest keep their places; each
+     names the alternative as the page shows it, so an old copy is refused */
+  const changeChoice = async (c: ChoiceView, ask: ChoiceAsk) => {
+    const steps: Record<string, unknown>[] = [];
+    if (ask.name !== c.name) steps.push({ op: "choice-name", key: c.key, name: ask.name });
+    if (ask.inName !== c.alts[c.inPrice]!.name) steps.push({ op: "choice-name", key: c.key, alt: c.inPrice, altName: c.alts[c.inPrice]!.name, name: ask.inName });
+    for (const o of ask.others) if (o.name != null && o.name !== o.was) steps.push({ op: "choice-name", key: c.key, alt: o.alt, altName: o.was, name: o.name });
+    const had = all.filter((l) => l.optionIndex === c.option && l.choice === c.key).map((l) => l.id);
+    if (had.length !== ask.lineIds.length || had.some((id) => !ask.lineIds.includes(id))) steps.push({ op: "choice-lines", key: c.key, lineIds: ask.lineIds });
+    for (const o of [...ask.others].sort((x, y) => y.alt - x.alt)) if (o.name == null) steps.push({ op: "choice-alt-remove", key: c.key, alt: o.alt, altName: o.was });
+    for (const step of steps) {
+      const v = await act(step);
+      if (!v?.ok) return;
+    }
+    setChoiceAsk(null);
+    if (steps.length > 0) onToast?.(`${ask.name} saved`);
+  };
+  const removeChoice = async (c: ChoiceView) => {
+    const v = await act({ op: "choice-remove", key: c.key });
+    if (!v?.ok) return;
+    setChoiceAsk(null);
+    setChoiceOpen(null);
+    onToast?.(`${c.name} taken off. The build keeps what was in the price`);
+  };
+  const addAlt = async (c: ChoiceView, name: string) => {
+    const v = await act({ op: "choice-alt", key: c.key, name });
+    if (!v?.ok) return;
+    setAltAsk(null);
+    const now = (v.choices ?? []).find((x) => x.key === c.key);
+    const at2 = now ? now.alts.findIndex((a) => a.name === name) : -1;
+    onToast?.(`${name} added to ${c.name}`, now && at2 >= 0 ? () => void act({ op: "choice-alt-remove", key: c.key, alt: at2, altName: name }) : undefined);
+  };
+  /* undefined: no dialog; null: a new choice; a choice gone meanwhile shuts it */
+  const choiceAsked = !choiceAsk ? undefined : choiceAsk.key == null ? null : allChoices.find((c) => c.key === choiceAsk.key);
+  const naming = altAsk ? (allChoices.find((c) => c.key === altAsk) ?? null) : null;
 
   /* Swap from To confirm: the line items up, its group open, its pick list */
   const [swapAsk, setSwapAsk] = useState<{ id: string; n: number } | null>(null);
@@ -625,7 +747,7 @@ export function QuoteLinesFace({
      11.1) — what isn't known, what doesn't fit, and the profit */
   /** a thing to confirm; an estimate is confirmed from the list itself, and
       a line nobody knows the price of is priced on the line */
-  type Check = { tone: "due" | "info" | "ok"; text: string; confirm?: QuoteLine; price?: QuoteLine };
+  type Check = { tone: "due" | "info" | "ok"; text: string; confirm?: QuoteLine; price?: QuoteLine; keep?: QuoteLine };
   const variationOptions = new Set((view?.variations ?? []).map((v) => v.option));
   const twinsFor = (l: QuoteLine) => (variationOptions.has(l.optionIndex) ? [] : twinsOf(l, all, variationOptions));
   const checksFor = (i: number): Check[] => {
@@ -636,7 +758,10 @@ export function QuoteLinesFace({
     return [
       ...mine.filter((l) => l.source === "unknown" && l.costCents <= 0 && l.sellCents == null).map((l) => ({ tone: "due" as const, text: `${l.name}: not known yet`, price: l })),
       ...mine.filter((l) => l.estimate).map((l) => ({ tone: "due" as const, text: `${l.name}: ${l.why || "an estimate"}`, confirm: l })),
-      ...mine.filter((l) => (view?.fits ?? []).some((f) => f.key === l.id && f.state === "misfit")).map((l) => ({ tone: "due" as const, text: `${l.name}: ${(view?.fits ?? []).find((f) => f.key === l.id)!.why}` })),
+      /* a line that doesn't fit, unless a person kept it as it is (Isaac, 27 November 2026: "Keep the line") */
+      ...mine
+        .filter((l) => (view?.fits ?? []).some((f) => f.key === l.id && f.state === "misfit") && !fitKept(view?.keptFits, l))
+        .map((l) => ({ tone: "due" as const, text: `${l.name}: ${(view?.fits ?? []).find((f) => f.key === l.id)!.why}`, keep: l })),
       ...(oi?.build.loadingNeedsReason ? [{ tone: "due" as const, text: "The loading isn't on the price until it says why" }] : []),
       ...(assumed.length > 0 ? [{ tone: "info" as const, text: `${assumed.length} ${assumed.length === 1 ? "line" : "lines"} assumed` }] : []),
       ...(task ? [{ tone: "info" as const, text: `Your task hours make it ${task.hours} h for ${task.words}; the quote has ${task.quoted} h` }] : []),
@@ -680,6 +805,14 @@ export function QuoteLinesFace({
                 <RemoveLine line={c.price} twins={twinsFor(c.price)} busy={busy} onRemove={(ls) => void removeLines(ls)} />
               </span>
             )}
+            {/* a line right on purpose, kept as it is until it changes, with Undo */}
+            {c.keep && (
+              <span className="ql-chkacts">
+                <Button size={32} disabled={busy} onClick={() => void keepLine(c.keep!)}>
+                  Keep the line
+                </Button>
+              </span>
+            )}
             {/* confirming an estimate confirms its price: the route takes
                 it out of a change from someone who doesn't see money */}
             {c.confirm && money && (
@@ -714,6 +847,10 @@ export function QuoteLinesFace({
     };
   });
 
+  /* the option as it's built, in its choices' words: "As built: 14 kW, double slots" */
+  const asBuilt = variation ? "" : asBuiltWords(choicesHere, at);
+  const range = money && !variation && !paper && choicesHere.length > 0 && price && price.ok ? price.choices?.ranges[at] : undefined;
+
   /* the card's figures, for the option open */
   const contingencyHours = (b: { contingency: { hours: number } | null } | undefined) => b?.contingency?.hours ?? 0;
   /* one white card the panel's width; on the Proposal, the total alone */
@@ -721,7 +858,16 @@ export function QuoteLinesFace({
     <QuoteTotal
       price={price}
       option={priced ?? undefined}
-      optionLabel={options > 1 ? <OptionPick rows={optionRows} onPick={setAt} pick={paper || !linesUp} /> : null}
+      optionLabel={
+        options > 1 ? (
+          <>
+            <OptionPick rows={optionRows} onPick={setAt} pick={paper || !linesUp} />
+            {asBuilt && <span>{`, as built: ${asBuilt}`}</span>}
+          </>
+        ) : asBuilt ? (
+          `As built: ${asBuilt}`
+        ) : null
+      }
       left={left}
       hours={hoursIn(all, at, contingencyHours(o?.build))}
       variation={variation && baseOpt ? { n: variation.n, of: baseOpt, hours: hoursIn(all, base, contingencyHours(baseOpt.build)) } : null}
@@ -733,6 +879,8 @@ export function QuoteLinesFace({
   /* TIFF'S CHECK (review.ts): where it's left the quote, and the finding
      she's on shown at its spot beside the panel */
   const rstep = money && view?.reviewStamp ? reviewStep(view.review ?? null, view.reviewStamp) : null;
+  /* the check put away, for the quote as it stands: advice, not a gate */
+  const [ignored, setIgnored] = useState<string | null>(null);
   const walking = rstep?.step === "walk" ? rstep.at : null;
 
   const lineItems = (
@@ -759,7 +907,25 @@ export function QuoteLinesFace({
       onRemove={(ls) => void removeLines(ls)}
       swapAsk={swapAsk}
       optionRows={optionRows}
+      designStand={join && join.option === at ? join.lines : null}
+      designSent={!!join?.sent}
+      designMoney={join?.changes?.lines ?? null}
       spot={walking && walking.tab === "breakdown" ? walking.lineIds : []}
+      choices={
+        money && !variation ? (
+          <ChoicesCard
+            choices={choicesHere}
+            diffs={price && price.ok ? (price.choices?.diffs ?? null) : null}
+            busy={busy}
+            open={choiceOpen}
+            onOpen={setChoiceOpen}
+            onPick={(c, alt) => void pickAlt(c, alt)}
+            onAdd={() => (setNote(null), setChoiceAsk({ key: null }))}
+            onAddAlt={(c) => (setNote(null), setAltAsk(c.key))}
+            onChange={(c) => (setNote(null), setChoiceAsk({ key: c.key }))}
+          />
+        ) : null
+      }
     />
   );
 
@@ -783,8 +949,34 @@ export function QuoteLinesFace({
       <section className="qx-sec" aria-label="The proposal's choices">
         <h2 className="qx-head">The proposal</h2>
         <div className="qx-card qx-rows">
-          {paperRow("choice", "Customer picks", words.choice === "any" ? "Any they want" : "One option")}
-          {paperRow("payment", "Payment", (view?.paymentTerms ?? PAYMENT_PRESETS)[words.payment.preset]?.label ?? "")}
+          {/* one option with its own choices: those are what the customer picks, and the row brings them into view */}
+          {paperRow("choice", "Customer picks", options === 1 && allChoices.some((c) => c.option === 0) ? "Their choices" : words.choice === "any" ? "Any they want" : "One option")}
+          {/* THE KIND OF JOB, ONE OF THREE (Isaac, 29 November 2026: "payment
+              terms comes up a lot. should this be a switch to select at
+              proposal stage?", then "Yes, build it" to
+              https://claude.ai/artifact/XzPYLgWcva3u3qgKyymqUp): Tiff picks it
+              as she writes, one press here changes it, and the stages follow
+              from Templates */}
+          <div className="qx-row qx-pay">
+            <b>Payment</b>
+            <div className="qx-seg" role="radiogroup" aria-label="Payment">
+              {PAYMENT_PRESET_KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={words.payment.preset === k}
+                  className={words.payment.preset === k ? "on" : undefined}
+                  disabled={busy}
+                  onClick={() => {
+                    if (words.payment.preset !== k) void act({ op: "proposal", patch: { payment: { preset: k } } }).then((v) => v?.ok && setSavedAt(new Date().toISOString()));
+                  }}
+                >
+                  {(view?.paymentTerms ?? PAYMENT_PRESETS)[k]?.label ?? PAYMENT_PRESETS[k].label}
+                </button>
+              ))}
+            </div>
+          </div>
           {paperRow("notes", "Notes", notesOn === 0 ? "None" : `${notesOn} ${notesOn === 1 ? "note" : "notes"}`)}
         </div>
       </section>
@@ -794,9 +986,9 @@ export function QuoteLinesFace({
      B, 21 October 2026): her questions still open, and what's left to
      price; a variation is priced as the difference, and may add no labour */
   const toPrice = !priced ? 0 : variation ? priced.unpriced.length : leftOn(priced).length;
-  const ready = !!priced && lines.length > 0 && toPrice === 0 && asked === 0;
+  const ready = !!priced && lines.length > 0 && toPrice === 0 && toAnswer === 0;
   const why = [
-    asked > 0 ? `${asked} ${asked === 1 ? "question" : "questions"} to answer` : "",
+    toAnswer > 0 ? `${toAnswer} ${toAnswer === 1 ? "question" : "questions"} to answer` : "",
     price && !price.ok ? "Set Quoting to price it" : lines.length === 0 ? "Nothing on this option yet" : toPrice > 0 ? `${toPrice} ${toPrice === 1 ? "line" : "lines"} to price` : "",
   ]
     .filter(Boolean)
@@ -813,6 +1005,8 @@ export function QuoteLinesFace({
   /* the job's photos with an address, for the bar's Add a photo */
   const barPhotos: BarPhoto[] = (photos ?? []).flatMap((m) => (m.kind === "photo" && m.url ? [{ id: m.remoteId, url: m.url, name: m.name }] : []));
   const acceptable = !!view?.approved || accepted.length > 0;
+  /* the design changed since it was sent: Update quote takes it (design-units.ts) */
+  const designSince = !!join?.sent && (join.changes?.count ?? 0) > 0;
   /* once something's landed since it was sent, the rail's own Update
      quote, with it written in, is the one */
   const updateOffered = (accepted.length > 0 || !!view?.approved) && !variation && !(chat && after && added.length > 0);
@@ -833,9 +1027,12 @@ export function QuoteLinesFace({
           accepted: accepted.includes(at),
           update: updateOffered,
           paper,
+          updateFirst: designSince,
         }).moved
       : [];
   const movedLabel: Record<Moved, string> = { accept: acceptWords, update: "Update quote" };
+  /* Customer accepted, from the head, says what it accepts where the option has choices */
+  const movedHint: Partial<Record<Moved, string>> = asBuilt ? { accept: `As built: ${asBuilt}` } : {};
   const moveAct = useRef<(key: string) => void>(() => undefined);
   useEffect(() => {
     moveAct.current = (key) => {
@@ -847,14 +1044,14 @@ export function QuoteLinesFace({
   /* where it's up to, and no title: the proposal's title is written to the
      customer ("Air conditioning for your apartment…"), and the head beside
      the client's name says plain facts (Isaac, 20 November 2026, bug 57) */
-  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}` : "";
+  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}|${asBuilt}` : "";
   const tellStage = useEffectEvent(() =>
     onStage?.(
       stage
         ? {
             ...stage,
             undo: undoable ? () => void acceptNow.current() : null,
-            actions: moved.map((k) => ({ key: k, label: movedLabel[k] })),
+            actions: moved.map((k) => ({ key: k, label: movedLabel[k], ...(movedHint[k] ? { hint: movedHint[k] } : {}) })),
             act: (key) => moveAct.current(key),
           }
         : null,
@@ -869,7 +1066,17 @@ export function QuoteLinesFace({
     await act({ op: "review" });
     setChecking(false);
   };
-  const answerFinding = (id: string, pick: number | "keep", reason: string) => void act({ op: "review-answer", id, pick, reason });
+  const answerFinding = (id: string, pick: number | "keep", reason: string) => {
+    /* Wait for it (an ask still open on the job): the check is put away and
+       the quote held back, the ask left open for the next look */
+    const f = view?.review?.findings.find((x) => x.id === id);
+    if (typeof pick === "number" && f?.answers[pick]?.fix === WAIT_FIX) {
+      setIgnored(view?.reviewStamp ?? null);
+      return;
+    }
+    void act({ op: "review-answer", id, pick, reason });
+  };
+
   const sendFixes = async () => {
     const v = await act({ op: "review-fix" });
     if (v?.ok && v.fixes) {
@@ -892,7 +1099,9 @@ export function QuoteLinesFace({
     if (walking.tab === "breakdown") setTab("lines");
   }
   const walkCard =
-    walking && rstep?.step === "walk" && view?.review ? <ReviewWalk review={view.review} at={walking} n={rstep.n} of={rstep.of} busy={busy || checking} onAnswer={answerFinding} /> : null;
+    walking && rstep?.step === "walk" && view?.review && ignored !== view.reviewStamp ? (
+      <ReviewWalk review={view.review} at={walking} n={rstep.n} of={rstep.of} busy={busy || checking} onAnswer={answerFinding} onIgnore={() => setIgnored(view.reviewStamp ?? null)} />
+    ) : null;
 
   const actions =
     tiff === null ? null : (
@@ -906,7 +1115,7 @@ export function QuoteLinesFace({
         approved={view?.approved ?? false}
         ready={ready}
         why={why}
-        asked={asked}
+        asked={toAnswer}
         /* to her questions: Settle, over Build */
         onAnswer={
           chat
@@ -922,9 +1131,11 @@ export function QuoteLinesFace({
         /* the client can say yes once it's approved, or on another option */
         acceptable={acceptable}
         update={updateOffered}
+        updateFirst={designSince}
         options={options}
         at={at}
         accepted={accepted.includes(at)}
+        asBuilt={asBuilt}
         sent={!!sentAt}
         onApprove={() => void (variation ? markVariation("variation-approve", variation.option, true) : act({ op: "approve" }))}
         onUpdate={() => setUpdating("")}
@@ -971,6 +1182,12 @@ export function QuoteLinesFace({
             onOpen={setAsked}
             onPlan={setPlan}
             settle={settleAsk}
+            joins={money ? (join?.asks ?? []) : []}
+            onJoin={async (id, i) => {
+              const r = await answerJoin(id, i);
+              if (!r.ok) setNote(r.reason ?? "That didn't save. Try again.");
+              return r.ok;
+            }}
             say={say}
             onSaid={() => {
               takeOff(
@@ -1026,6 +1243,7 @@ export function QuoteLinesFace({
                     lines={all.filter((l) => !(view?.variations ?? []).some((v) => v.option === l.optionIndex))}
                     coolKw={view?.coolKw ?? null}
                     price={price}
+                    choices={view?.choices ?? null}
                     optionNames={view?.optionNames ?? []}
                     noteLibrary={view?.noteLibrary ?? []}
                     paymentTerms={view?.paymentTerms ?? null}
@@ -1047,6 +1265,19 @@ export function QuoteLinesFace({
           ) : (
             linesUp && (
               <div className="qc-lines">
+                {!chat && money && join && join.asks.length > 0 && (
+                  <JoinCard
+                    asks={join.asks}
+                    busy={busy}
+                    onPick={(id, i) => {
+                      setBusy(true);
+                      void answerJoin(id, i).then((r) => {
+                        setBusy(false);
+                        if (!r.ok) setNote(r.reason ?? "That didn't save. Try again.");
+                      });
+                    }}
+                  />
+                )}
                 <div className="hd-face qp-face ql-face">{lineItems}</div>
               </div>
             )
@@ -1101,6 +1332,20 @@ export function QuoteLinesFace({
             </Field>
           </div>
         </Dialog>
+        {/* a choice made or changed, and an alternative named (quote-choices.tsx) */}
+        {choiceAsked !== undefined && (
+          <ChoiceDialog
+            key={choiceAsk?.key ?? "new"}
+            choice={choiceAsked}
+            lines={lines}
+            busy={busy}
+            onClose={() => setChoiceAsk(null)}
+            onSave={(ask) => void (choiceAsked ? changeChoice(choiceAsked, ask) : addChoice(ask))}
+            onRemove={choiceAsked ? () => void removeChoice(choiceAsked) : undefined}
+            error={note}
+          />
+        )}
+        {naming && <AltDialog key={naming.key} choice={naming} busy={busy} onClose={() => setAltAsk(null)} onSave={(name) => void addAlt(naming, name)} error={note} />}
         {/* the panel stands beside Build, Breakdown and the Proposal (Isaac,
             21 November 2026, "Build all three" to the mock) */}
         <QuoteRail
@@ -1132,6 +1377,7 @@ export function QuoteLinesFace({
           }
           actions={actions}
           card={card}
+          range={range ? <ChoiceRange lowCents={range.lowCents} highCents={range.highCents} /> : null}
           building={building}
           send={
             <>

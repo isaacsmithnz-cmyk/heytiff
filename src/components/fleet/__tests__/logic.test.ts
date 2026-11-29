@@ -13,6 +13,7 @@ import {
   modelLabel,
   odoEffect,
   odoRejection,
+  odoRejectionOn,
   parseValuations,
   serviceDueKm,
   serviceKmLeft,
@@ -186,6 +187,23 @@ describe("odometer guardrail", () => {
     expect(odoRejection(84120, 84120)).toBeNull();
     expect(odoRejection(84120, 90000)).toBeNull();
     expect(odoRejection(84120, undefined)).toBeNull(); // issues carry no reading
+  });
+
+  /* Isaac, 29 November 2026: a BYD added today at 2,500 km, and dockets from
+     three weeks and a few days ago could only be saved above 2,500 */
+  it("holds a reading on an earlier day to the readings around that day, not to today's", () => {
+    const today = "2026-11-29";
+    const at = (day: string, logs: { odo?: number | null; day: string }[] = []) => ({ day, today, current: 2500, logs });
+    expect(odoRejectionOn(1800, at("2026-11-08"))).toBeNull();
+    expect(odoRejectionOn(2300, at("2026-11-26", [{ odo: 1800, day: "2026-11-08" }]))).toBeNull();
+    expect(odoRejectionOn(1700, at("2026-11-26", [{ odo: 1800, day: "2026-11-08" }]))).toMatch(/below the 1,800 km logged before that day/);
+    expect(odoRejectionOn(2400, at("2026-11-08", [{ odo: 2300, day: "2026-11-26" }]))).toMatch(/above the 2,300 km logged after that day/);
+    expect(odoRejectionOn(1800, at("2026-11-08", [{ odo: null, day: "2026-11-01" }]))).toBeNull();
+    expect(odoRejectionOn(-1, at("2026-11-08"))).toMatch(/negative/);
+    // today keeps the rule: never below where the vehicle is
+    expect(odoRejectionOn(2400, at(today))).toMatch(/2,500 km/);
+    expect(odoRejectionOn(2600, at(today))).toBeNull();
+    expect(odoRejectionOn(undefined, at("2026-11-08"))).toBeNull();
   });
 
   it("rolls the odometer forward only when a log carries a higher reading", () => {

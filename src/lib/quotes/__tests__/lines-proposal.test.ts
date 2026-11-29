@@ -1,4 +1,4 @@
-import { approvalStands, areasOf, areasText, listOf, listText, proposalOf, stageAmounts } from "../lines-proposal";
+import { approvalStands, areasOf, areasText, blocksChanged, blockWords, listOf, listText, proposalOf, stageAmounts, withTermStages } from "../lines-proposal";
 
 /* The words of a proposal for a quote built on its lines (slice 7.1): kept
    clean whatever arrives, typed as a person types them, and an approval that
@@ -74,4 +74,33 @@ describe("an approval", () => {
 
 it("each payment stage's amount, none for a claim with no fixed share", () => {
   expect(stageAmounts([{ when: "Deposit", percent: 10 }, { when: "Balance", percent: 90 }, { when: "Claims", percent: null }], 1_000_005)).toEqual([100_001, 900_005, null]);
+});
+
+/* THE PAYMENT SWITCH (Isaac, 29 November 2026: "Yes, build it" to
+   https://claude.ai/artifact/XzPYLgWcva3u3qgKyymqUp): the kind of job sent
+   alone takes the business's stages, and a person's pick is theirs */
+describe("the kind of job", () => {
+  const terms = { domestic_construction: { stages: [{ when: "Deposit", percent: 20 }, { when: "Rough-in", percent: 80 }] } };
+
+  it("takes the business's stages for the kind sent alone", () => {
+    expect(withTermStages({ payment: { preset: "domestic_construction" } }, terms)).toEqual({ payment: { preset: "domestic_construction", stages: [{ when: "Deposit", percent: 20 }, { when: "Rough-in", percent: 80 }] } });
+    expect(withTermStages({ payment: { preset: "commercial", stages: [] } }, terms)).toMatchObject({ payment: { preset: "commercial", stages: [{ percent: null }, { percent: null }] } });
+  });
+
+  it("leaves a patch with stages of its own, or with no kind, as it came", () => {
+    const own = { payment: { preset: "domestic_small", stages: [{ when: "All on finishing", percent: 100 }] } };
+    expect(withTermStages(own, terms)).toBe(own);
+    const words = { intro: "Hi" };
+    expect(withTermStages(words, terms)).toBe(words);
+    const odd = { payment: { preset: "weekly" } };
+    expect(withTermStages(odd, terms)).toBe(odd);
+  });
+
+  it("counts a change of kind as the payment block's", () => {
+    const was = proposalOf({});
+    const now = proposalOf({ payment: { preset: "commercial" } });
+    expect(blocksChanged(was, now)).toEqual(["payment"]);
+    expect(blockWords("payment")).toBe("the payment terms");
+    expect(proposalOf({ typed: ["payment", "intro", "weekly"] }).typed).toEqual(["payment", "intro"]);
+  });
 });

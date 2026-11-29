@@ -651,6 +651,40 @@ describe("fileNote", () => {
     expect(noteRow().applied).not.toHaveProperty("kbIds");
   });
 
+  /* bug 97 (Isaac, 25 November 2026: "Put in brackets saying, 'Added to library'"): the phone has no Library press */
+  it("filed from the phone (`library`), its library entries go in with it, on the record Undo reads", async () => {
+    note({ proposal: { ...EMPTY, tasks: [task()], kbEntries: [{ title: "Clearing an E6", body: "Power the outdoor board separately." }] } });
+    publishFieldNote.mockImplementation(async () => {
+      (db.kb_documents ??= []).push({ id: "kb-9", org_id: "org-1", category: "field" });
+      return { ok: true, documentId: "kb-9" };
+    });
+    const res = await fileNote("n-1", { library: true });
+    expect(res).toMatchObject({ ok: true, library: [{ index: 0, added: true }] });
+    expect(publishFieldNote).toHaveBeenCalledWith(expect.objectContaining({ title: "Clearing an E6", noteId: "n-1" }));
+    expect(noteRow().applied).toMatchObject({ kbIds: ["kb-9"], kbTitles: ["Clearing an E6"] });
+    const undone = await undoNote("n-1");
+    expect(undone.ok && undone.summary).toBe("1 task and 1 library entry taken back.");
+    expect(rowsOf("kb_documents")).toEqual([]);
+  });
+
+  it("an entry taken off stays out, and one that couldn't go in isn't said to be in", async () => {
+    note({
+      proposal: {
+        ...EMPTY,
+        tasks: [task()],
+        kbEntries: [
+          { title: "Clearing an E6", body: "Power the outdoor board separately." },
+          { title: "Filter sizes", body: "The return filter is 400 x 400." },
+        ],
+      },
+    });
+    publishFieldNote.mockResolvedValue({ ok: false, error: "The Library is busy." });
+    const res = await fileNote("n-1", { library: true, leaveOut: ["kbEntries:0"] });
+    expect(res).toMatchObject({ ok: true, library: [{ index: 1, added: false }] });
+    expect(publishFieldNote).toHaveBeenCalledTimes(1);
+    expect(publishFieldNote).toHaveBeenCalledWith(expect.objectContaining({ title: "Filter sizes" }));
+  });
+
   it("asks instead of filing while Tiff's own question is open", async () => {
     note({
       status: "clarifying",
@@ -752,6 +786,20 @@ describe("fileNote", () => {
       expect(res.ok).toBe(true);
       expect(rowsOf("tasks")[0]).toMatchObject({ sm8_job_uuid: "job-new" });
       expect(noteRow()).toMatchObject({ target_kind: "job", target_id: "job-new" });
+    });
+
+    /* Isaac, 26 November 2026: "We need to get a quote built out for the split system that is outstanding" */
+    it("lands a note on the open job its work names, and says which before she asks anything", async () => {
+      namedJobs = [{ ...jobAt("job-split", "3601", "2026-11-20"), status: "Quote" }];
+      readNote.mockResolvedValue({
+        ok: true,
+        proposal: { ...EMPTY, tasks: [task()], say: "A task to build the quote. Who should do it?", jobNamed: { client: "", place: "", number: "", latest: false, work: "split system", open: true } },
+      });
+      const res = await routeNote({ transcript: "We need to get a quote built out for the split system that is outstanding", target: { kind: "none" } });
+      expect(res.ok).toBe(true);
+      const row = rowsOf("workboard_notes")[0]!;
+      expect(row).toMatchObject({ target_kind: "job", target_id: "job-split" });
+      expect(res.ok && res.proposal.say).toBe("On job #3601, Sampleco Building, 12 Sample Road, Exampleton NSW 2000. A task to build the quote. Who should do it?");
     });
 
     it("asks which when several places fit, with No job for a task that needs none", async () => {

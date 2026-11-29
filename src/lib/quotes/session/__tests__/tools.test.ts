@@ -236,6 +236,23 @@ describe("her tools, run", () => {
     expect(saveProposal).toHaveBeenCalled();
   });
 
+  /* the payment switch (29 November 2026): she picks the kind of job, its
+     stages filled from Templates as it's saved; a person's pick stands */
+  it("picks the kind of job, and leaves a person's pick unless the change asked for is in it", async () => {
+    saveProposal.mockClear();
+    expect(await run("write_proposal", { payment: "domestic_construction" })).toMatchObject({ ok: true, said: "payment" });
+    expect(saveProposal).toHaveBeenCalledWith("org-1", "job-1", { payment: { preset: "domestic_construction", stages: [] } }, "tiff", false);
+    expect((SESSION_TOOLS.find((t) => t.name === "write_proposal")!.input_schema as { properties: Record<string, unknown> }).properties.payment).toMatchObject({ enum: ["domestic_small", "domestic_construction", "commercial"] });
+    const picked = { supplier: null, proposal: { payment: { preset: "domestic_small" }, typed: ["payment"] } };
+    const { readByHand } = jest.requireMock("../../lines-job-server") as { readByHand: jest.Mock };
+    readByHand.mockResolvedValueOnce(picked).mockResolvedValueOnce(picked);
+    saveProposal.mockClear();
+    const refused = await run("write_proposal", { payment: "commercial" });
+    expect(JSON.stringify(refused)).toContain("A person typed the payment terms");
+    expect(JSON.stringify(refused)).toContain("Small job");
+    expect(saveProposal).not.toHaveBeenCalled();
+  });
+
   it("adds book items at the book's price, labour at the hour, and refuses a code the book hasn't got", async () => {
     const out = await run("add_lines", {
       lines: [
@@ -592,3 +609,19 @@ it("asks for a VRF kit with its heads and the run's lengths", () => {
   expect(SESSION_TOOLS.find((t) => t.name === "add_kit")!.input_schema.properties).toHaveProperty("heads");
 });
 
+
+describe("a question that's one of the job's asks (join 3, slice 2)", () => {
+  it("keeps the ask's id as she gives it, and nothing that isn't one", () => {
+    const q = questionOf({ question: "Is kitchen exhaust ours?", job_ask: "ask-3f2a9c", answers: [{ label: "Ours", changes: [], go_on: false }] });
+    expect(!isErr(q) && q.jobAsk).toBe("ask-3f2a9c");
+    const kept = questionOf(JSON.parse(JSON.stringify(q)));
+    expect(!isErr(kept) && kept.jobAsk).toBe("ask-3f2a9c");
+    const mine = questionOf({ question: "Pipe run?", job_ask: "drop table", answers: [] });
+    expect(!isErr(mine) && "jobAsk" in mine).toBe(false);
+  });
+
+  it("is offered to her on ask", () => {
+    const ask = SESSION_TOOLS.find((t) => t.name === "ask")!;
+    expect(Object.keys((ask.input_schema as { properties: Record<string, unknown> }).properties)).toContain("job_ask");
+  });
+});

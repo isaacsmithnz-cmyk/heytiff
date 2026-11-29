@@ -4,8 +4,9 @@
 
 /* A callback that arrives without its transaction cookie is a sign-in that
    has to be started again, not a server error. The SDK's default shows "The
-   state parameter is invalid." on a bare 500 page; the hook sends the person
-   to the front door instead. Every other failure keeps the default, because
+   state parameter is invalid." on a bare 500 page; the hook starts the
+   sign-in again instead (lib/sign-in-again), which falls back to the front
+   page if that can't work. Every other failure keeps the default, because
    a redirect would only hide a fault that will recur. */
 
 jest.mock("@/lib/supabase-server", () => ({ supabaseAdmin: { from: () => ({}) } }));
@@ -23,6 +24,7 @@ jest.mock("@auth0/nextjs-auth0/server", () => ({
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { onCallback } from "@/lib/auth0";
+import { SIGN_IN_AGAIN_PATH } from "@/lib/sign-in-again";
 
 /* The SDK's error classes cannot be imported here (ESM-only, untransformed in
    jest), so these mirror their shape — and the first test below reads the
@@ -53,16 +55,22 @@ test("the hook is wired into the client", () => {
   expect(capturedOptions.onCallback).toBe(onCallback);
 });
 
-test("no transaction cookie → the front door, on the canonical host, not a 500", async () => {
+/* Isaac, 29 November 2026: "I've just signed into TIFF and it brought me to
+   the website instead of to my portal. Then it makes me sign in again." */
+test("no transaction cookie → the sign-in starts again, on the canonical host, not the website and not a 500", async () => {
   // the SDK passes an EMPTY context on this path — no appBaseUrl to lean on
   const res = await onCallback(invalidState(), {});
   expect(res.status).toBe(307);
-  expect(res.headers.get("location")).toBe("https://go.hey-tiff.com/");
+  expect(res.headers.get("location")).toBe("https://go.hey-tiff.com/signing-in");
 });
 
-test("no state at all → the same door", async () => {
+test("no state at all → the same", async () => {
   const res = await onCallback(missingState(), {});
-  expect(res.headers.get("location")).toBe("https://go.hey-tiff.com/");
+  expect(res.headers.get("location")).toBe("https://go.hey-tiff.com/signing-in");
+});
+
+test("the path written out is the guard's own", () => {
+  expect(SIGN_IN_AGAIN_PATH).toBe("/signing-in");
 });
 
 test("any other failure keeps the SDK's default: the message, status 500", async () => {

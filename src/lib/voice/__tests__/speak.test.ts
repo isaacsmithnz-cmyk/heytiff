@@ -49,6 +49,15 @@ describe("the pieces", () => {
     expect(sentencesOf("Sam's free. Book him? Yes! And then")).toEqual(["Sam's free.", "Book him?", "Yes!", "And then"]);
   });
 
+  it("keeps a number with a point in it whole", () => {
+    expect(sentencesOf("It's a 15.5 kW unit. The PUMY-P125 is 14.0 kW... Next? Yes.")).toEqual([
+      "It's a 15.5 kW unit.",
+      "The PUMY-P125 is 14.0 kW...",
+      "Next?",
+      "Yes.",
+    ]);
+  });
+
   it("caps under a length", () => {
     expect(capSaid("One. Two. Three.", 100)).toBe("One. Two. Three.");
     expect(capSaid("One two. Three four five six.", 12)).toBe(`One two. ${REST_WORDS}`);

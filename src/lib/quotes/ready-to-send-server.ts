@@ -16,6 +16,7 @@ import { supabaseAdmin } from "@/lib/supabase-server";
 import { localNow } from "@/lib/integrations/sm8-booking-plan";
 import { sentStands } from "./lines-job";
 import { approvalStands } from "./lines-proposal";
+import { approvalTimes, choicesOf } from "./choices";
 import { namesBySignIn } from "./lines-server";
 
 /** One quote marked ready: when, on the account's own clock
@@ -26,6 +27,9 @@ type DraftRow = {
   sm8_job_uuid: string;
   proposal: { approvedAt?: string | null; approvedBy?: string | null; updatedAt?: string | null } | null;
   sent: unknown;
+  /** the customer's choices, as kept (choices.ts): a swap to what they
+      ticked leaves the approval standing */
+  choices?: unknown;
 };
 
 /** Sent to ServiceM8 as a quote, not a trial run of it, and since it was
@@ -59,7 +63,7 @@ const isoOf = (s: string) => {
 export async function readReadyToSend(orgId: string, zone: string | null): Promise<Record<string, ReadyQuote>> {
   const { data, error } = await supabaseAdmin
     .from("quote_drafts")
-    .select("sm8_job_uuid, proposal:draft->byHand->proposal, sent:draft->byHand->sent")
+    .select("sm8_job_uuid, proposal:draft->byHand->proposal, sent:draft->byHand->sent, choices:draft->byHand->choices")
     .eq("org_id", orgId)
     .not("draft->byHand->proposal->>approvedAt", "is", null);
   if (error) {
@@ -71,18 +75,21 @@ export async function readReadyToSend(orgId: string, zone: string | null): Promi
 
   const { data: lineRows, error: linesError } = await supabaseAdmin
     .from("quote_lines")
-    .select("sm8_job_uuid, updated_at")
+    .select("sm8_job_uuid, id, version, choice, updated_at")
     .eq("org_id", orgId)
     .in("sm8_job_uuid", drafts.map((d) => d.sm8_job_uuid));
   if (linesError) {
     console.error(`[quotes] couldn't read the lines of org ${orgId}'s quotes ready to send:`, linesError);
     return {};
   }
-  const lineTimes = new Map<string, string[]>();
-  for (const l of (lineRows ?? []) as { sm8_job_uuid: string; updated_at: string | null }[]) {
+  const byJob = new Map<string, { id: string; version: number; choice: string | null; updatedAt: string }[]>();
+  for (const l of (lineRows ?? []) as { sm8_job_uuid: string; id: string; version: number | null; choice: string | null; updated_at: string | null }[]) {
     if (!l.updated_at) continue;
-    lineTimes.set(l.sm8_job_uuid, [...(lineTimes.get(l.sm8_job_uuid) ?? []), isoOf(l.updated_at)]);
+    byJob.set(l.sm8_job_uuid, [...(byJob.get(l.sm8_job_uuid) ?? []), { id: l.id, version: l.version ?? 1, choice: l.choice ?? null, updatedAt: isoOf(l.updated_at) }]);
   }
+  /* as the quote page judges it: a row a swap put in, unchanged since, isn't a change (approvalTimes) */
+  const lineTimes = new Map<string, string[]>();
+  for (const d of drafts) lineTimes.set(d.sm8_job_uuid, approvalTimes(byJob.get(d.sm8_job_uuid) ?? [], choicesOf(d.choices)));
 
   const ready = readyOf(drafts, lineTimes);
   const names = await namesBySignIn(orgId, [...ready.values()].map((r) => r.by ?? ""));

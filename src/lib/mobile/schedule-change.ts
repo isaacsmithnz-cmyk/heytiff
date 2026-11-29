@@ -64,7 +64,14 @@ export type ScheduleChange =
   | { do: "give"; activity: string; to: string }
   | { do: "time"; activity: string; start: string; end: string }
   | { do: "off"; activity: string }
-  | { do: "book"; staff: string; job: string; start: string; end: string };
+  | { do: "book"; staff: string; job: string; start: string; end: string }
+  /** bookings picked up on the web's Schedule and put down somewhere else:
+      each at a new time, on another day, or on someone else, all in one
+      press (Isaac, 29 November 2026: "also drag jobs to change timing") */
+  | { do: "shift"; bookings: { activity: string; to?: string; start: string; end: string }[] };
+
+/** How many bookings one shift may carry: a team's day, and room to spare. */
+export const SHIFT_MAX = 12;
 
 export type ChangeAnswer =
   | {
@@ -356,6 +363,82 @@ async function plan(orgId: string, press: Sm8Press, change: ScheduleChange, pres
         ],
       };
     }
+    case "shift": {
+      /* THE SCHEDULE'S DRAG: each booking named goes to its new time, day
+         or person, as a change of time and a hand-over do, but in one
+         press, so a team's booking moves together and settles once. Every
+         one is read and checked before anything is queued. */
+      const asked = Array.isArray(change.bookings) ? change.bookings : [];
+      if (asked.length === 0 || asked.length > SHIFT_MAX) return bad(BOOKING_WORDS.press.unqueued);
+      const read: { b: Booking; to: string; slot: { start: string; end: string } }[] = [];
+      for (const x of asked) {
+        const b = await readOne(text(x?.activity));
+        if ("error" in b) return b;
+        const slot = pickedSlot(text(x?.start), text(x?.end));
+        if (!slot) return bad(BOOKING_WORDS.press.unqueued);
+        const to = text(x?.to) || b.staffUuid;
+        if (!UUID.test(to)) return bad(BOOKING_WORDS.press.unqueued);
+        const theirs = same(to, b.staffUuid);
+        if (theirs && slot.start === b.start && slot.end === b.end) return bad("That's where it is already.");
+        /* the same start on one of ours is the same booking to the queue, as a change of time says */
+        if (theirs && slot.start === b.start && b.create) return bad("Change the start as well, or take them off and book them again.");
+        if (read.some((r) => same(r.b.uuid, b.uuid))) return bad(BOOKING_WORDS.press.unqueued);
+        read.push({ b, to, slot });
+      }
+      const newcomers = [...new Set(read.filter((r) => !same(r.to, r.b.staffUuid)).map((r) => low(r.to)))];
+      const [jobs, names, actives] = await Promise.all([
+        readJobs(orgId, [...new Set(read.map((r) => r.b.jobUuid))]),
+        people([...new Set(read.flatMap((r) => [r.to, r.b.staffUuid]))]),
+        Promise.all(newcomers.map((u) => staffActive(orgId, u))),
+      ]);
+      if (!jobs || actives.includes("failed")) return bad(BOOKING_WORDS.press.unqueued, 503);
+      const books: Step[] = [];
+      const offs: Step[] = [];
+      const tell: Planned["tell"] = [];
+      const whenOf = (r: (typeof read)[number]) =>
+        r.slot.start.slice(0, 10) !== r.b.start.slice(0, 10) ? `${dayName(r.slot.start)} ${span(r.slot.start, r.slot.end)}` : span(r.slot.start, r.slot.end);
+      for (const r of read) {
+        const job = jobs.get(low(r.b.jobUuid));
+        const refused = bookableWords(job);
+        if (refused) return bad(refused, 409);
+        const name = first(names.get(low(r.to)));
+        const theirs = same(r.to, r.b.staffUuid);
+        if (!theirs && !actives[newcomers.indexOf(low(r.to))]) return bad(fillWords(BOOKING_WORDS.press.techInactive, { name }), 409);
+        books.push({ book: { jobUuid: job!.uuid, staffUuid: r.to, ...r.slot } });
+        offs.push({ off: r.b });
+        const when = whenOf(r);
+        const moved = r.slot.start.slice(0, 10) !== r.b.start.slice(0, 10);
+        if (theirs) {
+          tell.push({
+            staffUuid: r.to,
+            title: moved ? `${presser} moved your visit to ${job!.number} to ${dayName(r.slot.start)}` : `${presser} changed your time on ${job!.number}`,
+            body: words(job!.where, when),
+            path: `/job?id=${job!.uuid}`,
+          });
+        } else {
+          tell.push(
+            { staffUuid: r.to, title: `${presser} booked you on ${job!.number}`, body: words(job!.where, when), path: `/job?id=${job!.uuid}` },
+            { staffUuid: r.b.staffUuid, title: `${presser} gave your ${job!.number} to ${name}`, body: span(r.b.start, r.b.end), path: "/schedule" },
+          );
+        }
+      }
+      const one = read[0]!;
+      const number = jobs.get(low(one.b.jobUuid))!.number;
+      const together = read.every((r) => same(r.b.jobUuid, one.b.jobUuid) && r.slot.start === one.slot.start && r.slot.end === one.slot.end);
+      const said =
+        read.length === 1
+          ? `${first(names.get(low(one.to)))} is on ${number} ${whenOf(one)} now`
+          : together
+            ? `${read.length} people are on ${number} ${whenOf(one)} now`
+            : `${read.length} bookings moved`;
+      return {
+        steps: [...books, ...offs],
+        said,
+        /* each new booking's uuid is known once it's queued: filled in then, in this order */
+        undo: { do: "shift", bookings: read.map((r) => ({ activity: "", to: r.b.staffUuid, start: r.b.start, end: r.b.end })) },
+        tell,
+      };
+    }
     case "off": {
       const b = await readOne(text(change.activity));
       if ("error" in b) return b;
@@ -565,6 +648,10 @@ function undoOf(
       return uuidOf(0) ? { ...undo, activity: uuidOf(0) } : null;
     case "swap":
       return uuidOf(0) && uuidOf(1) ? { do: "swap", activity: uuidOf(0), with: uuidOf(1) } : null;
+    case "shift": {
+      const bookings = undo.bookings.map((b, i) => ({ ...b, activity: uuidOf(i) }));
+      return bookings.every((b) => b.activity) ? { do: "shift", bookings } : null;
+    }
     default:
       return undo;
   }

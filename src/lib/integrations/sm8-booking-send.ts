@@ -557,8 +557,11 @@ async function sendBooking(
     if (job.status === target) return done("sent", null, { landedEditDate: job.editDate });
     if (job.status !== from) return done("cancelled", notFromQuote(job.status));
     if (!sameEditDate(job.editDate, row.seen_edit_date ?? null)) {
-      /* our own last status change on this job left its edit time: that is
-         as seen */
+      /* our own last write on this job left its edit time: that is as seen
+         (a status change's, or a booking's put on, moved or taken off: 29
+         November 2026, a Quote booked, moved and marked Unsuccessful in one
+         talk with Tiff was cancelled "Changed in ServiceM8", the mirror still
+         at the job's first edit and every change since our own bookings) */
       const ours = await lastLandedStatus(orgId, jobUuid, row.id);
       if (ours === "failed") return checkFailed();
       if (!ours || !sameEditDate(job.editDate, ours)) return done("cancelled", BOOKING_WORDS.row.changed);
@@ -1335,22 +1338,22 @@ async function createStillWanted(orgId: string, id: string): Promise<"go" | "tak
   return (data as { taken_back_at: string | null }).taken_back_at ? "taken_back" : "go";
 }
 
-/** The edit time our latest status change that went left on this job —
-    accepted as "as seen". Null when there is none; "failed" when it
-    couldn't be read. */
+/** The edit time our latest booking write that went left on this job — a
+    status change, or a booking put on, moved or taken off — accepted as "as
+    seen". Null when there is none; "failed" when it couldn't be read. */
 async function lastLandedStatus(orgId: string, jobUuid: string, exceptId: string): Promise<string | null | "failed"> {
   const { data, error } = await supabaseAdmin
     .from(TABLE)
     .select("id, landed_edit_date, updated_at")
     .eq("org_id", orgId)
     .eq("kind", "booking")
-    .eq("op", "update")
     .in("sm8_job_uuid", spellings(jobUuid))
     .eq("status", "sent")
     .order("updated_at", { ascending: false })
     .limit(5);
   if (error) return "failed";
-  const prior = ((data ?? []) as { id: string; landed_edit_date: string | null }[]).find((r) => r.id !== exceptId);
+  /* the latest that read the job back: a write that couldn't left none */
+  const prior = ((data ?? []) as { id: string; landed_edit_date: string | null }[]).find((r) => r.id !== exceptId && r.landed_edit_date);
   return prior?.landed_edit_date ?? null;
 }
 

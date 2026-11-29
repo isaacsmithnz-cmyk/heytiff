@@ -5,6 +5,9 @@ import type { CSSProperties, ReactNode } from "react";
 import { pastQuote, sinceRows, type JobScopeRead } from "@/lib/jobs/job-scope";
 import type { SummaryGroup } from "@/lib/jobs/job-summary-rows";
 import { JobScope } from "./job-scope";
+import { JobAsks, type AskByEmail, type AskGiven } from "./job-asks";
+import { AskedFor } from "./asked-for";
+import type { JobAsk } from "@/lib/jobs/job-asks";
 import { JobSummary } from "./job-summary";
 import { useFitHeight } from "./use-fit-height";
 
@@ -31,6 +34,9 @@ export function JobScopeTab({
   summary,
   side,
   busy = null,
+  onAnswer,
+  asking,
+  zone,
 }: {
   scope: JobScopeRead | null;
   /** Tiff is reading something new on the job. */
@@ -49,6 +55,12 @@ export function JobScopeTab({
   /** What Tiff is doing to the scope right now, in words ("Updating the
       scope from the plans"), said at its top while she does it. */
   busy?: string | null;
+  /** an answer saved to one of the job's asks: true once it's kept */
+  onAnswer?: (ask: JobAsk, answer: AskGiven) => Promise<boolean>;
+  /** asking by email, for someone who may send from the job */
+  asking?: AskByEmail;
+  /** the business's time zone, for the day an answer was given */
+  zone?: string;
 }) {
   const [ref, height] = useFitHeight<HTMLDivElement>();
   const style = height == null ? undefined : ({ "--fit-h": `${height}px` } as CSSProperties);
@@ -78,15 +90,19 @@ export function JobScopeTab({
     );
   const rows = pastQuote(scope) ? sinceRows(scope) : null;
   const said = reading || scope.updates.length > 0 || (!!rows && rows.open.length + rows.inVersion.length > 0);
-  const rail = said || !!side;
+  /* the job's To ask heads the rail, beside the brief (join 3) */
+  const asks = scope.asks ?? [];
+  const rail = said || !!side || asks.length > 0 || !!scope.supplied?.fine.length;
   return (
     <div className={`jov jst${rail ? "" : " jst--one"}`} ref={ref} style={style}>
       <div className="jst-brief">
         {working}
-        <JobScope scope={scope} part="brief" />
+        <JobScope scope={scope} part="brief" asked={!!scope.asks} />
       </div>
       {rail && (
         <div className="jst-rail">
+          <JobAsks asks={asks} onAnswer={onAnswer} asking={asking} zone={zone} />
+          <AskedFor scope={scope} />
           {said && <JobScope scope={scope} part="rail" reading={reading} onUndo={onUndo} onLeave={onLeave} onUpdate={onUpdate} />}
           {side}
         </div>

@@ -39,6 +39,8 @@ export type SheetState = {
   status: TimesheetStatus;
   submittedAt: string | null;
   reviewNote: string | null;
+  /** the days a sent-back question is about, where the approver named them */
+  reviewDays?: string[];
   reviewedBy: string | null;
 };
 
@@ -46,6 +48,7 @@ export const EMPTY_SHEET: SheetState = {
   status: "draft",
   submittedAt: null,
   reviewNote: null,
+  reviewDays: [],
   reviewedBy: null,
 };
 
@@ -205,7 +208,7 @@ export async function sheetStates(
 ): Promise<Map<string, SheetState>> {
   const { data } = await supabaseAdmin
     .from("timesheets")
-    .select("staff_profile_id, status, submitted_at, review_note, reviewed_by")
+    .select("staff_profile_id, status, submitted_at, review_note, review_days, reviewed_by")
     .eq("org_id", orgId)
     .eq("period_start", periodStart);
 
@@ -215,6 +218,7 @@ export async function sheetStates(
       status: (r.status as TimesheetStatus) ?? "draft",
       submittedAt: (r.submitted_at as string) ?? null,
       reviewNote: (r.review_note as string) ?? null,
+      reviewDays: Array.isArray(r.review_days) ? (r.review_days as string[]) : [],
       reviewedBy: (r.reviewed_by as string) ?? null,
     });
   }

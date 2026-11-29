@@ -489,3 +489,37 @@ export function renewalHistory(policies: readonly VehiclePolicy[]): RenewalEntry
 
 /** The vehicle's display name, re-exported so the page asks one module. */
 export { displayName };
+
+/* ---- History, the Overview's second card ---- */
+
+export type HistoryRow = { log: VehicleLog; on: string; name: string; line: string; word: Word | null };
+
+/** Everything logged against the vehicle, newest first, a row each as its
+    own tab names it: a fill, a service, a reading, an issue with its word. */
+export function historyRows(logs: readonly VehicleLog[], today: string): HistoryRow[] {
+  return [...logs]
+    .sort((a, b) => a.ago - b.ago)
+    .map((l) => {
+      const on = fmtDay(logIso(l, today));
+      const km = typeof l.odo === "number" ? `${fmtKm(l.odo)} km` : null;
+      if (l.kind === "fuel")
+        return {
+          log: l,
+          on,
+          name: typeof l.litres === "number" ? `Fuel, ${l.litres} litres` : "Fuel",
+          line: join([typeof l.cost === "number" ? fmtCost(l.cost) : null, l.station, l.staffName]),
+          word: null,
+        };
+      if (l.kind === "service")
+        return { log: l, on, name: serviceName(l), line: join([l.station, km, typeof l.cost === "number" ? fmtCost(l.cost) : null]), word: null };
+      if (l.kind === "issue")
+        return {
+          log: l,
+          on,
+          name: issueName(l),
+          line: join([l.staffName, km]),
+          word: l.status === "resolved" ? { word: "Fixed", tone: "good" as const } : { word: "Open", tone: "look" as const },
+        };
+      return { log: l, on, name: km ? `Kilometres, ${km}` : "Kilometres", line: join([l.staffName]), word: null };
+    });
+}

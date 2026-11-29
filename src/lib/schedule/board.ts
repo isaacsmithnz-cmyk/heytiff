@@ -127,6 +127,10 @@ export type DayBlock = {
   with: string[];
   /** ServiceM8's category, its own words ("Install"), or null */
   kind: string | null;
+  /** the job's street, its address's first line ("14 Example St"), or null */
+  street: string | null;
+  /** what the job is, ServiceM8's description on one line, or null */
+  about: string | null;
   /** where the booking is up to, said on the card: on site now, done, the
       job marked complete while this day is still on the run, or a job that
       didn't go ahead; null while it is just booked */
@@ -187,10 +191,12 @@ export function boardOf(payloads: readonly SchedulePayload[]): Board {
       for (const b of lane.blocks) byJob.set(b.remoteId, [...(byJob.get(b.remoteId) ?? []), lane.name]);
     }
     const lanes = new Map(laid.lanes.filter((l) => l.staffUuid).map((l) => [low(l.staffUuid), l]));
-    return { day: p.dayISO, lanes, byJob };
+    const about = new Map(p.jobs.map((j) => [low(j.remoteId), j.description?.trim() || null]));
+    const streets = new Map(Object.entries(p.addresses ?? {}).map(([u, s]) => [low(u), s]));
+    return { day: p.dayISO, lanes, byJob, about, streets };
   });
 
-  const block = (b: ScheduleBlock, me: string, byJob: Map<string, string[]>): DayBlock => ({
+  const block = (b: ScheduleBlock, me: string, d: (typeof perDay)[number]): DayBlock => ({
     key: b.key,
     jobUuid: b.remoteId,
     number: b.jobNumber,
@@ -200,8 +206,10 @@ export function boardOf(payloads: readonly SchedulePayload[]): Board {
     hue: jobHue(b.categoryColour, b.status),
     startMin: b.startMin,
     endMin: b.endMin,
-    with: [...new Set((byJob.get(b.remoteId) ?? []).filter((n) => n !== me))],
+    with: [...new Set((d.byJob.get(b.remoteId) ?? []).filter((n) => n !== me))],
     kind: b.categoryName?.trim() || null,
+    street: d.streets.get(low(b.remoteId)) ?? null,
+    about: d.about.get(low(b.remoteId)) ?? null,
     state:
       b.status === "Unsuccessful" ? "unsuccessful"
       : b.closure === "stale" ? "stale"
@@ -221,7 +229,7 @@ export function boardOf(payloads: readonly SchedulePayload[]): Board {
           const lane = d.lanes.get(key);
           return {
             day: d.day,
-            blocks: (lane?.blocks ?? []).map((b) => block(b, name, d.byJob)),
+            blocks: (lane?.blocks ?? []).map((b) => block(b, name, d)),
             away: (lane?.away ?? []).map((a) => ({
               key: a.key,
               word: a.word,
@@ -257,6 +265,56 @@ export function stackDay(blocks: readonly Pick<DayBlock, "key" | "startMin" | "e
   for (const a of sorted)
     for (const b of sorted) if (a !== b && a.startMin < b.endMin && b.startMin < a.endMin) clash.add(a.key);
   return { line, lines: Math.max(1, ends.length), clash };
+}
+
+/** PEOPLE WHOSE BOARD IS THE SAME SHARE A COLUMN (Isaac, 29 November 2026,
+    "Yes, build both" to the calendar mock,
+    https://claude.ai/artifact/M7zszqUKfcaHDYK9PFCS4v): on the Day, the people
+    booked on the same jobs for the same hours are one column, so a team's
+    booking is drawn once; on the Week, the people whose whole week is the
+    same are one row. `rows` are the group's people, A to Z; `key` is its
+    first person's uuid. */
+export type BoardGroup = { key: string; rows: PersonRow[] };
+
+/** The board's people in the order it draws them, grouped where their days
+    are the same. Teams first, the largest first (then the earliest, then by
+    job number); then everyone else with something booked, A to Z; then
+    whoever has nothing booked, A to Z.
+
+    Only bookings group people: someone with time off or a block out on the
+    board stands alone, as that is theirs, and so does someone with nothing
+    booked, as each is somewhere a job can go. */
+export function sameDays(people: readonly PersonRow[]): BoardGroup[] {
+  const sig = (r: PersonRow) =>
+    r.days.some((d) => d.away.length > 0) || r.days.every((d) => d.blocks.length === 0)
+      ? null
+      : r.days.map((d) => d.blocks.map((b) => `${low(b.jobUuid)}|${b.startMin}|${b.endMin}`).sort().join(",")).join(";");
+  const bySig = new Map<string, PersonRow[]>();
+  const alone: PersonRow[] = [];
+  for (const r of people) {
+    const k = sig(r);
+    if (k === null) alone.push(r);
+    else bySig.set(k, [...(bySig.get(k) ?? []), r]);
+  }
+  const first = (r: PersonRow) => r.days.flatMap((d) => d.blocks).sort((x, y) => x.startMin - y.startMin)[0];
+  const num = (r: PersonRow) => Number(first(r)?.number ?? Infinity);
+  const byName = (x: PersonRow, y: PersonRow) => x.name.localeCompare(y.name);
+  const teams: PersonRow[][] = [];
+  for (const rows of bySig.values()) {
+    if (rows.length > 1) teams.push([...rows].sort(byName));
+    else alone.push(rows[0]);
+  }
+  teams.sort((x, y) => y.length - x.length || (first(x[0])?.startMin ?? 0) - (first(y[0])?.startMin ?? 0) || num(x[0]) - num(y[0]));
+  const booked = (r: PersonRow) => r.days.some((d) => d.blocks.length > 0);
+  const rest = [...alone].sort(byName);
+  const groups = [...teams, ...rest.filter(booked).map((r) => [r]), ...rest.filter((r) => !booked(r)).map((r) => [r])];
+  return groups.map((rows) => ({ key: rows[0].staffUuid, rows }));
+}
+
+/** "Ben", "Ben and Gus", "Ben, Gus and Hamish": a team's people by first name. */
+export function firstNames(names: readonly string[]): string {
+  const f = names.map((n) => n.trim().split(/\s+/)[0] ?? n);
+  return f.length <= 1 ? (f[0] ?? "") : `${f.slice(0, -1).join(", ")} and ${f[f.length - 1]}`;
 }
 
 /** A person against some hours on one day. */
@@ -298,13 +356,15 @@ export function fitWord(f: Fit, start: number, end: number): string {
   return `Free ${spanWord(f.from, f.to)}`;
 }
 
-/** A person's working day: whole days' booked, part days and away, as a
-    line under their name ("Free all day", "Free 6.5 h", "Leave"). Free time
-    under an hour says nothing (Isaac, 22 October: "Free 0.5 h" was under
-    nine names), so the people with room stand out. */
+/** A person's working day, as a line under their name: "Free" with nothing
+    on, "Free from 2 pm" where the rest of the working day is clear, "Free
+    2 h" where the room is between bookings, time off in the business's own
+    word. Free time under an hour says nothing (Isaac, 22 October: "Free
+    0.5 h" was under nine names), so the people with room stand out. */
 export function dayLine(d: { blocks: DayBlock[]; away: DayAway[] }): string {
   const whole = d.away.find((a) => a.whole);
   if (whole) return whole.word;
+  if (d.blocks.length === 0 && d.away.length === 0) return "Free";
   const busy = [...d.blocks, ...d.away]
     .map((x) => [Math.max(x.startMin, WORK_START), Math.min(x.endMin, WORK_END)] as const)
     .filter(([a, b]) => b > a)
@@ -315,19 +375,15 @@ export function dayLine(d: { blocks: DayBlock[]; away: DayAway[] }): string {
     if (a > t) free += a - t;
     t = Math.max(t, b);
   }
+  if (WORK_END - t >= 60) return t === WORK_START ? "Free" : `Free from ${clockWord(t, true)}`;
   if (WORK_END > t) free += WORK_END - t;
-  if (free >= WORK_END - WORK_START) return "Free all day";
   if (free < 60) return "";
   return `Free ${Math.round((free / 60) * 2) / 2} h`;
 }
 
-/** A week's line: how many of its days have nothing booked and no time off. */
-export function weekLine(row: PersonRow): string {
-  const free = row.days.filter((d) => d.blocks.length === 0 && d.away.length === 0).length;
-  if (free === row.days.length) return "Free all week";
-  if (free === 0) return "Booked all week";
-  return `${free} day${free === 1 ? "" : "s"} free`;
-}
+/** How many of the board's people have nothing booked and no time off on a day. */
+export const freeOn = (people: readonly PersonRow[], dayIndex: number) =>
+  people.filter((r) => r.days[dayIndex] && r.days[dayIndex].blocks.length === 0 && r.days[dayIndex].away.length === 0).length;
 
 /** A multi-day drop against one person: which of the days they're free for
     the working day, and why not on the others. Days off the board (a job

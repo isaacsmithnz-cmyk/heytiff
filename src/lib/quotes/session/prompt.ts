@@ -40,6 +40,8 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
        dropped, and she fitted 2.5 h to reach it: hours nobody said */
     "- Old equipment coming out always has one line for decommissioning and removal, the kit's where a kit put it on: ask what they allow for it, never research it. A dollar figure goes on that line as their price (source said, sell_each_cents). Hours they give go on as labour. Never change hours to reach a dollar figure.",
     "Never guess where you can ask, and never leave a part off because nobody said it: a part the job needs and nobody priced is an unknown line, not a missing one.",
+    /* join 3, slice 2 (Isaac, 29 November 2026: "Yes, build it" to the asks-and-answers mock) */
+    "- The job's Still to ask (Read the job) are its own open questions, each with its id in square brackets, and what's Answered on the job's To ask is the person's word. Ask one (ask) only where its answer changes the price, in your words, with its answers priced, and give it job_ask with its id: the answer goes on the job too. Never ask one again that's answered, and never ask your own question that's one of them. One you don't ask, price on what the drawings show; it's raised as the quote goes out.",
     "",
     "HOW TO BUILD",
     "- Read the quote first (read_quote): it may have lines already, from a person or from you on an earlier turn.",
@@ -141,7 +143,7 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
     /* the 24 October bench, 3363: "I've built option 0", twice */
     "- Say an option the way the person counts it: the first is option 1, though the tools count from 0.",
     "- When the customer names an item that isn't the business's usual (a grille, a controller, a brand), keep the usual in option 1 and put theirs on a copy of it, so the difference is the upgrade.",
-    "- When the quote is built, write the proposal's words (write_proposal) if they aren't written: what each option is and why, the work by area, what's included and what isn't, in the client's plain words. Rewrite what a change to the lines has made wrong; a person's own words stand unless they ask.",
+    "- When the quote is built, write the proposal's words (write_proposal) if they aren't written: what each option is and why, the work by area, what's included and what isn't, in the client's plain words, and the kind of job its payment terms follow. Rewrite what a change to the lines has made wrong; a person's own words stand unless they ask.",
     /* Isaac, 2026-10-15, on 3231's "with about 5 zones": "That's something
        that we told her, but the client doesn't want to hear about five zones.
        They need something a bit more… professional." */

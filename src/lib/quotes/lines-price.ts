@@ -59,6 +59,18 @@ export function visitOf(l: QuoteLine, dayHours: number): Visit {
   return v;
 }
 
+/** One option's lines, built up and rounded up to the $5 as the quote is:
+    its parts at their sells, its labour as visits, its loading on top, and
+    a line nobody knows the price of left out. A choice's alternatives are
+    priced through this too (choices.ts), so a difference is never a sum of
+    line sells. */
+export function buildOf(lines: readonly QuoteLine[], s: BuildSettings, loading: Loading | null = null): BuildUp {
+  const known = lines.filter((l) => !stillUnknown(l));
+  const parts = known.filter((l) => l.kind !== "labour");
+  const labour = known.filter((l) => l.kind === "labour");
+  return roundedUp(priceBuildUp(parts.map(buildLineOf), labour.map((l) => visitOf(l, s.dayHours)), s, loading));
+}
+
 export function priceLines(
   lines: QuoteLine[],
   names: string[],
@@ -74,9 +86,8 @@ export function priceLines(
     const mine = lines.filter((l) => l.optionIndex === i);
     const unpriced: Unpriced[] = mine.filter(stillUnknown).map((l) => ({ name: l.name, qty: qtyWords(l), why: l.why || "Not known yet" }));
     const known = mine.filter((l) => !stillUnknown(l));
-    const parts = known.filter((l) => l.kind !== "labour");
     const labour = known.filter((l) => l.kind === "labour");
-    const build = roundedUp(priceBuildUp(parts.map(buildLineOf), labour.map((l) => visitOf(l, s.dayHours)), s, loadings[i] ?? null));
+    const build = buildOf(mine, s, loadings[i] ?? null);
     /* every line's own cost: parts at what one costs, an hour at its line's
        cost; the contingency's share at buy and its hours at the business's
        hour, when it has one */

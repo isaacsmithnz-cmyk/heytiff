@@ -106,3 +106,8 @@ next-env.d.ts
 !/evals/tiff/cases/README.md
 !/evals/tiff/cases/example.json
 /evals/tiff/results/
+# Tiff's check's cases are real quotes (src/lib/quotes/evals).
+/evals/check/cases/*
+!/evals/check/cases/README.md
+!/evals/check/cases/example.json
+/evals/check/results/

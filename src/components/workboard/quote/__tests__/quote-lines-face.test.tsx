@@ -453,6 +453,31 @@ it("says under a part why it doesn't fit its system's outdoor unit", async () =>
   expect(screen.getByText("20 A is under the PUZ-ZM125VKA2-A's 28 A")).toBeInTheDocument();
 });
 
+/* Keep the line (Isaac, 27 November 2026, on https://claude.ai/artifact/Tx16qpWRbxfusq6xCEWKYn) */
+it("keeps a line that doesn't fit on purpose: it leaves To confirm, with Undo, until it changes", async () => {
+  const pipe = line({ id: "pc", group: "Pipe, power and controls", name: "Pair coil 1/2 + 5/8", code: "PC1258", kind: "material", costCents: 9000, source: "said" });
+  const misfit = { fits: [{ key: "pc", state: "misfit", why: "The PUZ-ZM125VKA2-A connects 3/8 + 5/8" }] };
+  let kept: Record<string, string> = {};
+  (global as unknown as { fetch: jest.Mock }).fetch = jest.fn(async (_url: string, init?: { body?: string }) => {
+    const body = init?.body ? JSON.parse(init.body) : null;
+    if (body) posted.push(body);
+    if (body?.op === "keep-fit") kept = body.keep ? { pc: "PC1258|Pair coil 1/2 + 5/8|1" } : {};
+    return { json: async () => ({ ...view([indoor, pipe]), ...misfit, keptFits: kept }) };
+  });
+  const onToast = jest.fn();
+  render(<QuoteLinesFace job="job-3377" price={price} onPriced={jest.fn()} onToast={onToast} />);
+  const flag = await screen.findByText("Pair coil 1/2 + 5/8: The PUZ-ZM125VKA2-A connects 3/8 + 5/8");
+  fireEvent.click(within(flag.closest("li") as HTMLElement).getByRole("button", { name: "Keep the line" }));
+  await waitFor(() => expect(screen.queryByText("Pair coil 1/2 + 5/8: The PUZ-ZM125VKA2-A connects 3/8 + 5/8")).toBeNull());
+  expect(posted).toContainEqual(expect.objectContaining({ op: "keep-fit", id: "pc", keep: true }));
+  expect(onToast).toHaveBeenCalledWith("Pair coil 1/2 + 5/8 kept as it is", expect.any(Function));
+  await act(async () => {
+    (onToast.mock.calls[0][1] as () => void)();
+  });
+  expect(await screen.findByText("Pair coil 1/2 + 5/8: The PUZ-ZM125VKA2-A connects 3/8 + 5/8")).toBeInTheDocument();
+  expect(posted).toContainEqual(expect.objectContaining({ op: "keep-fit", id: "pc", keep: false }));
+});
+
 /* the review's own half, slice 11.1 */
 it("lists what to confirm: what isn't known yet; the profit is the head's to say", async () => {
   face();
@@ -654,10 +679,16 @@ describe("the proposal (7.1)", () => {
     const panel = within(screen.getByRole("complementary", { name: "On this quote" }));
     expect(within(panel.getByRole("region", { name: "The quote" })).queryByText(/^Labour/)).toBeNull();
     const choices = within(panel.getByRole("region", { name: "The proposal's choices" }));
-    expect(choices.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer picksOne option", "PaymentHome, small job", "NotesNone"]);
-    /* a row opens the paper's own editor */
-    fireEvent.click(choices.getByRole("button", { name: /^Payment/ }));
-    expect(screen.getByRole("combobox", { name: "The payment stages" })).toBeInTheDocument();
+    expect(choices.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer picksOne option", "NotesNone"]);
+    expect(choices.getAllByRole("radio").map((b) => b.textContent)).toEqual(["Small job", "Construction", "Business"]);
+    /* the kind of job is one of three, the one it is checked, and a press
+       sends the kind alone: its stages come from Templates as it's saved
+       (the payment switch, 29 November 2026) */
+    const pay = within(choices.getByRole("radiogroup", { name: "Payment" }));
+    expect(pay.getByRole("radio", { name: "Small job" })).toHaveAttribute("aria-checked", "true");
+    const posts = (global as unknown as { fetch: jest.Mock }).fetch;
+    fireEvent.click(pay.getByRole("radio", { name: "Construction" }));
+    await waitFor(() => expect(posts.mock.calls.some((c) => typeof c[1]?.body === "string" && c[1].body.includes('"payment":{"preset":"domestic_construction"}'))).toBe(true));
     fireEvent.click(within(tabs).getByRole("tab", { name: "Breakdown" }));
     expect(screen.queryByRole("article", { name: "The proposal" })).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "On this quote" })).toBeInTheDocument();
@@ -780,7 +811,7 @@ describe("the proposal (7.1)", () => {
       open();
       const slider = await screen.findByRole("tablist", { name: "Options" });
       fireEvent.click(within(slider).getByRole("tab", { name: /^Option 2/ }));
-      expect(screen.getByRole("button", { name: /^System/ })).toHaveTextContent("SystemNo system");
+      expect(screen.getByRole("button", { name: /^New lines go in/ })).toHaveTextContent("New lines go inWhole job");
       fireEvent.click(screen.getByRole("button", { name: /^Buy from/ }));
       await act(async () => {
         fireEvent.click(screen.getByRole("menuitem", { name: "Reece, else the lowest" }));
@@ -1643,5 +1674,164 @@ describe("after it's sent", () => {
     render(<QuoteLinesFace job="job-3377" price={price} onPriced={jest.fn()} onStage={onStage} />);
     await waitFor(() => expect(headActs(onStage)).toContainEqual({ key: "update", label: "Update quote" }));
     expect(screen.queryByRole("heading", { name: /added since it was/ })).toBeNull();
+  });
+});
+
+/* THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build it" to the
+   Breakdown board): one build, and pick-one groups of its lines that plus
+   or minus the price, between Line items and This option */
+describe("the customer's choices", () => {
+  const KEY = "unit-size-a1b2";
+  const sized = { ...indoor, choice: KEY };
+  const unitSize = {
+    key: KEY,
+    name: "Unit size",
+    option: 0,
+    inPrice: 0,
+    alts: [
+      { name: "14 kW", lines: ["Ducted indoor, under the floor"] },
+      { name: "16 kW", lines: ["Ducted indoor, 16 kW"] },
+    ],
+  };
+  const withChoices: QuotePrice = { ...price, ok: true, options: price.ok ? price.options : [], chargeOutCents: 14000, choices: { diffs: { [KEY]: [0, 41900] }, ranges: { 0: { lowCents: 133500, highCents: 175500, every: true, low: { [KEY]: 0 }, high: { [KEY]: 1 }, lowBuyCents: 106750 } } } };
+  const answering = (choices: unknown[], lines: QuoteLine[]) => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: { body?: string }) => {
+      if (init?.body) posted.push(JSON.parse(init.body));
+      return {
+        json: async () => (String(url).startsWith("/api/workboard/quote-lookup") ? { ok: true, hits: [] } : { ...view(lines), choices }),
+      };
+    });
+  };
+  const choicesHead = () => screen.getByRole("heading", { name: "Choices" });
+
+  it("shows a choice as a row: what's in the price, how many others, and what each other does to the price", async () => {
+    answering([unitSize], [sized, core]);
+    render(<QuoteLinesFace job="job-3377" price={withChoices} onPriced={jest.fn()} />);
+    await linesRead();
+    expect(choicesHead()).toBeInTheDocument();
+    const row = screen.getByRole("button", { name: /Unit size/ });
+    expect(row).toHaveTextContent("14 kW in the price, or 1 other");
+    expect(row).toHaveTextContent("+$419.00");
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    /* between Line items and This option */
+    const heads = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(heads.indexOf("Choices")).toBeGreaterThan(heads.indexOf("Line items"));
+    expect(heads.indexOf("Choices")).toBeLessThan(heads.indexOf("This option"));
+    /* a line in the choice says so under its name */
+    await openGroup("Units");
+    expect(within(screen.getByRole("region", { name: "Downstairs" })).getByText("Unit size: 14 kW")).toBeInTheDocument();
+    /* the panel: the option as built, and the lowest and highest with the customer's choices */
+    const card = within(screen.getByRole("region", { name: "The quote" }));
+    expect(card.getByText("As built: 14 kW")).toBeInTheDocument();
+    const range = within(screen.getByRole("region", { name: "With the customer's choices" }));
+    expect(range.getByText("Lowest").nextElementSibling).toHaveTextContent("$1,335.00");
+    expect(range.getByText("Highest").nextElementSibling).toHaveTextContent("$1,755.00");
+  });
+
+  it("opens to its alternatives, the one in the price ticked, and puts another in the price with a toast whose Undo puts it back", async () => {
+    answering([unitSize], [sized, core]);
+    const onToast = jest.fn();
+    render(<QuoteLinesFace job="job-3377" price={withChoices} onPriced={jest.fn()} onToast={onToast} />);
+    await linesRead();
+    fireEvent.click(screen.getByRole("button", { name: /Unit size/ }));
+    const alts = within(screen.getByRole("group", { name: "Unit size, to pick from" }));
+    const now = alts.getByRole("button", { name: /14 kW/ });
+    expect(now).toHaveAttribute("aria-pressed", "true");
+    expect(now).toHaveTextContent("In the price");
+    const other = alts.getByRole("button", { name: /16 kW/ });
+    expect(other).toHaveAttribute("aria-pressed", "false");
+    expect(other).toHaveTextContent("+$419.00");
+    expect(other).toHaveTextContent("Ducted indoor, 16 kW");
+    expect(alts.getByRole("button", { name: "Add another" })).toBeInTheDocument();
+    /* pressing the one in the price does nothing */
+    fireEvent.click(now);
+    expect(posted.filter((b) => b.op === "choice-price")).toEqual([]);
+    await act(async () => {
+      fireEvent.click(other);
+    });
+    expect(posted).toContainEqual({ job: "job-3377", op: "choice-price", key: KEY, alt: 1, altName: "16 kW" });
+    expect(onToast).toHaveBeenCalledWith("Unit size: 16 kW in the price", expect.any(Function));
+    await act(async () => {
+      onToast.mock.calls[0][1]();
+    });
+    expect(posted).toContainEqual({ job: "job-3377", op: "choice-price", key: KEY, alt: 0, altName: "14 kW" });
+  });
+
+  it("with none, has the label and Add a choice alone; Add a choice ticks the build's lines, grouped as Line items groups them", async () => {
+    answering([], [indoor, core]);
+    render(<QuoteLinesFace job="job-3377" price={price} onPriced={jest.fn()} />);
+    await linesRead();
+    expect(choicesHead()).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Choices" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "With the customer's choices" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add a choice" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add a choice" }));
+    const add = dialog.getByRole("button", { name: "Add the choice" });
+    expect(add).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("The choice"), { target: { value: "Core holes" } });
+    fireEvent.change(dialog.getByLabelText("In the price now"), { target: { value: "Through sandstone" } });
+    /* each system, and its groups, as Line items has them */
+    expect(within(dialog.getByRole("group", { name: "Units" })).getByLabelText("Ducted indoor, under the floor")).not.toBeChecked();
+    fireEvent.click(within(dialog.getByRole("group", { name: "Core holes" })).getByLabelText("Core hole 200 mm"));
+    await act(async () => {
+      fireEvent.click(add);
+    });
+    expect(posted).toContainEqual({ job: "job-3377", op: "choice-add", option: 0, name: "Core holes", inName: "Through sandstone", lineIds: ["l2"] });
+  });
+
+  it("names another alternative from Add another, and changes a choice's lines and names in its dialog", async () => {
+    answering([unitSize], [sized, core]);
+    render(<QuoteLinesFace job="job-3377" price={withChoices} onPriced={jest.fn()} />);
+    await linesRead();
+    fireEvent.click(screen.getByRole("button", { name: /Unit size/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add another" }));
+    const naming = within(screen.getByRole("dialog", { name: "Add to Unit size" }));
+    fireEvent.change(naming.getByLabelText("Its name"), { target: { value: "14 kW" } });
+    expect(naming.getByText("Unit size has one of that name.")).toBeInTheDocument();
+    fireEvent.change(naming.getByLabelText("Its name"), { target: { value: "12 kW" } });
+    await act(async () => {
+      fireEvent.click(naming.getByRole("button", { name: "Add the alternative" }));
+    });
+    expect(posted).toContainEqual({ job: "job-3377", op: "choice-alt", key: KEY, name: "12 kW" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Change the choice" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Change Unit size" }));
+    expect(dialog.getByLabelText("The choice")).toHaveValue("Unit size");
+    expect(dialog.getByLabelText("In the price now")).toHaveValue("14 kW");
+    expect(dialog.getByLabelText("Ducted indoor, under the floor")).toBeChecked();
+    fireEvent.change(dialog.getByLabelText("The alternative 16 kW"), { target: { value: "16 kW, PEA-M160" } });
+    fireEvent.click(dialog.getByLabelText("Core hole 200 mm"));
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Save the choice" }));
+    });
+    expect(posted).toContainEqual({ job: "job-3377", op: "choice-name", key: KEY, alt: 1, altName: "16 kW", name: "16 kW, PEA-M160" });
+    expect(posted).toContainEqual({ job: "job-3377", op: "choice-lines", key: KEY, lineIds: ["l1", "l2"] });
+  });
+
+  /* Isaac, 29 November 2026: the office puts in the price what the customer
+     ticked, then presses Customer accepted, which says what it accepts */
+  it("says under Customer accepted, and beside it in the head's Actions, the option as built", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => ({ ...view([sized]), approved: true, proposal: null, choices: [unitSize] }) }));
+    const onStage = jest.fn();
+    render(<QuoteLinesFace job="job-3377" price={{ ...withChoices, options: pricedWhole.ok ? pricedWhole.options : [] }} onPriced={jest.fn()} onStage={onStage} />);
+    const group = within(await screen.findByRole("group", { name: "The next step" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer accepted"]);
+    expect(group.getByText("As built: 14 kW")).toBeInTheDocument();
+  });
+
+  it("says it in the head's Actions while Send to ServiceM8 is the panel's step", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => ({ ...view([sized]), approved: true, proposal: null, choices: [unitSize] }) }));
+    const onStage = jest.fn();
+    const sendQuote = () => <button type="button">Send to ServiceM8</button>;
+    render(<QuoteLinesFace job="job-3377" price={{ ...withChoices, options: pricedWhole.ok ? pricedWhole.options : [] }} onPriced={jest.fn()} onStage={onStage} sendQuote={sendQuote} />);
+    expect(await within(await screen.findByRole("group", { name: "The next step" })).findByRole("button", { name: "Send to ServiceM8" })).toBeInTheDocument();
+    await waitFor(() => expect(headActs(onStage)).toContainEqual({ key: "accept", label: "Customer accepted", hint: "As built: 14 kW" }));
+  });
+
+  it("shows a tech no choices: they're priced", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => ({ ...view([sized, core]), money: false, choices: [unitSize] }) }));
+    render(<QuoteLinesFace job="job-3377" price={undefined} onPriced={jest.fn()} money={false} />);
+    await linesRead();
+    expect(screen.queryByRole("heading", { name: "Choices" })).toBeNull();
   });
 });

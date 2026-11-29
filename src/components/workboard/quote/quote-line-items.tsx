@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { fmtAud } from "@/lib/workboard/project-money";
 import { againstFirst, isProvisional, missingFromFirst, PROVISIONAL, type LineFields, type QuoteLine } from "@/lib/quotes/lines";
 import { offerFor, type BookHit } from "@/lib/quotes/lookups";
@@ -8,6 +8,7 @@ import type { Offer } from "@/lib/quotes/price-book";
 import type { OptionPrice, QuotePrice } from "@/lib/quotes/quote-price-server";
 import { OLD_PIPES, PIPE_SIZES } from "@/lib/quotes/kits";
 import { cents2 } from "@/lib/quotes/quote-sum";
+import { auDayOf, fmtAuDayMonth, fmtAuTime } from "@/lib/au-dates";
 import { unitPartOf } from "@/lib/quotes/brands";
 import { namedUnit, unitRoleOf } from "@/lib/quotes/unit-name";
 import { systemRowWords, visitSummary, withHours, withoutTask, withTask, type LineVisit } from "@/lib/quotes/line-visit";
@@ -21,6 +22,41 @@ import { Globe } from "./tiff-panel";
 import { CompareCard } from "./compare-card";
 import { Typed } from "./typed";
 import type { LinesView } from "./quote-lines-face";
+import type { LineStand } from "@/lib/quotes/design-units";
+
+const shortModel = (m: string) => /^[A-Z]+-(P\d+)/.exec(m)?.[1] ?? m;
+const signed = (c: number) => `${c > 0 ? "+" : ""}${cents2(c)}`;
+
+/** Where a unit line came from, as its second line says it (the units mock,
+    27 November 2026): the design's, the quote's only, or waiting for the
+    Studio to take it; nothing for one not joined yet. Before it's sent, a
+    change it followed says when and what it was; sent, the design's change
+    is said with what it does to the price, and the line keeps what the
+    customer has. */
+function standWords(
+  s: LineStand | undefined,
+  o: { sent: boolean; cents?: number | null; followed?: { at: string; was: string | null } | null }
+): string {
+  if (!s) return "";
+  if (s.from === "quote") return "Quote only";
+  if (s.from === "waiting") return "For the Studio to take";
+  const money = o.cents ? `, ${signed(o.cents)}` : "";
+  if (s.gone) return o.sent ? `The design took ${s.units.length === 0 ? "it" : s.gone} out${money}` : "From the design";
+  if (s.now) return o.sent ? `The design now has ${shortModel(s.now)}${money}` : "From the design";
+  if (o.sent) return "Same as the design";
+  if (o.followed) return `From the design, changed with it ${o.followed.at}${o.followed.was ? `, was ${shortModel(o.followed.was)}` : ""}`;
+  return "From the design";
+}
+
+/** The last change a line took from the design, as "at 10:42" today or "on 25 Nov". */
+function followedOf(changes: readonly { lineId: string; why: string; madeAt: string; before: { code?: string | null } | null }[] | undefined, lineId: string) {
+  const c = changes?.find((x) => x.lineId === lineId && x.why === "Changed with the design");
+  if (!c) return null;
+  const d = new Date(c.madeAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const today = auDayOf(new Date()) === auDayOf(d);
+  return { at: today ? `at ${fmtAuTime(d)}` : `on ${fmtAuDayMonth(auDayOf(d))}`, was: c.before?.code ?? null };
+}
 
 /* THE LINE ITEMS: the quote by hand, on its kept lines (the engine rebuild,
    slice 2.3, to the mock-ups Isaac shaped on 7 October), the main column's
@@ -289,7 +325,11 @@ export function QuoteLineItems({
   onRemove,
   swapAsk = null,
   optionRows = [],
+  designStand = null,
+  designSent = false,
+  designMoney = null,
   spot = [],
+  choices = null,
 }: {
   job: string;
   view: LinesView | null;
@@ -316,8 +356,18 @@ export function QuoteLineItems({
   swapAsk?: { id: string; n: number } | null;
   /** every option and its total, for the slider */
   optionRows?: { option: number; name: string; total: string | null; on: boolean }[];
+  /** ONE LIST OF UNITS (design-units.ts): where each unit line of the open
+      option stands against the job's design; null with no design joined */
+  designStand?: Readonly<Record<string, LineStand>> | null;
+  /** the quote's been sent: the design's changes are said, not taken */
+  designSent?: boolean;
+  /** what each of those does to the price, by line; null without money */
+  designMoney?: Readonly<Record<string, number>> | null;
   /** the lines Tiff's check is on (review.ts): their groups open, outlined */
   spot?: readonly string[];
+  /** the customer's choices on this option, between Line items and This
+      option (quote-choices.tsx); the page draws them */
+  choices?: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   /* the one menu open, and which of This option's rows are */
@@ -353,6 +403,8 @@ export function QuoteLineItems({
   const lines = all.filter((l) => l.optionIndex === at);
   const o = price && price.ok ? price.options[at] : undefined;
   const sells = sellEachOf(o, lines);
+  /* a unit line's words against the job's design (design-units.ts) */
+  const stand = (id: string) => standWords(designStand?.[id], { sent: designSent, cents: designMoney?.[id] ?? null, followed: followedOf(view?.changes, id) });
   const systems = [...new Set(lines.map((l) => l.system))];
   const fitOf = new Map((view?.fits ?? []).map((f) => [f.key, f]));
   const versions = view?.versions ?? [];
@@ -364,6 +416,11 @@ export function QuoteLineItems({
   const twins = (l: QuoteLine) => (variationOptions.has(l.optionIndex) ? [] : twinsOf(l, all, variationOptions));
 
   const change = (l: QuoteLine, patch: Partial<LineFields>) => void act({ op: "change", id: l.id, version: l.version, patch });
+  /* a line in a choice says so in its second line: "Vents: Ventmann double slots" */
+  const chosen = (l: QuoteLine) => {
+    const c = l.choice ? view?.choices?.find((x) => x.key === l.choice && x.option === l.optionIndex) : undefined;
+    return c ? `${c.name}: ${c.alts[c.inPrice]?.name ?? ""}` : "";
+  };
 
   /* A LINE JUST ADDED OPENS ITS GROUP: the groups start shut, so a line
      added by hand, from the book or with a kit would land out of sight.
@@ -774,9 +831,12 @@ export function QuoteLineItems({
                                       <em className="ql-vs">{againstFirst(l, all, base) === "added" ? " Added" : " Changed"}</em>
                                     )}
                                   </span>
+                                  {!l.code && (stand(l.id) || chosen(l)) && <span className="cd">{[stand(l.id), chosen(l)].filter(Boolean).join(", ")}</span>}
                                   {l.code && (
                                     <span className="cd">
                                       {l.code}
+                                      {stand(l.id) && <em className={designStand?.[l.id]?.from === "design" && designSent && (designStand[l.id] as { now?: string; gone?: number }).now ? "ql-from ql-look" : "ql-from"}>{stand(l.id)}</em>}
+                                      {chosen(l) && <em className="ql-from">{chosen(l)}</em>}
                                       {buyFrom && l.supplierKey && l.supplierKey !== buyFrom && (
                                         <em className="ql-not">{`Not at ${supplierName(buyFrom)}: ${supplierName(l.supplierKey)}`}</em>
                                       )}
@@ -914,6 +974,8 @@ export function QuoteLineItems({
       })}
       </div>
 
+      {choices}
+
       {/* THIS OPTION, as rows that open (Isaac, 20 November 2026: "top of
            this section very messy", "changes should be collapsed"): where a
            new line goes, who the job buys from, what option 1 has that this
@@ -921,7 +983,10 @@ export function QuoteLineItems({
         <>
           <h2 className="qx-head">This option</h2>
           <div className="qx-card qx-rows">
-            {systems.some(Boolean) && <OptRow buttonRef={sysRef} name="System" word={system || "No system"} menu disabled={busy} open={menu === "system"} onClick={() => setMenu(menu === "system" ? null : "system")} />}
+            {/* where a line you add goes: a system, or the job's own lines,
+                 named as the list above names them (bug 124, Isaac, 26
+                 November 2026: "system no system vrf: what does this mean?") */}
+            {systems.some(Boolean) && <OptRow buttonRef={sysRef} name="New lines go in" word={system || "Whole job"} menu disabled={busy} open={menu === "system"} onClick={() => setMenu(menu === "system" ? null : "system")} />}
             {(view?.suppliers ?? []).length > 0 && (
               <OptRow buttonRef={supRef} name="Buy from" word={view?.supplier ? supplierName(view.supplier) : "Any supplier"} menu disabled={busy} open={menu === "supplier"} onClick={() => setMenu(menu === "supplier" ? null : "supplier")} />
             )}
@@ -948,7 +1013,7 @@ export function QuoteLineItems({
               setMenu(null);
               setSystem(k === "_none" ? "" : k);
             }}
-            items={[{ key: "_none", label: "No system" }, ...systems.filter(Boolean).map((s) => ({ key: s, label: s }))]}
+            items={[{ key: "_none", label: "Whole job" }, ...systems.filter(Boolean).map((s) => ({ key: s, label: s }))]}
           />
           <Menu
             open={menu === "supplier"}

@@ -110,6 +110,23 @@ const tapFor = (stream: MediaStream) =>
 /* Both of these are read inside `goLive`'s try/catch, where a `??` or a
    ternary is a value block the compiler cannot lower. */
 const keytermsOf = (k: string[] | undefined) => k ?? [];
+
+/** Live sessions opened again in one recording, at most, after a break. */
+export const MOST_RELIVES = 8;
+/** What the last session heard, then what this one hears: one sentence. */
+export const heardAfter = (before: string, text: string) => (before && text ? `${before} ${text}` : before || text);
+/** Whether to open another after a break: still this recording, not too
+    many, and the one that broke heard something of its own, or another would
+    only break again. Out here for the compiler, as the two above. */
+const reliveAgain = (still: boolean, relives: number, sofar: string, before: string) =>
+  still && relives < MOST_RELIVES && (relives === 0 || sofar !== before);
+/** The live session's words at Stop: none from one whose recording broke,
+    which has a gap, so the recording is read instead. */
+const liveAtStop = (handle: RealtimeHandle, broke: boolean): Promise<string> => {
+  if (!broke) return handle.stop();
+  handle.cancel();
+  return Promise.resolve("");
+};
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /* The words, or null when there are none worth handing back — refused, empty,
@@ -337,6 +354,14 @@ export function useDictation({
   const quietRef = useRef<HTMLElement | null>(null);
   /** The words heard so far, for `quietEnd`, which reads them every frame. */
   const heardText = useRef("");
+  /* A LIVE SESSION BROKE IN THIS RECORDING (bug 134, Isaac, 27 November
+     2026, quote 3610: "cropping on spoken text"; bug 53 before it). The live
+     words froze at the first sentence while the wave moved on, so you
+     couldn't see what you'd said: now another session opens and the words
+     carry on from where they stopped. What a broken recording's live words
+     hold has a gap at the break, so at Stop the recording is read, as it
+     was. */
+  const liveBroke = useRef(false);
   /** This quiet has already called `onQuiet`. Cleared by the voice. */
   const quietFired = useRef(false);
   const hear = (text: string) => {
@@ -516,7 +541,7 @@ export function useDictation({
      the handshake, the worklet — used to be a hole at the front of the live
      transcript, which then beat the complete recording. The tap buffers
      through all of it; see the head of realtime-stream. */
-  const goLive = async (tapping: Promise<MicTap | null>, rec: MediaRecorder) => {
+  const goLive = async (tapping: Promise<MicTap | null> | null, rec: MediaRecorder, stream: MediaStream, before = "", relives = 0) => {
     const tap = await tapping;
     if (!tap) return;
     /* IT MUST STILL BE THIS RECORDING. Every await below is a chance for the
@@ -524,6 +549,13 @@ export function useDictation({
        its own is true of the NEXT recording too — which would hand a socket
        fed by a dead stream to a mic that is listening properly. */
     const mine = () => recorder.current === rec && rec.state === "recording";
+    /* broken while they still talk: another session, its words after these */
+    const relive = () => {
+      liveBroke.current = true;
+      const sofar = heardText.current;
+      if (reliveAgain(mine(), relives, sofar, before)) void goLive(tapFor(stream), rec, stream, sofar, relives + 1);
+    };
+    const hearAfter = (text: string) => hear(heardAfter(before, text));
     try {
       const res = await fetch("/api/workboard/transcribe/token", { method: "POST" });
       if (!res.ok) return void tap.close();
@@ -536,7 +568,8 @@ export function useDictation({
         tap,
         token,
         keyterms: keytermsOf(keyterms),
-        onText: hear,
+        onText: hearAfter,
+        onBreak: relive,
       });
       /* Stopped or discarded while the handshake was in flight — the socket
          is now nobody's, so close it rather than leak a paid stream. */
@@ -657,7 +690,7 @@ export function useDictation({
                for the whole recording to be processed, which is the entire
                difference between this path and the one below it. */
             if (handle) {
-              const text = (await handle.stop()).trim();
+              const text = (await liveAtStop(handle, liveBroke.current)).trim();
               /* Same check the upload does, and it has to be HERE rather than
                  at the top of this block: the walking away happens while the
                  socket is flushing its last utterance, which is exactly the
@@ -709,7 +742,8 @@ export function useDictation({
         setSeconds(0);
         setArming(false);
         setRecording(true);
-        if (tapping) void goLive(tapping, rec);
+        liveBroke.current = false;
+        if (tapping) void goLive(tapping, rec, stream);
       } catch {
         clearTimeout(ceiling);
         void tapping?.then((tap) => tap?.close());

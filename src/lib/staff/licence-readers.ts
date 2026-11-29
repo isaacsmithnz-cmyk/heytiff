@@ -29,6 +29,8 @@
    card is filed under, and one oddly-worded certificate must not split a
    ticket's history in two. */
 
+import { anyPaper } from "@/lib/ai/any-paper";
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The states and territories, as a licence prints them. Anything else is
@@ -74,7 +76,7 @@ export const LICENCE_READ_SCHEMA = {
 } as const;
 
 export const LICENCE_READ_PROMPT =
-  "This is an Australian work licence, ticket or competency card held by a tradesperson " +
+  "This is usually an Australian work licence, ticket or competency card held by a tradesperson " +
   "— for example a state driver licence, an ARC refrigerant handling licence, a " +
   "construction induction (white) card, or a trade contractor licence.\n\n" +
   "Extract ONLY these fields:\n" +
@@ -95,8 +97,8 @@ export const LICENCE_READ_PROMPT =
   "expiresOn is the important one — it is the date this person's record will be updated " +
   "to. If the card shows a period like \"01/09/2026 to 01/09/2027\", the LATER date is " +
   "expiresOn. Use null for anything not clearly readable; a guessed expiry is worse than " +
-  "a blank one, because it silences a real warning. If this is not a licence, ticket or " +
-  "competency card at all, return null for every field.";
+  "a blank one, because it silences a real warning. " +
+  anyPaper("the licence, ticket or card itself");
 
 /** The model's answer, believed only where it is well-formed. A state it does
     not recognise is dropped rather than stored, and everything the prompt told

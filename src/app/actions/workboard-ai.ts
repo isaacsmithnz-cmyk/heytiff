@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { auth0 } from "@/lib/auth0";
 import { can } from "@/lib/permissions-server";
@@ -64,7 +65,7 @@ export async function readEquipmentPhoto(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("workboard-ai", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -208,7 +209,7 @@ export async function analyseSm8JobForAgreement(remoteId: string): Promise<Analy
     material;
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("workboard-ai", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,

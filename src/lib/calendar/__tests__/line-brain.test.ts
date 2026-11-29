@@ -81,8 +81,9 @@ const TOOLBOX = {
 describe("what the reader is sent", () => {
   it("sends the line, the day and the window, held to its schema at low effort, and the record rule", async () => {
     await readCalendarLine("  Toolbox talk every first Thursday, 6:45  ", CTX);
-    expect(sent).toHaveLength(1);
-    const body = sent[0]!;
+    /* Haiku first, and refused here (no reply set), so the call as written after it (29 November 2026) */
+    expect(sent.map((b) => b.model)).toEqual(["claude-haiku-5-5", "claude-opus-5"]);
+    const body = sent[1]!;
     expect(body.model).toBe("claude-opus-5");
     expect(body.output_config).toEqual({ effort: "low", format: { type: "json_schema", schema: LINE_SCHEMA } });
     expect(body.system).toBe(linePrompt(CTX));

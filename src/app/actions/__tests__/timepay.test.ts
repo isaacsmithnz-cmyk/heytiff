@@ -10,6 +10,8 @@ const del = jest.fn();
 let sheetStatus: string | null = "draft";
 let sheetStatusByPeriod: Record<string, string | null> = {};
 let staffExists = true;
+/* who decided the sheet, for Undo's own-decision check */
+let sheetReviewedBy: string | null = null;
 let caps = new Set<string>(["approvals", "financials"]);
 let myStaffId: string | null = "me";
 /* Which state each public_holidays query filtered on — the materialise test
@@ -55,7 +57,7 @@ const table = (name: string) => {
     if (name === "timesheets") {
       const period = filters.period_start as string;
       const status = period in sheetStatusByPeriod ? sheetStatusByPeriod[period] : sheetStatus;
-      return { data: status ? { status } : null };
+      return { data: status ? { status, reviewed_by: sheetReviewedBy } : null };
     }
     // null = DEFAULT_SETTINGS: Weekly, weeks start Monday, the lock on
     if (name === "pay_settings") return { data: paySettingsRow };
@@ -118,6 +120,7 @@ import {
   savePaySettings,
   sendBackWeek,
   submitWeek,
+  undoSendBack,
 } from "../timepay";
 import { DEFAULT_SETTINGS } from "@/components/timepay/logic";
 
@@ -128,6 +131,7 @@ beforeEach(() => {
   sheetStatus = "draft";
   sheetStatusByPeriod = {};
   staffExists = true;
+  sheetReviewedBy = null;
   caps = new Set(["approvals", "financials"]);
   myStaffId = "me";
   holidayStateAsks.length = 0;
@@ -492,8 +496,39 @@ describe("review", () => {
     await sendBackWeek("target", MONDAY, "Confirm Tuesday's overtime");
     expect(upsert).toHaveBeenCalledWith(
       "timesheets",
-      expect.objectContaining({ status: "sent_back", review_note: "Confirm Tuesday's overtime" }),
+      expect.objectContaining({ status: "sent_back", review_note: "Confirm Tuesday's overtime", review_days: null }),
     );
+  });
+
+  it("keeps the days a send-back is about, only the sheet's own", async () => {
+    await sendBackWeek("target", MONDAY, "What ran over?", ["2026-07-01", "2026-06-30", "2026-07-09", "2026-06-30", "soon"]);
+    expect(upsert).toHaveBeenCalledWith("timesheets", expect.objectContaining({ status: "sent_back", review_days: ["2026-06-30", "2026-07-01"] }));
+  });
+
+  it("approving clears a send-back's days", async () => {
+    await approveWeek("target", MONDAY);
+    expect(upsert).toHaveBeenCalledWith("timesheets", expect.objectContaining({ status: "approved", review_note: null, review_days: null }));
+  });
+});
+
+describe("undoSendBack", () => {
+  it("puts your own send-back back to waiting", async () => {
+    sheetStatus = "sent_back";
+    sheetReviewedBy = "me";
+    expect((await undoSendBack("target", MONDAY)).ok).toBe(true);
+    expect(update).toHaveBeenCalledWith("timesheets", expect.objectContaining({ status: "submitted", review_note: null, review_days: null, reviewed_by: null }));
+  });
+
+  it("won't take back someone else's decision, or a sheet that has moved on", async () => {
+    sheetStatus = "sent_back";
+    sheetReviewedBy = "someone-else";
+    expect((await undoSendBack("target", MONDAY)).ok).toBe(false);
+    sheetStatus = "submitted";
+    sheetReviewedBy = "me";
+    expect((await undoSendBack("target", MONDAY)).ok).toBe(false);
+    caps = new Set();
+    expect((await undoSendBack("target", MONDAY)).ok).toBe(false);
+    expect(update).not.toHaveBeenCalledWith("timesheets", expect.anything());
   });
 });
 

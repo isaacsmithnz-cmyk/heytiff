@@ -91,7 +91,16 @@ describe("what gets sent", () => {
     // falls back to Auth0's default. "Welcome", "Continue" and "Forgot
     // password?" are already right; restating them would be ten strings to
     // keep in step with a vendor's copy for the sake of three.
-    expect(Object.keys(login).sort()).toEqual(["description", "logoAltText", "pageTitle"]);
+    expect(Object.keys(login).sort()).toEqual(["description", "logoAltText", "pageTitle", "wrong-email-credentials"]);
+  });
+
+  it("points a newcomer at Sign up when a sign-in fails, without saying whether the email has an account", () => {
+    // The phone's one door lands new and returning people alike on this
+    // screen; only the failure tells a newcomer there is another door.
+    const wrong = login["wrong-email-credentials"];
+    expect(wrong).toMatch(/Sign up/);
+    expect(wrong).toMatch(/email or password/);
+    expect(wrong).not.toMatch(/no account|not found|doesn't exist|does not exist/i);
   });
 
   it("targets prompts Auth0 publishes", () => {

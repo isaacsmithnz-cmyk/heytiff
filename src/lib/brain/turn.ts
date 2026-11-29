@@ -7,7 +7,7 @@
    (docs/universal-tiff-phase-1-spec.md, PR 1E). The fast path for moves
    joins it in 1C. Not lib/tiff/answer, which is the Library's own answer. */
 
-import { streamBrainAnswer, type AskBrainEvent, type AskFileBlock, type AskHistoryTurn, type AskPage } from "@/lib/brain/ask";
+import { streamBrainAnswer, type AskBrainEvent, type AskFileBlock, type AskHistoryTurn, type AskModel, type AskPage } from "@/lib/brain/ask";
 import { TARGET_KINDS } from "@/lib/brain/tools";
 import { toolsFor, type TiffTool, type Viewer } from "@/lib/tiff/registry";
 import { screenLine } from "@/lib/tiff/registry/lines";
@@ -32,6 +32,8 @@ export type AskBody = {
   /** Where they are: the screen, and the record the modal is aimed at. */
   page?: AskPage;
   history: AskHistoryTurn[];
+  /** Asked in a talk: her answer is read out, so it's short. */
+  spoken?: boolean;
 };
 
 /** An id longer than this isn't one of ours; a label is trimmed to it. */
@@ -92,6 +94,7 @@ export function shapeAsk(raw: unknown): AskBody | null {
     ...(page ? { page } : {}),
     history: shapeHistory(body.history),
     ...(body.intent === "move" ? { intent: "move" as const } : {}),
+    ...(body.spoken === true ? { spoken: true } : {}),
   };
 }
 
@@ -106,6 +109,8 @@ export function answer(
     tools?: readonly TiffTool[];
     onUsage?: (model: string, usage: TokenUsage) => void;
     files?: readonly AskFileBlock[];
+    /** The model she answers with (the eval runner's comparison). */
+    model?: AskModel;
   } = {}
 ): AsyncGenerator<AskBrainEvent> {
   /* THE FREE MOVE (1C). Words that name a screen move there with no model
@@ -121,9 +126,12 @@ export function answer(
     page: body.page,
     files: opts.files,
     todayISO: viewer.today,
+    asker: viewer.name ?? null,
     signal: opts.signal,
     history: body.history,
     onUsage: opts.onUsage,
+    ...(opts.model ? { model: opts.model } : {}),
+    ...(body.spoken ? { spoken: true } : {}),
     ...(body.intent === "move" ? { effort: "low" as const } : {}),
   });
 }

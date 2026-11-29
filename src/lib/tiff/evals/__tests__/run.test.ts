@@ -42,7 +42,9 @@ const load = async () => ({
 });
 
 async function readCases(): Promise<EvalCase[]> {
-  const dir = path.join(ROOT, "cases");
+  /* TIFF_EVALS_CASES reads cases kept outside the repo, so real names
+     need never be in its tree at all */
+  const dir = process.env.TIFF_EVALS_CASES ? path.resolve(process.env.TIFF_EVALS_CASES) : path.join(ROOT, "cases");
   const files = (await readdir(dir)).filter((f) => f.endsWith(".json") && f !== "example.json");
   const out: EvalCase[] = [];
   for (const f of files) {
@@ -60,7 +62,9 @@ it(
       throw new Error("TIFF_EVALS=1 needs ANTHROPIC_API_KEY and SUPABASE_SERVICE_ROLE_KEY (the main checkout's .env.local).");
     }
     const m = await load();
-    const cases = await readCases();
+    /* TIFF_EVALS_ONLY=a,b runs just those cases, or the ids starting so */
+    const only = (process.env.TIFF_EVALS_ONLY ?? "").split(",").map((w) => w.trim()).filter(Boolean);
+    const cases = (await readCases()).filter((c) => !only.length || only.some((o) => c.id === o || c.id.startsWith(o)));
     if (!cases.length) throw new Error("No cases in evals/tiff/cases/.");
 
     const orgId =
@@ -97,6 +101,7 @@ it(
           );
           for await (const e of m.answer(viewer, body, {
             tools,
+            ...(process.env.TIFF_EVALS_MODEL ? { model: process.env.TIFF_EVALS_MODEL as never } : {}),
             onUsage: (model, usage) => {
               spent += m.costOf(model, usage) ?? 0;
             },
@@ -127,10 +132,11 @@ it(
         return `| ${r.c.id} | ${failed ? "fail" : "pass"} | ${failed ? failed.verdict.reasons.join("; ") : ""} |`;
       }),
     ];
-    await mkdir(path.join(ROOT, "results"), { recursive: true });
+    const out = process.env.TIFF_EVALS_RESULTS ? path.resolve(process.env.TIFF_EVALS_RESULTS) : path.join(ROOT, "results");
+    await mkdir(out, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    await writeFile(path.join(ROOT, "results", `evals-${stamp}.md`), lines.join("\n"));
-    await writeFile(path.join(ROOT, "results", `evals-${stamp}.json`), JSON.stringify(results, null, 2));
+    await writeFile(path.join(out, `evals-${stamp}.md`), lines.join("\n"));
+    await writeFile(path.join(out, `evals-${stamp}.json`), JSON.stringify(results, null, 2));
     console.log(lines.join("\n"));
   },
   60 * 60 * 1000

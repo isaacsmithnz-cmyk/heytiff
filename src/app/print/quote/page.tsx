@@ -9,11 +9,13 @@ import { qualificationsOf } from "@/lib/quotes/review";
 import { namesBySignIn, readLines } from "@/lib/quotes/lines-server";
 import { proposalTitle } from "@/lib/quotes/proposal";
 import { readQuotePrice } from "@/lib/quotes/quote-price-server";
+import { choicesView } from "@/lib/quotes/choices";
 import { coolingOf } from "@/lib/quotes/fit-server";
 import { orgTemplates } from "@/lib/templates/query";
 import { familyMediaSources, readMirrorJobDetail } from "@/lib/workboard/all-jobs-query";
 import { photosIn } from "@/lib/quotes/proposal-marks";
 import { readJobMediaGroups } from "@/lib/workboard/job-media-query";
+import { proposalPictures } from "@/lib/workboard/job-media";
 import { todayInZone } from "@/lib/workboard/dates";
 import { getSm8Timezone } from "@/lib/workboard/query";
 import { PrintQuote } from "./print-quote";
@@ -58,6 +60,8 @@ export default async function PrintQuotePage({ searchParams }: { searchParams: P
     lines: lines.filter((l) => !variations.has(l.optionIndex)),
     coolKw,
     price,
+    /* the customer's choices by name, never their kept lines' costs: what each does to the price is the price's */
+    choices: choicesView(byHand.choices ?? [], lines),
     optionNames: byHand.names,
     qualifications: qualificationsOf(byHand.review ?? null),
     noteLibrary: templates?.quoteNotes ?? [],
@@ -68,7 +72,7 @@ export default async function PrintQuotePage({ searchParams }: { searchParams: P
     jobNumber: detail.jobNumber ?? null,
     preparedBy: names[by] ?? null,
     brand,
-    photos: (media?.photos ?? []).map((m) => ({ id: m.remoteId, url: m.url })),
+    photos: (media ? proposalPictures(media) : []).map((m) => ({ id: m.remoteId, url: m.url })),
   };
   return <PrintQuote {...paper} />;
 }

@@ -212,7 +212,7 @@ export function emptyState(): RateCalcState {
     risk: { ...DEFAULT_RISK },
     profit: { ...DEFAULT_PROFIT },
     multipliers: { ...DEFAULT_MULTIPLIERS },
-    simpleLabour: { months: [0, 0, 0], install_pct: 60, service_pct: 30, admin_pct: 10, staff_count: 1, billable_pct: 75 },
+    simpleLabour: { months: [0, 0, 0], install_pct: 60, service_pct: 30, admin_pct: 10, staff_count: 0, billable_pct: 75 },
     simpleBusiness: { months: [0, 0, 0] },
     simpleVehicle: { months: [0, 0, 0] },
     mode: { staff: "Simple", business: "Simple", vehicles: "Simple" },
@@ -679,7 +679,8 @@ export function runEngine(s: RateCalcState): EngineRun {
   } else {
     if (!(calc.hasStaff && (calc.instLab + calc.svcLab) > 0)) missing.push("staff wages and allocations");
   }
-  const ready = missing.length === 0 && calc.recInst != null;
+  // Either rate will do: a service-only business has no install rate.
+  const ready = missing.length === 0 && (calc.recInst != null || calc.recSvc != null);
 
   // Display-only: annual uplift if re-priced to recommended.
   let uplift: number | null = null;

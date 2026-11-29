@@ -3,7 +3,7 @@
    beside the switch. */
 import { readingFromQuote } from "@/lib/certs/from-quote";
 import type { QuoteLine } from "../lines";
-import { byHandOf, sentStands, variationInSm8, variationMaterials, variationUntouched, withVariation, withVariationSent, withoutVariation, labourTasks, labourVisits, stageNamed, linesDraft, linesHours, linesMaterials, linesUnits, toggleAccepted, withApproval, withoutApproval, withSent, withLoading, withName, withNoDesign, withProposal } from "../lines-job";
+import { byHandOf, fitKept, fitPrint, withKeptFit, sentStands, variationInSm8, variationMaterials, variationUntouched, withVariation, withVariationSent, withoutVariation, labourTasks, labourVisits, stageNamed, linesDraft, linesHours, linesMaterials, linesUnits, toggleAccepted, withApproval, withoutApproval, withSent, withLoading, withName, withNoDesign, withProposal } from "../lines-job";
 import type { UnitSpecs } from "../lookups";
 import { acceptedOptions } from "../proposal";
 
@@ -342,5 +342,54 @@ describe("a variation's send and its take-back", () => {
     expect(back.variations).toEqual([]);
     expect(back.names).toEqual(["Main"]);
     expect(withVariation(back, 1, "again", "auth0|me", "2026-10-19T00:00:00.000Z").variations[0]!.n).toBe(1);
+  });
+});
+
+/* Keep the line (Isaac, 27 November 2026): a line a fit check flags, kept as
+   it is on purpose, until its code, name or quantity changes */
+describe("a line kept past its fit check", () => {
+  const coil = { id: "pc", code: "PC1258", name: "Pair coil 1/2 + 5/8", qty: 2 };
+  it("is kept as it stands, read back from the store, and asks again once it changes", () => {
+    const b = withKeptFit(byHandOf({}), coil, true);
+    expect(b.keptFits).toEqual({ pc: fitPrint(coil) });
+    const read = byHandOf({ byHand: JSON.parse(JSON.stringify(b)) });
+    expect(fitKept(read.keptFits, coil)).toBe(true);
+    expect(fitKept(read.keptFits, { ...coil, qty: 3 })).toBe(false);
+    expect(fitKept(read.keptFits, { ...coil, code: "PC1234" })).toBe(false);
+    expect(fitKept(read.keptFits, { ...coil, name: "Pair coil 1/4 + 1/2" })).toBe(false);
+  });
+  it("is taken back by its Undo, and the store drops what isn't a line's", () => {
+    const b = withKeptFit(withKeptFit(byHandOf({}), coil, true), coil, false);
+    expect(fitKept(b.keptFits, coil)).toBe(false);
+    expect(byHandOf({ byHand: { keptFits: { "bad id!": "x", ok: 5, pc: "PC1258|Pair coil|2" } } }).keptFits).toEqual({ pc: "PC1258|Pair coil|2" });
+    expect(byHandOf({}).keptFits).toBeUndefined();
+  });
+});
+
+/* a person's pick of the kind of job is theirs; Tiff's isn't */
+describe("the payment block, by whom", () => {
+  const none = byHandOf(null);
+  it("is a person's once they pick it, and stays Tiff's when she does", () => {
+    const pay = { payment: { preset: "domestic_construction", stages: [{ when: "Deposit", percent: 10 }] } };
+    expect(withProposal(none, pay, "2026-11-29T01:00:00Z", 1, true).proposal!.typed).toEqual(["payment"]);
+    expect(withProposal(none, pay, "2026-11-29T01:00:00Z", 1, false).proposal!.typed).toEqual([]);
+  });
+});
+
+/* the customer's choices, kept under the draft's byHand (choices.ts) */
+describe("a quote's choices, as the draft keeps them", () => {
+  const choice = { key: "vents-k3f9", name: "Vents", option: 0, inPrice: 1, alts: [{ name: "Bar grilles", lines: [{ optionIndex: 0, system: "", group: "Grilles", name: "Linear bar grille", qty: 8, costCents: 4500 }] }, { name: "Double slots", lines: null }] };
+
+  it("reads them made safe, the one in the price with no lines of its own", () => {
+    const b = byHandOf({ byHand: { choices: [choice, { key: "BAD KEY", name: "x", option: 0, inPrice: 0, alts: [{ name: "a", lines: null }] }] } });
+    expect(b.choices).toHaveLength(1);
+    expect(b.choices![0]).toMatchObject({ key: "vents-k3f9", name: "Vents", option: 0, inPrice: 1 });
+    expect(b.choices![0]!.alts[0]!.lines![0]).toMatchObject({ name: "Linear bar grille", qty: 8, costCents: 4500 });
+    expect(b.choices![0]!.alts[1]!.lines).toBeNull();
+  });
+
+  it("has none where the draft keeps none", () => {
+    expect(byHandOf({ byHand: {} })).not.toHaveProperty("choices");
+    expect(byHandOf({ byHand: { choices: "nonsense" } })).not.toHaveProperty("choices");
   });
 });

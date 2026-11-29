@@ -143,7 +143,7 @@ describe("reading for the Contact sheet", () => {
       billing: "6/40 Lorem St\nSampleton",
       billingSame: true,
     });
-    expect(body.roles.map((r: { word: string }) => r.word)).toEqual(["Job contact", "Billing contact", "Site contact", "Property manager", "Property owner", "Tenant"]);
+    expect(body.roles.map((r: { word: string }) => r.word)).toEqual(["Job contact", "Billing contact", "Property manager", "Property owner", "Tenant"]);
     expect(asked).toEqual(["state org-diamond", "resolve org-diamond 3488", `read org-diamond ${J}`]);
   });
 });

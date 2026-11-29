@@ -174,6 +174,17 @@ export function tiffSince(turns: readonly Turn[] | undefined): string {
   return out.join(" ");
 }
 
+/** What she said since the person last spoke, without the question she ends
+    on: filed with something still to ask (Make the job? Move the visit?
+    Mark it Unsuccessful?), the server's last turn is that question, which
+    the ask itself draws, so said as the filed line too it was drawn twice
+    (Isaac's walk, 29 November 2026). "" when the question is all she said. */
+export function saidBeforeAsking(turns: readonly Turn[] | undefined, question: string): string {
+  const all = turns ?? [];
+  const last = all.at(-1);
+  return tiffSince(last?.who === "tiff" && last.text === question ? all.slice(0, -1) : all);
+}
+
 /** Tiff's last line in what a server call returned — the diary's line under
     the words too, so it is said once, with the turns (note-turns). */
 export { lastTiff } from "@/lib/workboard/note-turns";

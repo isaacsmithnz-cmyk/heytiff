@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { unitSpecsOf } from "./fit-server";
+import { orgTemplates } from "@/lib/templates/query";
 import {
   byHandOf,
   linesDraft,
@@ -18,9 +19,13 @@ import {
   withVariationMark,
   withVariationSent,
   withReview,
+  withKeptFit,
+  withDesignMark,
+  withoutDesignDrops,
   withoutApproval,
   withoutVariation,
   withSent,
+  withChoices,
   variationUntouched,
   type ByHand,
   type Variation,
@@ -35,10 +40,11 @@ import type { ProposalDraft } from "./proposal";
 import { readStoredProposal } from "./old-draft-server";
 import type { QuoteReview } from "./review";
 import type { ResearchDetail } from "./research";
-import { approvalStands } from "./lines-proposal";
+import { approvalStands, withTermStages } from "./lines-proposal";
 import { readQuotePrice } from "./quote-price-server";
 import { versionSnapshot } from "./quote-versions";
 import { dropVersion, keepVersion, readVersions } from "./quote-versions-server";
+import { approvalTimes, refused, type QuoteChoice, type Refused } from "./choices";
 
 /* THE QUOTE, AS THE JOB READS IT, whichever engine prices it (lines-job.ts
    says why): the proposal Tiff's builder wrote, or a switched quote's
@@ -109,8 +115,10 @@ export async function putResearchedOn(orgId: string, cardId: string, by: string,
 /** The proposal's words changed (7.1), one set of words an option: by a
     person, whose blocks are then theirs, or by Tiff (`person` false). */
 export async function saveProposal(orgId: string, cardId: string, patch: unknown, by: string, person = true) {
-  const options = Math.max(1, ...(await readLines(orgId, cardId)).map((l) => l.optionIndex + 1));
-  return changeByHand(orgId, cardId, by, (b) => withProposal(b, patch, new Date().toISOString(), options, person));
+  const [lines, terms] = await Promise.all([readLines(orgId, cardId), orgTemplates(orgId).then((t) => t.paymentTerms).catch(() => null)]);
+  const options = Math.max(1, ...lines.map((l) => l.optionIndex + 1));
+  const filled = withTermStages(patch, terms);
+  return changeByHand(orgId, cardId, by, (b) => withProposal(b, filled, new Date().toISOString(), options, person));
 }
 /** A person saying this version of the proposal is right to go. */
 export const approveProposal = (orgId: string, cardId: string, by: string) => changeByHand(orgId, cardId, by, (b) => withApproval(b, by, new Date().toISOString()));
@@ -142,7 +150,7 @@ export async function startVariation(orgId: string, cardId: string, what: string
 export async function startVersion(orgId: string, cardId: string, what: string, by: string): Promise<{ ok: true; n: number } | { ok: false; reason: string }> {
   const [b, lines, price, kept] = await Promise.all([readByHand(orgId, cardId), readLines(orgId, cardId), readQuotePrice(orgId, cardId), readVersions(orgId, cardId)]);
   if (b.accepted.length > 0) return { ok: false, reason: "It's accepted: a change is a variation." };
-  if (!b.proposal || !approvalStands(b.proposal, lines.map((l) => l.updatedAt))) return { ok: false, reason: "It isn't approved: change it as it is." };
+  if (!b.proposal || !approvalStands(b.proposal, approvalTimes(lines, b.choices))) return { ok: false, reason: "It isn't approved: change it as it is." };
   if (!price.ok) return { ok: false, reason: "Set Quoting to price it first." };
   const n = (kept[0]?.n ?? 0) + 1;
   const options = versionSnapshot(lines, price.options, new Set(b.variations.map((v) => v.option)));
@@ -210,16 +218,40 @@ export const setNoDesign = (orgId: string, cardId: string, on: boolean, by: stri
   changeByHand(orgId, cardId, by, (b) => withNoDesign(b, on, by, new Date().toISOString()));
 
 /** Sets option `i`'s loading, or takes it off. */
+/** The design's marks on the quote: a system left off it, a unit to go (design-units.ts). */
+export const markDesign = (orgId: string, cardId: string, mark: { leftOff?: string; drop?: string }, by: string) => changeByHand(orgId, cardId, by, (b) => withDesignMark(b, mark));
+
+/** Units the Studio was to take out, kept after all (its Undo). */
+export const keepDesignUnits = (orgId: string, cardId: string, ids: readonly string[], by: string) => changeByHand(orgId, cardId, by, (b) => withoutDesignDrops(b, ids));
+
 export const setLoading = (orgId: string, cardId: string, i: number, loading: unknown, by: string) => changeByHand(orgId, cardId, by, (b) => withLoading(b, i, loading));
+
+/** A line kept past its fit check as it now is, or the keep taken back. */
+export const keepFit = (orgId: string, cardId: string, line: QuoteLine, keep: boolean, by: string) => changeByHand(orgId, cardId, by, (b) => withKeptFit(b, line, keep));
 
 /** Tiff's check, changed as `change` says (review-server.ts). */
 export const changeReview = (orgId: string, cardId: string, by: string, change: (r: QuoteReview | null) => QuoteReview | null) =>
   changeByHand(orgId, cardId, by, (b) => withReview(b, change(b.review ?? null)));
 
+/** The quote's choices changed (choices.ts), against them as they're read
+    now: `change` refuses a press made on an old copy, and the draft is
+    written only if nothing saved it meanwhile. */
+export const changeChoices = (orgId: string, cardId: string, by: string, change: (choices: QuoteChoice[]) => QuoteChoice[] | Refused) =>
+  changeByHand(orgId, cardId, by, (b) => {
+    const next = change(b.choices ?? []);
+    return refused(next) ? next : withChoices(b, next);
+  });
+
 /** A change to a switched quote's by-hand record, written against the
     draft as it was read, so a proposal saved meanwhile is never
-    overwritten; refused then, to be pressed again. */
-async function changeByHand(orgId: string, cardId: string, by: string, change: (b: ByHand) => ByHand): Promise<{ ok: true; byHand: ByHand } | { ok: false; reason: string }> {
+    overwritten; refused then, to be pressed again. A change may refuse
+    itself, seeing the record as it is now (a choice's). */
+async function changeByHand(
+  orgId: string,
+  cardId: string,
+  by: string,
+  change: (b: ByHand) => ByHand | Refused
+): Promise<{ ok: true; byHand: ByHand } | { ok: false; reason: string; stale?: true }> {
   const { data } = await supabaseAdmin
     .from("quote_drafts")
     .select("draft, updated_at, engine")
@@ -229,6 +261,7 @@ async function changeByHand(orgId: string, cardId: string, by: string, change: (
   const row = data as { draft: unknown; updated_at: string; engine: string } | null;
   if (!row || row.engine !== "lines") return { ok: false, reason: "This quote isn't built on its lines." };
   const byHand = change(byHandOf(row.draft));
+  if (refused(byHand)) return { ok: false, reason: byHand.refuse, ...(byHand.stale ? { stale: true as const } : {}) };
   const draft = { ...(row.draft && typeof row.draft === "object" ? (row.draft as Record<string, unknown>) : {}), byHand };
   const { data: saved, error } = await supabaseAdmin
     .from("quote_drafts")

@@ -42,6 +42,18 @@ describe("grading an eval case", () => {
   });
 });
 
+describe("the facts she says", () => {
+  it("holds each fact however it's cased, spaced or comma'd, and a list is any one", () => {
+    const r = run({ text: "Liquid 9.52 mm, gas 15.88 mm. It's a Work\nOrder." });
+    expect(grade(c({ says: ["9.52", "15.88", ["work order", "quote"]] }), r).pass).toBe(true);
+    expect(grade(c({ says: ["12.7"] }), r).reasons).toEqual(['wanted her to say "12.7"']);
+  });
+
+  it("is enough for a case to expect", () => {
+    expect(parseCase({ id: "a", say: "hi", expect: { says: ["x"] } }, "a.json").id).toBe("a");
+  });
+});
+
 describe("reading a case", () => {
   it("refuses a case that expects nothing, since it could never fail", () => {
     expect(() => parseCase({ id: "a", say: "hi", expect: {} }, "a.json")).toThrow("could never fail");

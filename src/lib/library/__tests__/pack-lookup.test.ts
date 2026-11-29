@@ -51,4 +51,11 @@ describe("Tiff's data pack lookup", () => {
   it("a model no book carries finds nothing", () => {
     expect(lookUpModels(packs, "ZZZ99X9").units).toEqual([]);
   });
+  it("gives an outdoor's minimum cable, MCA and running current, not just its breaker (29 November 2026)", () => {
+    const multi = lookUpModels(packs, "5MXM100R2VMA").units.find((u) => u.model === "5MXM100R2VMA");
+    expect(multi?.cable).toBe("2.5 mm² at least");
+    const pumy = lookUpModels(packs, "PUMY-SP125VKMD2-A").units.find((u) => u.model === "PUMY-SP125VKMD2-A");
+    expect(pumy?.breaker).toBe("32 A");
+    expect(pumy?.cable).toBe("6 mm² at least");
+  });
 });

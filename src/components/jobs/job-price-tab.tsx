@@ -537,6 +537,7 @@ function QuotePreview({
                 lines={lines}
                 coolKw={view.coolKw ?? null}
                 price={price}
+                choices={view.choices ?? null}
                 optionNames={view.optionNames ?? []}
                 noteLibrary={view.noteLibrary ?? []}
                 paymentTerms={view.paymentTerms ?? null}

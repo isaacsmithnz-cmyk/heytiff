@@ -1,4 +1,6 @@
 import { auth0 } from "@/lib/auth0";
+import { readJobAsks } from "@/lib/workboard/job-scope-server";
+import { withAsks } from "@/lib/quotes/review-asks";
 import { can } from "@/lib/permissions-server";
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { addLine, changeLine, copyOption, namesBySignIn, readChanges, readEngine, readLines, removeLine, setEngine, undoChange } from "@/lib/quotes/lines-server";
@@ -6,7 +8,7 @@ import { addKit } from "@/lib/quotes/kits-server";
 import { packMakers } from "@/lib/quotes/lookups-server";
 import { coolingOf, linesFit } from "@/lib/quotes/fit-server";
 import { normaliseKitFacts } from "@/lib/quotes/kits";
-import { approveProposal, unapproveProposal, markAccepted, markVariation, nameOption, readByHand, saveProposal, setLoading, setNoDesign, setSupplier, startVariation, startVersion } from "@/lib/quotes/lines-job-server";
+import { approveProposal, unapproveProposal, keepFit, markAccepted, markVariation, nameOption, readByHand, saveProposal, setLoading, setNoDesign, setSupplier, startVariation, startVersion } from "@/lib/quotes/lines-job-server";
 import { readJobDesigns } from "@/lib/studio/job-designs-server";
 import { readVersions } from "@/lib/quotes/quote-versions-server";
 import { stageNamed, variationMaterials } from "@/lib/quotes/lines-job";
@@ -21,8 +23,10 @@ import { readQuoteSettings } from "@/lib/quotes/settings-query";
 import { readOrgDay } from "@/lib/quotes/org-day-server";
 import { taskCheck } from "@/lib/quotes/task-hours";
 import { quoteStamp } from "@/lib/quotes/review";
-import { answerReview, applyReviewFixes, reviewLetsApprove, runReview } from "@/lib/quotes/review-server";
+import { answerReview, applyReviewFixes, runReview } from "@/lib/quotes/review-server";
 import { changesWithoutMoney, lineWithoutMoney, patchWithoutMoney } from "@/lib/quotes/money-hidden";
+import { choiceOp } from "@/lib/quotes/choices-server";
+import { approvalTimes, choicesView } from "@/lib/quotes/choices";
 
 /* A quote's kept lines (the engine rebuild, slices 2.1–2.3): read them with
    their history and who made each change, and change them one at a time.
@@ -52,8 +56,36 @@ async function gate(): Promise<Gate> {
   return { ok: true, orgId, userId, money, manage, studio };
 }
 
+/* THE CUSTOMER'S CHOICES (choices.ts; Isaac, 29 November 2026: "Yes, build
+   it"): one build, and pick-one groups of lines that plus or minus its
+   price. Pricing, so money access's, as the loading is. Their shapes:
+     choice-add        {option, name, inName, lineIds}  a choice of the rows ticked, `inName` what's in the price
+     choice-lines      {key, lineIds}                   which rows are the alternative in the price
+     choice-alt        {key, name}                      another alternative, a copy of the one in the price, out of it
+     choice-price      {key, alt, altName?}             alternative `alt` in the price, its lines swapped in for the rows
+     choice-name       {key, alt?, altName?, name}      the choice renamed, or its alternative `alt`
+     choice-remove     {key}                            the choice off; the build keeps what's in the price
+     choice-alt-remove {key, alt, altName?}             an alternative off, never the one in the price
+   `altName` is the alternative's name as the page shows it: a press made on
+   an old copy, where `alt` is now another, is refused rather than done. */
+const CHOICE_OPS = ["choice-add", "choice-lines", "choice-alt", "choice-price", "choice-name", "choice-remove", "choice-alt-remove"];
+
 /* what only someone who sees money may do to a quote, and what only a manager */
-const MONEY_OPS = new Set(["supplier", "proposal", "approve", "review", "review-answer", "review-fix", "unapprove", "loading", "version", "variation", "variation-approve", "variation-accept"]);
+const MONEY_OPS = new Set([
+  "supplier",
+  "proposal",
+  "approve",
+  "review",
+  "review-answer",
+  "review-fix",
+  "unapprove",
+  "loading",
+  "version",
+  "variation",
+  "variation-approve",
+  "variation-accept",
+  ...CHOICE_OPS,
+]);
 const MANAGE_OPS = new Set(["accept"]);
 
 /** The suppliers a job can buy from: the business's own, with items. */
@@ -78,10 +110,12 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
   /* the business's own task hours, beside each option's (slice 8.1) */
   const options = Math.max(0, ...lines.map((l) => l.optionIndex + 1));
   const tasks = Array.from({ length: options }, (_, i) => taskCheck(lines.filter((l) => l.optionIndex === i), settings.taskHours, day.hours?.hours ?? null));
-  const [names, fits, coolKw] = await Promise.all([
+  const [names, fits, coolKw, asks] = await Promise.all([
     namesBySignIn(orgId, [...changes.map((c) => c.madeBy), ...lines.map((l) => l.updatedBy), userId, ...(byHand.proposal?.approvedBy ? [byHand.proposal.approvedBy] : [])]),
     linesFit(lines, orgId).catch(() => []),
     coolingOf(lines, orgId).catch((): Record<string, number> => ({})),
+    /* the job's asks still open, in the check as To ask has them now (review-asks.ts) */
+    money && byHand.review ? readJobAsks(orgId, jobUuid).catch(() => []) : Promise.resolve([]),
   ]);
   return {
     ok: true as const,
@@ -101,6 +135,11 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     supplier: byHand.supplier,
     researched: byHand.researched,
     variations: byHand.variations,
+    /* the customer's choices, by name and in words: what each does to the
+       price comes with the price (quote-price-server.ts) */
+    choices: choicesView(byHand.choices ?? [], lines),
+    /* lines kept past their fit check, as they stood when kept */
+    keptFits: byHand.keptFits ?? {},
     /* sent to ServiceM8 as a quote (7.3) */
     sent: byHand.sent ?? null,
     /* the Design step (28 October 2026): the job's designs, newest first,
@@ -116,10 +155,11 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     /* the proposal's words, whether an approval of them still stands, and
        the business's notes and payment terms it's set from (7.1) */
     proposal: byHand.proposal,
-    approved: byHand.proposal ? approvalStands(byHand.proposal, lines.map((l) => l.updatedAt)) : false,
+    /* a swap made while it stood, to what the customer ticked, leaves it standing (approvalTimes) */
+    approved: byHand.proposal ? approvalStands(byHand.proposal, approvalTimes(lines, byHand.choices)) : false,
     /* Tiff's check before it's marked ready to send, and the quote's
        fingerprint now: a check made of anything else is run again (review.ts) */
-    review: money ? (byHand.review ?? null) : null,
+    review: money && byHand.review ? withAsks(byHand.review, asks) : null,
     reviewStamp: quoteStamp(lines, byHand.proposal ?? null),
     noteLibrary: templates?.quoteNotes ?? [],
     paymentTerms: templates?.paymentTerms ?? null,
@@ -254,11 +294,7 @@ export async function POST(req: Request) {
       break;
     }
     case "approve": {
-      /* checked as it stands, nothing left in the check but what was kept */
-      if (!(await reviewLetsApprove(g.orgId, jobUuid))) {
-        result = { ok: false, reason: "Tiff checks it first: press Mark ready to send." };
-        break;
-      }
+      /* Tiff's check is advice, not a gate (Isaac, 27 November 2026) */
       const approved = await approveProposal(g.orgId, jobUuid, g.userId);
       result = approved;
       /* marked in Tiff's thread, where there is one (slice 6.2) */
@@ -301,6 +337,8 @@ export async function POST(req: Request) {
       const kept = await startVersion(g.orgId, jobUuid, what, g.userId);
       result = kept;
       if (kept.ok) await mark(`Version ${kept.n + 1} started${what.trim() ? `: ${what.trim().slice(0, 200)}` : ""}`);
+      /* the new version takes what the design changed since it was sent (design-units-server.ts) */
+      if (kept.ok && g.studio) await import("@/lib/quotes/design-units-server").then((m) => m.followDesign(g.orgId, jobUuid, g.userId)).catch(() => null);
       break;
     }
     case "variation-approve":
@@ -329,9 +367,32 @@ export async function POST(req: Request) {
       }
       break;
     }
+    case "choice-add":
+    case "choice-lines":
+    case "choice-alt":
+    case "choice-price":
+    case "choice-name":
+    case "choice-remove":
+    case "choice-alt-remove":
+      result = await choiceOp(g.orgId, jobUuid, body.op, body, g.userId);
+      break;
     case "undo":
       result = await undoChange(g.orgId, jobUuid, typeof body.change === "number" ? body.change : -1, g.userId);
       break;
+    /* a line a fit check flags, kept as it is on purpose, or the keep taken
+       back (Isaac, 27 November 2026: "Keep the line"): the work's, so
+       anyone quoting decides it */
+    case "keep-fit": {
+      const line = (await readLines(g.orgId, jobUuid)).find((l) => l.id === body.id);
+      if (!line) {
+        result = { ok: false, reason: "That line isn't on the quote any more." };
+        break;
+      }
+      const keep = body.keep !== false;
+      result = await keepFit(g.orgId, jobUuid, line, keep, g.userId);
+      if (result.ok) await mark(keep ? `${line.name} kept as it is` : `${line.name} checked again`);
+      break;
+    }
     /* the Design step's No design, or taken back: anyone quoting decides
        it, as they decide the scope, and only with the Studio to design in */
     case "design":

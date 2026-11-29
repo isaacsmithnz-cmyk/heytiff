@@ -50,12 +50,14 @@ export function panelFoot(a: {
   accepted: boolean;
   update: boolean;
   paper: boolean;
+  /** the design changed since it was sent: Update quote comes before the customer's yes (design-units.ts) */
+  updateFirst?: boolean;
 }): { step: FootStep | null; moved: Moved[] } {
   if (!a.money || a.lines === 0 || a.kept) return { step: null, moved: [] };
   if (a.variation) return { step: a.variation.approvedAt ? "accept" : "approve", moved: [] };
   const accept = a.acceptable && !a.accepted;
   const update = a.update && !a.paper;
-  const step: FootStep | null = !a.approved ? "approve" : a.sending ? "send" : accept ? "accept" : update ? "update" : null;
+  const step: FootStep | null = !a.approved ? "approve" : a.sending ? "send" : update && a.updateFirst ? "update" : accept ? "accept" : update ? "update" : null;
   const moved: Moved[] = [];
   if (accept && step !== "accept") moved.push("accept");
   if (update && step !== "update") moved.push("update");
@@ -77,9 +79,11 @@ export function QuoteActions({
   send,
   acceptable,
   update,
+  updateFirst = false,
   options,
   at,
   accepted,
+  asBuilt = "",
   sent = false,
   onApprove,
   onUpdate,
@@ -115,17 +119,22 @@ export function QuoteActions({
   acceptable: boolean;
   /** Update quote is offered: it's approved or accepted, and no variation is open */
   update: boolean;
+  /** the design changed since it was sent: Update quote is the next step */
+  updateFirst?: boolean;
   options: number;
   at: number;
   /** the option open is the one the client took */
   accepted: boolean;
+  /** the option as it's built, in its choices' words ("16 kW, bar grilles"):
+      what Customer accepted accepts, said under it; "" with no choices */
+  asBuilt?: string;
   /** it went to ServiceM8 for real: Where it's up to says so, not the foot */
   sent?: boolean;
   onApprove: () => void;
   onUpdate: () => void;
   onAccept: () => void;
-  /** Tiff's check before it's marked ready to send (review.ts): where it's
-      left the quote; absent, Mark ready to send marks it straight away */
+  /** Tiff's check (review.ts), advice beside Mark ready to send: where it's
+      left the quote; absent, there's no check to offer */
   review?: ReviewStep | null;
   /** she's checking it now */
   checking?: boolean;
@@ -134,7 +143,7 @@ export function QuoteActions({
   onCheck?: () => void;
   onFix?: () => void;
 }) {
-  const { step } = panelFoot({ money, lines, kept, variation, approved, sending: !!send && !sent, acceptable, accepted, update, paper });
+  const { step } = panelFoot({ money, lines, kept, variation, approved, sending: !!send && !sent, acceptable, accepted, update, paper, updateFirst });
   const answering = step === "approve" && asked > 0 && !!onAnswer;
   const node =
     step === "approve" ? (
@@ -145,25 +154,29 @@ export function QuoteActions({
         <Button kind="main" disabled={busy} onClick={onAnswer}>
           {`Settle ${asked} ${asked === 1 ? "question" : "questions"}`}
         </Button>
-      ) : !variation && ready && review && review.step !== "clear" ? (
-        /* TIFF CHECKS IT FIRST (review.ts, 26 November 2026): the press
-           runs her check; what she finds comes one at a time here; the
-           fixes picked go to her as one message; then it's marked */
-        review.step === "walk" ? (
-          (walk ?? null)
-        ) : review.step === "fix" ? (
-          <Button kind="main" disabled={busy || checking} onClick={onFix}>
-            {`Fix ${review.fixes} with Tiff`}
-          </Button>
-        ) : (
-          <Button kind="main" disabled={busy || checking} onClick={onCheck}>
-            {checking ? "Checking the quote" : review.again ? "Check again" : "Mark ready to send"}
-          </Button>
-        )
       ) : (
-        <Button kind="main" disabled={busy || !ready} onClick={onApprove}>
-          {variation ? "Approve variation" : "Mark ready to send"}
-        </Button>
+        /* TIFF'S CHECK IS ADVICE, NOT A GATE (Isaac, 27 November 2026:
+           "The reviewer is just full of shit", then "Advice, not a gate"):
+           Mark ready to send marks it; Check with Tiff is there to press,
+           what she finds comes one at a time over it, and Ignore puts it away */
+        <>
+          {!variation && ready && review?.step === "walk" && walk}
+          {!variation && ready && review?.step === "fix" && (
+            <Button kind="second" disabled={busy || checking} onClick={onFix}>
+              {`Fix ${review.fixes} with Tiff`}
+            </Button>
+          )}
+          <Button kind="main" disabled={busy || !ready} onClick={onApprove}>
+            {variation ? "Approve variation" : "Mark ready to send"}
+          </Button>
+          {/* checked, and nothing left in it: quality control's answer most of the time (29 November 2026) */}
+          {!variation && ready && review?.step === "clear" && <StateWord tone="good">Nothing to fix</StateWord>}
+          {!variation && ready && review?.step === "check" && onCheck && (
+            <Button kind="quiet" disabled={busy || checking} onClick={onCheck}>
+              {checking ? "Checking the quote" : review.again ? "Check with Tiff again" : "Check with Tiff"}
+            </Button>
+          )}
+        </>
       )
     ) : step === "send" ? (
       send
@@ -175,8 +188,12 @@ export function QuoteActions({
           <Button disabled={busy} onClick={onAccept}>{`Mark variation ${variation.n} accepted`}</Button>
         )
       ) : (
-        /* the phone's words since the Price overhaul, 18 November 2026 */
-        <Button disabled={busy} onClick={onAccept}>{options > 1 ? `Customer accepted option ${at + 1}` : "Customer accepted"}</Button>
+        <>
+          {/* the phone's words since the Price overhaul, 18 November 2026 */}
+          <Button disabled={busy} onClick={onAccept}>{options > 1 ? `Customer accepted option ${at + 1}` : "Customer accepted"}</Button>
+          {/* with choices, what's being accepted: the build as the office put in the price what the customer ticked (Isaac, 29 November 2026) */}
+          {asBuilt && <p className="qc-asbuilt">{`As built: ${asBuilt}`}</p>}
+        </>
       )
     ) : step === "update" ? (
       /* quoting orange once it's gone out, as rule 25c has it */

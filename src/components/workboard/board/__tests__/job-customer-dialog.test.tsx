@@ -67,7 +67,6 @@ it("gives each contact one Role chooser, not six chips", async () => {
   expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
     "Job contact",
     "Billing contact",
-    "Site contact",
     "Property manager",
     "Property owner",
     "Tenant",

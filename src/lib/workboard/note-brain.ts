@@ -34,6 +34,7 @@
    instead of a guess. `shapeProposal` does that, and it is pure so the rules
    are tested without a network call. */
 
+import { SONNET_FALLBACK } from "@/lib/tiff/sonnet-fallback";
 import Anthropic from "@anthropic-ai/sdk";
 import { HHMM, isRemindKind, type RemindKind } from "@/lib/dashboard/reminders";
 import { RECORD_IN_ENGLISH, RECORD_LANGUAGE } from "@/lib/lang/policy";
@@ -72,6 +73,14 @@ import { logUsage } from "@/lib/tiff/usage";
    is P4's question (src/lib/tiff/probes), answered on real notes before the
    line moves again. */
 export const MODEL = "claude-opus-5-5";
+/* WHO READS A NOTE FIRST: Haiku 5.5 (Isaac, 29 November 2026: "wed go broke
+   on api", then "use haiku if its good enough"). On the fourteen notes of
+   that morning's prod walk it filed what Opus filed on twelve, the same lane
+   and the same job, at 0.06c a note against Opus's 1.6c and no slower; on
+   one it kept a job line only as a site note. A read Haiku can't finish
+   (refused, out of room, an error) is read again by Opus, so the words are
+   never kept as said for want of the cheap model. */
+export const NOTE_MODEL = "claude-haiku-5-5";
 
 /* The same refusal fallback as brain/ask.ts. Opus 5.5 adds a biology screen
    to the classifiers, and site notes talk about legionella, mould and dead
@@ -238,6 +247,8 @@ export type { WhoAsk } from "./note-turns";
 export type NoteStaff = { id: string; fullName: string; aliases?: string[] };
 
 export type NoteContext = {
+  /** The model that reads it; Opus 5.5 unless said (the comparison runs). */
+  model?: string;
   /** People this note could name. First names are how they'll be referred to. */
   staff: NoteStaff[];
   /** "Smith St — ducted change-over", so the model can ground a reference. */
@@ -563,11 +574,11 @@ export function noteTools(speak: boolean): Anthropic.Beta.BetaTool[] {
     },
     {
       name: "job_named",
-      description: "The job the note is about, as the words name it: its client or builder, its address or suburb, its job number.",
+      description: "The job the note is about, as the words name it: its client or builder, its address or suburb, its job number, or what the work is.",
       input_schema: {
         type: "object",
-        properties: { client: str, place: str, number: str, latest: { type: "boolean" } },
-        required: ["client", "place", "number", "latest"],
+        properties: { client: str, place: str, number: str, latest: { type: "boolean" }, work: str, open: { type: "boolean" } },
+        required: ["client", "place", "number", "latest", "work", "open"],
         additionalProperties: false,
       },
     },
@@ -937,7 +948,12 @@ const ROUTER_RULES = [
   "  Sample Rd', 'Sampleco's job in Exampleton', '3239A'), say each part",
   "  as said, '' for a part not said, and `latest` true when they said the",
   "  last or latest one. HeyTiff finds the job, finished ones included; a",
-  "  builder named is the job's client, so never also a new contact.",
+  "  builder named is the job's client, so never also a new contact. A job",
+  "  named by its work ('the split system that is outstanding', 'the",
+  "  ducted quote we haven't done') is job_named too: `work` what it is",
+  "  ('split system'), `open` true when they said it's outstanding, still",
+  "  to quote or not done. HeyTiff finds which job; never ask which in",
+  "  clarify, and never leave a task about it on no job.",
   "- plain_note: anything that is genuinely just a remark. A note is",
   "  allowed to be a note — do not manufacture tasks to seem useful.",
   "- A LOOKUP IS NOT A NOTE. Words that want an answer rather than say",
@@ -1796,9 +1812,17 @@ export async function readNote(
      filed as said. The lanes are tools now (`noteTools`), not strict, so
      nothing compiles; should the API ever say it again, the read goes to
      the refusal fallback's model, as it did while the form was the way. */
-  let model: string = MODEL;
+  let model: string = ctx.model ?? NOTE_MODEL;
+  /* the cheap read failed: Opus reads it once more */
+  const rescue = (): boolean => {
+    if (model === MODEL || attemptAt >= 2) return false;
+    model = MODEL;
+    return true;
+  };
+  let attemptAt = 0;
   const tools = noteTools(!!ctx.speak);
   for (let attempt = 1; attempt <= 2; attempt++) {
+    attemptAt = attempt;
     const started = Date.now();
     const failed = (why: string, error: string): NoteBrainResult => {
       console.error(`[note-read] attempt ${attempt} failed after ${Date.now() - started} ms: ${why} (${text.length} chars${follow ? ", a reply" : ""})`);
@@ -1808,7 +1832,7 @@ export async function readNote(
       const response = await client.beta.messages.create({
         model,
         max_tokens: MAX_TOKENS,
-        ...(model === MODEL ? { betas: [FALLBACK_BETA], fallbacks: FALLBACKS } : {}),
+        ...(model === MODEL ? { betas: [FALLBACK_BETA], fallbacks: FALLBACKS } : model === "claude-sonnet-5-5" ? SONNET_FALLBACK : {}),
         // A real cost/quality/LATENCY lever here — see DEFAULT_EFFORT.
         output_config: { effort: DEFAULT_EFFORT },
         system: systemBlocks(ctx),
@@ -1821,9 +1845,14 @@ export async function readNote(
       /* A refusal is a content outcome, not an error: check it before reading
          content. For this feature the right answer is simply to keep the note
          as written. */
-      if (response.stop_reason === "refusal") return failed(`refused (${response.model})`, FAILED);
+      if (response.stop_reason === "refusal") {
+        last = failed(`refused (${response.model})`, FAILED);
+        if (rescue()) continue;
+        return last;
+      }
       if (response.stop_reason === "max_tokens") {
         last = failed(`it ran out of room before it finished (${response.model})`, FAILED);
+        rescue();
         continue;
       }
 
@@ -1853,6 +1882,7 @@ export async function readNote(
         model = FALLBACKS[0]!.model;
         continue;
       }
+      if (rescue()) continue;
       if (err instanceof Anthropic.APIError) return last;
     }
   }

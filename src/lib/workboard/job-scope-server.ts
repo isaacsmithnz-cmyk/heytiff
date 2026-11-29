@@ -1,6 +1,7 @@
+import { meteredClient } from "@/lib/ai/client";
 import { plainWords } from "@/lib/quotes/lines-proposal";
 import { suppliedNow } from "@/lib/jobs/supplied-scope-server";
-import { suppliedOf } from "@/lib/jobs/supplied-scope";
+import { suppliedOf, type SuppliedScope } from "@/lib/jobs/supplied-scope";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import {
@@ -30,6 +31,7 @@ import { wallInstant } from "@/lib/integrations/sm8-booking-plan";
 import { zoneOr } from "@/lib/au-dates";
 import { isMoneyStoryEntry, storyLineOf } from "./job-story";
 import { readJobStoryForSummary } from "./job-summary";
+import { REPLIES_SCHEMA, REPLIES_SYSTEM_PROMPT, answersWords, asksOf, asksStamp, keptOf, openAsks, repliesOf, repliesPrompt, withAnswer, withAsked, withReplies, withoutAnswer, type AskAnswer, type AskAsked, type JobAsk, type KeptAsk } from "@/lib/jobs/job-asks";
 
 /* A JOB'S SCOPE, WRITTEN AND KEPT (lib/jobs/job-scope.ts says what it is).
 
@@ -57,17 +59,53 @@ import { readJobStoryForSummary } from "./job-summary";
 const MODEL = "claude-sonnet-5-5";
 const MAX_TOKENS = 6000;
 
-const COLUMNS = "brief, previous_brief, set_aside, since_priced, quote_stamp, story_stamp, written_at, supplied, supplied_stamp, supplied_written_at, brief_supplied_stamp";
-type ScopeRow = { brief: unknown; previous_brief: unknown; set_aside: unknown; since_priced?: unknown; quote_stamp?: string | null; story_stamp: string; written_at: string; supplied?: unknown; supplied_stamp?: string | null; supplied_written_at?: string | null; brief_supplied_stamp?: string | null };
+const COLUMNS = "brief, previous_brief, set_aside, since_priced, quote_stamp, story_stamp, written_at, supplied, supplied_stamp, supplied_written_at, brief_supplied_stamp, asks, asks_stamp, asks_at, asks_read";
+type ScopeRow = {
+  brief: unknown;
+  previous_brief: unknown;
+  set_aside: unknown;
+  since_priced?: unknown;
+  quote_stamp?: string | null;
+  story_stamp: string;
+  written_at: string;
+  supplied?: unknown;
+  supplied_stamp?: string | null;
+  supplied_written_at?: string | null;
+  brief_supplied_stamp?: string | null;
+  /** the job's answered asks (job-asks.ts), and the answers' stamp the brief last read */
+  asks?: unknown;
+  asks_stamp?: string | null;
+  /** when the asks were last written: a write is guarded by it */
+  asks_at?: string | null;
+  /** the filed emails Tiff has read for the asks they answer (Take the answer) */
+  asks_read?: unknown;
+};
 
 const sincePricedOf = (row: ScopeRow | null): ScopeAdded[] => (Array.isArray(row?.since_priced) ? (row.since_priced as ScopeAdded[]) : []);
 
 const asScope = (row: ScopeRow | null): JobScopeRead | null => {
   const scope = row ? scopeOf(row.brief) : null;
-  return row && scope
-    ? { ...scope, stamp: row.story_stamp, writtenAt: row.written_at, canUndo: !!scopeOf(row.previous_brief), sincePriced: stillAdded(sincePricedOf(row), scope), supplied: suppliedOf(row.supplied ?? null), suppliedAt: row.supplied_written_at ?? null }
-    : null;
+  if (!row || !scope) return null;
+  const supplied = suppliedOf(row.supplied ?? null);
+  const kept = keptOf(row.asks);
+  return {
+    ...scope,
+    stamp: row.story_stamp,
+    writtenAt: row.written_at,
+    canUndo: !!scopeOf(row.previous_brief),
+    sincePriced: stillAdded(sincePricedOf(row), scope),
+    supplied,
+    suppliedAt: row.supplied_written_at ?? null,
+    asks: asksOf(supplied?.clarify ?? [], scope.clarify, kept),
+    asksDue: asksStamp(kept) !== (row.asks_stamp ?? ""),
+  };
 };
+/** A brief as written, with the job's To ask drawn from it: the brief has read every answer kept. */
+const withAsks = <S extends JobScopeRead>(scope: S, supplied: SuppliedScope | null | undefined, kept: readonly KeptAsk[], due = false): S => ({
+  ...scope,
+  asks: asksOf(supplied?.clarify ?? [], scope.clarify, kept),
+  asksDue: due,
+});
 const setAsideOf = (row: ScopeRow | null): ScopeSetAside[] => (Array.isArray(row?.set_aside) ? (row.set_aside as ScopeSetAside[]) : []);
 
 async function readRow(orgId: string, jobUuid: string): Promise<ScopeRow | null> {
@@ -75,12 +113,84 @@ async function readRow(orgId: string, jobUuid: string): Promise<ScopeRow | null>
   return data as ScopeRow | null;
 }
 
+/** The job's asks alone, as To ask has them (job-asks.ts): for the quote's
+    check before it's sent, which reads nothing else of the scope. */
+export async function readJobAsks(orgId: string, jobUuid: string): Promise<JobAsk[]> {
+  return (await readJobAsksAndSupplied(orgId, jobUuid)).asks;
+}
+/** The same, with what the job was supplied with: the check traces its fine print (review-covers.ts). */
+export async function readJobAsksAndSupplied(orgId: string, jobUuid: string): Promise<{ asks: JobAsk[]; supplied: SuppliedScope | null }> {
+  const scope = asScope(await readRow(orgId, jobUuid));
+  return { asks: scope?.asks ?? [], supplied: scope?.supplied ?? null };
+}
+
 export async function readStoredJobScope(orgId: string, jobUuid: string): Promise<JobScopeRead | null> {
   const row = await readRow(orgId, jobUuid);
   const scope = asScope(row);
   if (!scope) return null;
-  const [quoteStamp, state] = await Promise.all([quoteStampOf(orgId, jobUuid), quoteStateOf(orgId, jobUuid)]);
-  return { ...scope, quoteDue: quoteStamp !== (row?.quote_stamp ?? null), ...state };
+  const [quoteStamp, state, byHand] = await Promise.all([quoteStampOf(orgId, jobUuid), quoteStateOf(orgId, jobUuid), scope.supplied?.fine.length ? readByHand(orgId, jobUuid).catch(() => null) : Promise.resolve(null)]);
+  /* Asked for: the fine print as the quote's last check traced it (review-covers.ts) */
+  const review = byHand?.review ?? null;
+  const checked = review?.covers ? { at: review.at, covers: review.covers } : null;
+  return { ...scope, quoteDue: quoteStamp !== (row?.quote_stamp ?? null), ...state, checked, repliesDue: await repliesDueOf(orgId, jobUuid, row, scope) };
+}
+
+/* ── TAKE THE ANSWER (join 3, slice 4): the job's filed emails, read by
+   Tiff for the asks they answer. Due only while an ask is open and an email
+   has been filed she hasn't read for them: each email is read once. ── */
+
+const readOf = (row: ScopeRow | null): string[] => (Array.isArray(row?.asks_read) ? (row.asks_read as unknown[]).filter((x): x is string => typeof x === "string") : []);
+type FiledEmail = { id: string; received_at: string; subject: string | null; body: string | null; proposal: { contact?: { first?: string; last?: string } } | null };
+async function filedEmails(orgId: string, jobUuid: string, columns: string): Promise<FiledEmail[]> {
+  const { data } = await supabaseAdmin.from("email_in_messages").select(columns).eq("org_id", orgId).eq("job_uuid", jobUuid).in("state", ["made", "filed"]).order("received_at", { ascending: false }).limit(10);
+  return (data ?? []) as unknown as FiledEmail[];
+}
+async function repliesDueOf(orgId: string, jobUuid: string, row: ScopeRow | null, scope: JobScopeRead): Promise<boolean> {
+  if (openAsks(scope.asks ?? []).length === 0) return false;
+  const read = new Set(readOf(row));
+  return (await filedEmails(orgId, jobUuid, "id").catch(() => [])).some((e) => !read.has(e.id));
+}
+
+const REPLY_WORDS = 8000;
+const REPLIES_AT_ONCE = 5;
+
+/** Read the emails filed since, for the asks they answer: what each says
+    goes on its ask for the person to take (Take the answer), and the emails
+    are marked read whatever she finds. No ask open, no read: they're marked
+    read with nothing spent. */
+export async function readReplies(orgId: string, remoteId: string, client: Anthropic = meteredClient("job-scope")): Promise<ScopeRefreshResult> {
+  const { parentRemoteId: jobUuid } = await resolveJobCard(orgId, remoteId);
+  const row = await readRow(orgId, jobUuid);
+  const scope = asScope(row);
+  if (!row || !scope) return { ok: false, reason: "There's no scope on this job." };
+  const read = new Set(readOf(row));
+  const fresh = (await filedEmails(orgId, jobUuid, "id, received_at, subject, body, proposal")).filter((e) => !read.has(e.id)).slice(0, REPLIES_AT_ONCE);
+  if (fresh.length === 0) return { ok: true, scope: await readStoredJobScope(orgId, jobUuid), wrote: false };
+  const open = openAsks(scope.asks ?? []);
+  const emails = fresh.map((e) => ({
+    id: e.id,
+    at: e.received_at,
+    from: [e.proposal?.contact?.first, e.proposal?.contact?.last].map((x) => x?.trim()).filter(Boolean).join(" "),
+    subject: (e.subject ?? "").slice(0, 200),
+    body: (e.body ?? "").slice(0, REPLY_WORDS),
+  }));
+  let found: ReturnType<typeof repliesOf> = [];
+  if (open.length > 0) {
+    try {
+      const response = await client.messages.create({
+        model: MODEL,
+        max_tokens: 2000,
+        output_config: { effort: "low", format: { type: "json_schema", schema: REPLIES_SCHEMA } },
+        system: REPLIES_SYSTEM_PROMPT,
+        messages: [{ role: "user", content: repliesPrompt(open, emails) }],
+      });
+      const block = response.content.find((b) => b.type === "text");
+      if (response.stop_reason !== "refusal" && block && block.type === "text") found = repliesOf(JSON.parse(block.text), open, emails);
+    } catch (err) {
+      return { ok: false, reason: reasonFor(err) };
+    }
+  }
+  return changeAsks(orgId, jobUuid, (kept) => withReplies(kept, found), { asks_read: [...read, ...fresh.map((e) => e.id)].slice(-60) });
 }
 
 /** Whether ServiceM8 has sent the quote, on what day and which version, and
@@ -184,7 +294,7 @@ async function siteOf(orgId: string, jobUuid: string): Promise<string | null> {
   return ((data as { job_address: string | null } | null)?.job_address ?? "").trim() || null;
 }
 
-export async function refreshJobScope(orgId: string, remoteId: string, client: Anthropic = new Anthropic()): Promise<ScopeRefreshResult> {
+export async function refreshJobScope(orgId: string, remoteId: string, client: Anthropic = meteredClient("job-scope")): Promise<ScopeRefreshResult> {
   const read = await readJobStoryForSummary(orgId, remoteId);
   if (!read) return { ok: false, reason: "That job isn't in the mirror." };
 
@@ -198,8 +308,13 @@ export async function refreshJobScope(orgId: string, remoteId: string, client: A
   if (!stamp || !(scopeWanted(read.status, read.createdOn, { quoteSentOn: read.quoteSentOn, completedOn: read.completedOn, visitBooked: read.visitBooked }) || sup.scope)) return { ok: true, scope: stored, wrote: false };
   const quoteStamp = await quoteStampOf(orgId, read.cardId);
   const supMoved = (row?.brief_supplied_stamp ?? null) !== sup.stamp;
-  if (stored && stored.stamp === stamp && quoteStamp === (row?.quote_stamp ?? null) && !supMoved) return { ok: true, scope: stored, wrote: false };
-  const quote = quoteStamp ? await readQuoteWords(orgId, read.cardId, await getSm8Timezone(orgId)) : null;
+  /* an answer saved on the job's To ask is the person's word: the brief takes it */
+  const kept = keptOf(row?.asks);
+  const asksNow = asksStamp(kept);
+  const asksMoved = asksNow !== (row?.asks_stamp ?? "");
+  if (stored && stored.stamp === stamp && quoteStamp === (row?.quote_stamp ?? null) && !supMoved && !asksMoved) return { ok: true, scope: stored, wrote: false };
+  const timezone = await getSm8Timezone(orgId);
+  const quote = quoteStamp ? await readQuoteWords(orgId, read.cardId, timezone) : null;
 
   /* what the model never saw it cannot leak: no money-shaped entry */
   const lines = read.entries.filter((e) => !isMoneyStoryEntry(e)).map(storyLineOf);
@@ -210,7 +325,7 @@ export async function refreshJobScope(orgId: string, remoteId: string, client: A
       max_tokens: MAX_TOKENS,
       output_config: { effort: "medium", format: { type: "json_schema", schema: SCOPE_SCHEMA } },
       system: SCOPE_SYSTEM_PROMPT,
-      messages: [{ role: "user", content: scopePrompt({ status: read.status, clientName: read.clientName, scope: read.scope, workDone: read.workDone, lines, previous: stored, setAside: setAsideOf(row), quote, supplied: sup.scope }) }],
+      messages: [{ role: "user", content: scopePrompt({ status: read.status, clientName: read.clientName, scope: read.scope, workDone: read.workDone, lines, previous: stored, setAside: setAsideOf(row), quote, supplied: sup.scope, answered: answersWords(kept, zoneOr(timezone)) }) }],
     });
     if (response.stop_reason === "refusal") return { ok: false, reason: "Tiff wouldn't write this job's scope." };
     const block = response.content.find((b) => b.type === "text");
@@ -227,22 +342,22 @@ export async function refreshJobScope(orgId: string, remoteId: string, client: A
     if (!scopeMoved(stored, scope)) {
       /* a brief written before it had a description takes the one this read wrote */
       const described = !stored.description && scope.description ? { brief: { ...(row.brief as Record<string, unknown>), description: scope.description } } : {};
-      const kept = await writeOver(orgId, read.cardId, row, { ...described, story_stamp: stamp, quote_stamp: quoteStamp, written_at: writtenAt, brief_supplied_stamp: sup.stamp, ...supCols });
+      const took = await writeOver(orgId, read.cardId, row, { ...described, story_stamp: stamp, quote_stamp: quoteStamp, written_at: writtenAt, brief_supplied_stamp: sup.stamp, asks_stamp: asksNow, ...supCols });
       const now = described.brief ? { ...stored, description: scope.description } : stored;
-      return { ok: true, scope: kept ? { ...now, stamp, writtenAt, ...supNow } : await readStoredJobScope(orgId, read.cardId), wrote: false };
+      return { ok: true, scope: took ? withAsks({ ...now, stamp, writtenAt, ...supNow }, sup.scope, kept) : await readStoredJobScope(orgId, read.cardId), wrote: false };
     }
     /* only a note's addition waits on the quote: the quote's own words are on it already */
     const landed = stored.stamp !== stamp ? newlyAdded(stored, scope) : [];
     const waiting = stillAdded([...sincePricedOf(row), ...(landed.length && (await quoteHasLines(orgId, read.cardId)) ? landed : [])], scope);
-    const wrote = await writeOver(orgId, read.cardId, row, { brief: scope, previous_brief: row.brief, since_priced: waiting, story_stamp: stamp, quote_stamp: quoteStamp, written_at: writtenAt, brief_supplied_stamp: sup.stamp, ...supCols });
+    const wrote = await writeOver(orgId, read.cardId, row, { brief: scope, previous_brief: row.brief, since_priced: waiting, story_stamp: stamp, quote_stamp: quoteStamp, written_at: writtenAt, brief_supplied_stamp: sup.stamp, asks_stamp: asksNow, ...supCols });
     if (!wrote) return { ok: true, scope: await readStoredJobScope(orgId, read.cardId), wrote: false };
-    return { ok: true, scope: { ...scope, stamp, writtenAt, canUndo: true, sincePriced: waiting, ...supNow }, wrote: true };
+    return { ok: true, scope: withAsks({ ...scope, stamp, writtenAt, canUndo: true, sincePriced: waiting, ...supNow }, sup.scope, kept), wrote: true };
   }
   const { error } = await supabaseAdmin
     .from("job_scopes")
-    .upsert({ org_id: orgId, job_uuid: read.cardId, brief: scope, story_stamp: stamp, quote_stamp: quoteStamp, written_at: writtenAt, brief_supplied_stamp: sup.stamp, ...supCols }, { onConflict: "org_id,job_uuid" });
+    .upsert({ org_id: orgId, job_uuid: read.cardId, brief: scope, story_stamp: stamp, quote_stamp: quoteStamp, written_at: writtenAt, brief_supplied_stamp: sup.stamp, asks_stamp: asksNow, ...supCols }, { onConflict: "org_id,job_uuid" });
   if (error) return { ok: false, reason: "The scope couldn't be saved." };
-  return { ok: true, scope: { ...scope, stamp, writtenAt, canUndo: false, ...supNow }, wrote: true };
+  return { ok: true, scope: withAsks({ ...scope, stamp, writtenAt, canUndo: false, ...supNow }, sup.scope, kept), wrote: true };
 }
 
 /** Put the brief back as it was before Tiff's newest change, with no read.
@@ -265,7 +380,12 @@ export async function undoJobScope(orgId: string, remoteId: string, who: string 
   const writtenAt = new Date().toISOString();
   const wrote = await writeOver(orgId, jobUuid, row, { brief, previous_brief: null, set_aside: setAside, written_at: writtenAt });
   if (!wrote) return { ok: false, reason: "The scope has just changed. Have another look." };
-  return { ok: true, scope: { ...brief, stamp: row.story_stamp, writtenAt, canUndo: false, sincePriced: stillAdded(sincePricedOf(row), brief) }, wrote: true };
+  const kept = keptOf(row.asks);
+  return {
+    ok: true,
+    scope: withAsks({ ...brief, stamp: row.story_stamp, writtenAt, canUndo: false, sincePriced: stillAdded(sincePricedOf(row), brief), supplied: suppliedOf(row.supplied ?? null), suppliedAt: row.supplied_written_at ?? null }, suppliedOf(row.supplied ?? null), kept, asksStamp(kept) !== (row.asks_stamp ?? "")),
+    wrote: true,
+  };
 }
 
 /** Off the quote's rail, priced or left out. It stays in the brief, and asks
@@ -281,4 +401,30 @@ export async function takeOffQuoteRail(orgId: string, remoteId: string, taken: r
   const wrote = await writeOver(orgId, jobUuid, row, { since_priced: waiting, written_at: writtenAt });
   if (!wrote) return { ok: false, reason: "The scope has just changed. Have another look." };
   return { ok: true, scope: { ...scope, writtenAt, sincePriced: stillAdded(waiting, scope) }, wrote: false };
+}
+
+/** Change the job's kept asks, apart from the brief, so a brief being
+    written meanwhile neither loses the change nor stops it: the brief's next
+    read takes an answer (`asks_stamp`). Guarded by `asks_at`, so two people
+    at once can't lay one change over the other. */
+async function changeAsks(orgId: string, remoteId: string, change: (kept: KeptAsk[]) => KeptAsk[], also: Record<string, unknown> = {}): Promise<ScopeRefreshResult> {
+  const { parentRemoteId: jobUuid } = await resolveJobCard(orgId, remoteId);
+  const row = await readRow(orgId, jobUuid);
+  if (!row || !scopeOf(row.brief)) return { ok: false, reason: "There's no scope on this job." };
+  const asks = change(keptOf(row.asks));
+  const at = new Date().toISOString();
+  const base = supabaseAdmin.from("job_scopes").update({ asks, asks_at: at, ...also }).eq("org_id", orgId).eq("job_uuid", jobUuid);
+  const { data, error } = await (row.asks_at ? base.eq("asks_at", row.asks_at) : base.is("asks_at", null)).select("job_uuid");
+  if (error || (data as unknown[] | null)?.length !== 1) return { ok: false, reason: "The asks have just changed. Have another look." };
+  return { ok: true, scope: await readStoredJobScope(orgId, jobUuid), wrote: false };
+}
+
+/** Save an answer to one of the job's asks, or take one back (`answer` null: Undo). */
+export async function answerJobAsk(orgId: string, remoteId: string, ask: Pick<JobAsk, "key" | "q" | "who" | "from">, answer: AskAnswer | null): Promise<ScopeRefreshResult> {
+  return changeAsks(orgId, remoteId, (kept) => (answer ? withAnswer(kept, ask, answer) : withoutAnswer(kept, ask.key)));
+}
+
+/** These asks, asked by email (slice 3): each says when, and to whom. */
+export async function markAsked(orgId: string, remoteId: string, asks: readonly Pick<JobAsk, "key" | "q" | "who" | "from">[], asked: AskAsked): Promise<ScopeRefreshResult> {
+  return changeAsks(orgId, remoteId, (kept) => withAsked(kept, asks, asked));
 }

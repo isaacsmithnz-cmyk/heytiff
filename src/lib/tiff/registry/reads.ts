@@ -10,6 +10,7 @@
    components/tiff/__tests__/vocabulary.test.ts, which lists this file as
    model-facing). */
 
+import { supabaseAdmin } from "@/lib/supabase-server";
 import { issueLog, jobHistory, openTaskLoad, TARGET_KINDS } from "@/lib/brain/tools";
 import { searchMirrorJobs, type JobSearchHit } from "@/lib/workboard/projects-query";
 import { retrieveForQuestion } from "@/lib/tiff/retrieve";
@@ -21,6 +22,7 @@ import { askSubfloor, reviseDesignRoof } from "@/lib/studio/revise-server";
 import { quickPriceFor } from "@/lib/quotes/quick-price-server";
 import { libraryPacks } from "@/lib/library/packs-server";
 import { lookUpModels } from "@/lib/library/pack-lookup";
+import { multiFit, type FitHead } from "@/lib/library/multi-fit";
 import { findCustomers } from "@/lib/customers/find-server";
 import { customerLine } from "@/lib/customers/find";
 import { MAX_DIARY_DAYS, readDiary } from "./diary";
@@ -34,6 +36,17 @@ export type JobSearchResult = { kind: "job"; id: string } & Pick<
   JobSearchHit,
   "jobNumber" | "status" | "clientName" | "suburb" | "address" | "description" | "linkedTo"
 >;
+
+/** A ServiceM8 job as the board names it: number, stage, client, site. */
+async function jobCard(orgId: string, uuid: string): Promise<{ number: string | null; status: string | null; client: string | null; site: string | null } | null> {
+  const { data } = await supabaseAdmin.from("sm8_jobs").select("generated_job_id, status, job_address, company_uuid").eq("org_id", orgId).eq("uuid", uuid).maybeSingle();
+  const j = data as { generated_job_id: string | null; status: string | null; job_address: string | null; company_uuid: string | null } | null;
+  if (!j) return null;
+  const { data: co } = j.company_uuid
+    ? await supabaseAdmin.from("sm8_companies").select("name").eq("org_id", orgId).eq("uuid", j.company_uuid).maybeSingle()
+    : { data: null };
+  return { number: j.generated_job_id, status: j.status, client: (co as { name: string | null } | null)?.name ?? null, site: (j.job_address ?? "").replace(/\s*\n\s*/g, ", ").trim() || null };
+}
 
 export const READS: readonly TiffTool[] = [
   /* One engine (Isaac, 19 October: "make sure that this is still part of
@@ -220,7 +233,9 @@ export const READS: readonly TiffTool[] = [
     gate: { capability: "workboard" },
     description:
       "Everything already on record for one job: open issues with how often each has recurred, " +
-      "active flags, the last few notes, equipment on site, and the job's own notes. Call this " +
+      "active flags, the last few notes, equipment on site, and the job's own notes. Each note " +
+      "says what came of it: one filed is done already (a booking made, a line added), never " +
+      "an open request, and where it stands now is the job's bookings and quote. Call this " +
       "before answering anything about a specific job. A ServiceM8 job is kind \"job\" — pass " +
       "the kind and id a search_jobs result gives you.",
     inputSchema: {
@@ -232,13 +247,14 @@ export const READS: readonly TiffTool[] = [
       required: ["kind", "id"],
       additionalProperties: false,
     },
-    run: async (viewer, input) =>
-      result(
-        await jobHistory(viewer.orgId, {
-          kind: input.kind as NoteTarget["kind"],
-          id: String(input.id ?? ""),
-        })
-      ),
+    run: async (viewer, input) => {
+      const target = { kind: input.kind as NoteTarget["kind"], id: String(input.id ?? "") };
+      const [history, job] = await Promise.all([jobHistory(viewer.orgId, target), target.kind === "job" ? jobCard(viewer.orgId, target.id) : null]);
+      /* a ServiceM8 job's number, stage, client and site with its history
+         (29 November 2026: asked "where's job 3610?", Haiku read the history,
+         which had no address, and said it couldn't tell) */
+      return result(job ? { job, ...history } : history);
+    },
   },
   {
     name: "search_jobs",
@@ -394,6 +410,42 @@ export const READS: readonly TiffTool[] = [
       const found = lookUpModels(await libraryPacks(), String(input.models ?? ""));
       if (found.units.length === 0) return result({ found: "No model in the data books matches that." });
       return result(found);
+    },
+  },
+  /* WILL THESE HEADS GO ON IT? (29 November 2026: a PUMY 140 with three
+     3.6 kW and four 2.8 kW heads took her 21.7 s and 9.7c of manual
+     reading; the pack and the studio's own check say it in one look) */
+  {
+    name: "multi_fit",
+    label: "Checking it fits",
+    risk: "read",
+    gate: { capability: "tiff" },
+    description:
+      "Check whether a set of indoor units goes on one outdoor (a VRF such as a PUMY, or a " +
+      "multi-split), by the makers' data books and the same rules the design studio applies: " +
+      "head count, the connected capacity against the outdoor's band, and a multi's combination " +
+      "table. Give the outdoor as said ('PUMY 140', 'MXZ-4F80') and each kind of head once with " +
+      "its count, by model, or by rated cooling kW when no model was said. Use this, not a " +
+      "search, for 'will these fit', 'how many can I put on', 'is that over'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        outdoor: str,
+        heads: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { model: str, kw: { type: "number" }, count: { type: "integer" } },
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["outdoor", "heads"],
+      additionalProperties: false,
+    },
+    run: async (_viewer, input) => {
+      const heads = Array.isArray(input.heads) ? (input.heads as FitHead[]).slice(0, 20) : [];
+      return result(multiFit(await libraryPacks(), String(input.outdoor ?? ""), heads));
     },
   },
   {

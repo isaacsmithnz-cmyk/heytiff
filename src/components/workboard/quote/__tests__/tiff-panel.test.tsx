@@ -352,8 +352,9 @@ it("sends a message and shows her working", async () => {
   const bar = screen.getByRole("progressbar", { name: "Reading the job" });
   expect(bar).toHaveAttribute("aria-valuetext", "about 1 min 40 left");
   expect(screen.getByText("about 1 min 40 left")).toBeInTheDocument();
-  /* the send waits while she works: one turn at a time */
-  expect(screen.getByRole("button", { name: "Send to Tiff" })).toBeDisabled();
+  /* while she works the empty box's main button is Stop Tiff (bug 139); typing brings the ↑ back */
+  expect(screen.queryByRole("button", { name: "Send to Tiff" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Stop Tiff" })).toBeEnabled();
 });
 
 /* Isaac, 11 November 2026: "Tiff doesn't automatically bring you to where
@@ -579,6 +580,25 @@ it("folds her working notes in with her steps, open while she works", async () =
   const note = screen.getByText("PEA-M100HAA is the one. Checking specs and outdoor pairing.");
   expect(note.closest(".qt-msg")).toBeNull();
   expect(note.closest(".qt-fold")).toContainElement(screen.getByText("Searched your book: PEA"));
+  expect(fold).toHaveAttribute("aria-expanded", "true");
+});
+
+/* bug 121 (Isaac, 26 November 2026: "too much text displayed while
+   working"): while she works only her last three lines show, the rest
+   under "Working through it", which opens them all */
+it("shows only her last three lines while she works", async () => {
+  const tool = (id: number) => ({ id, turnId: "t1", kind: "tool", author: "tiff", at: "", body: { name: "search_book", label: "Searched your book", ok: true, said: `part ${id}` } });
+  (global as unknown as { fetch: unknown }).fetch = jest.fn(async () =>
+    respond({ ...thread, working: true, questions: {}, events: [{ id: 1, turnId: "t1", kind: "message", author: "u-isaac", at: "", body: { text: "Price it" } }, ...[2, 3, 4, 5, 6].map(tool)] })
+  );
+  render(<TiffPanel job="j" onChanged={jest.fn()} />);
+  expect(await screen.findByText("Searched your book: part 6")).toBeInTheDocument();
+  expect(screen.getByText("Searched your book: part 4")).toBeInTheDocument();
+  expect(screen.queryByText("Searched your book: part 3")).toBeNull();
+  const fold = screen.getByRole("button", { name: "Working through it 5 steps" });
+  expect(fold).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(fold);
+  expect(screen.getByText("Searched your book: part 2")).toBeInTheDocument();
   expect(fold).toHaveAttribute("aria-expanded", "true");
 });
 

@@ -1,0 +1,283 @@
+{
+  "case": {
+    "id": "clean-1001",
+    "job": "1001",
+    "lines": [
+      {
+        "optionIndex": 0,
+        "system": "Split",
+        "group": "Units",
+        "position": 1,
+        "name": "Indoor unit",
+        "code": "MSZ-AP50VGKD2-A2",
+        "supplierKey": null,
+        "kind": "unit",
+        "qty": 1,
+        "unit": "",
+        "costCents": 34242,
+        "sellCents": null,
+        "source": "said",
+        "why": "",
+        "duct": false,
+        "visit": null,
+        "estimate": false,
+        "id": "u-in",
+        "version": 1,
+        "updatedAt": "2026-11-01T00:00:00+00:00",
+        "updatedBy": "tiff"
+      },
+      {
+        "optionIndex": 0,
+        "system": "Split",
+        "group": "Units",
+        "position": 2,
+        "name": "Outdoor unit",
+        "code": "MUZ-AP50VGD2-A2",
+        "supplierKey": null,
+        "kind": "unit",
+        "qty": 1,
+        "unit": "",
+        "costCents": 101088,
+        "sellCents": null,
+        "source": "said",
+        "why": "",
+        "duct": false,
+        "visit": null,
+        "estimate": false,
+        "id": "u-out",
+        "version": 1,
+        "updatedAt": "2026-11-01T00:00:00+00:00",
+        "updatedBy": "tiff"
+      },
+      {
+        "optionIndex": 0,
+        "system": "Split",
+        "group": "Pipe, power and controls",
+        "position": 3,
+        "name": "PAIRED COIL 1/4+1/2X20M",
+        "code": "PC1412",
+        "supplierKey": null,
+        "kind": "material",
+        "qty": 5,
+        "unit": "m",
+        "costCents": 955,
+        "sellCents": null,
+        "source": "said",
+        "why": "",
+        "duct": false,
+        "visit": null,
+        "estimate": false,
+        "id": "pipe",
+        "version": 1,
+        "updatedAt": "2026-11-01T00:00:00+00:00",
+        "updatedBy": "tiff"
+      },
+      {
+        "optionIndex": 0,
+        "system": "Split",
+        "group": "Pipe, power and controls",
+        "position": 4,
+        "name": "ISOLATOR SMALL 2 POLE 20A IP56",
+        "code": "3421103-1",
+        "supplierKey": null,
+        "kind": "material",
+        "qty": 1,
+        "unit": "",
+        "costCents": 1615,
+        "sellCents": null,
+        "source": "said",
+        "why": "",
+        "duct": false,
+        "visit": null,
+        "estimate": false,
+        "id": "iso",
+        "version": 1,
+        "updatedAt": "2026-11-01T00:00:00+00:00",
+        "updatedBy": "tiff"
+      },
+      {
+        "optionIndex": 0,
+        "system": "Split",
+        "group": "Allowances",
+        "position": 5,
+        "name": "Decommissioning and removal of old system",
+        "code": null,
+        "supplierKey": null,
+        "kind": "material",
+        "qty": 1,
+        "unit": "",
+        "costCents": 0,
+        "sellCents": 30000,
+        "source": "said",
+        "why": "",
+        "duct": false,
+        "visit": null,
+        "estimate": false,
+        "id": "removal",
+        "version": 1,
+        "updatedAt": "2026-11-01T00:00:00+00:00",
+        "updatedBy": "tiff"
+      },
+      {
+        "optionIndex": 0,
+        "system": "Split",
+        "group": "Labour",
+        "position": 6,
+        "name": "Install: 2 people, 5 hours",
+        "code": null,
+        "supplierKey": null,
+        "kind": "labour",
+        "qty": 10,
+        "unit": "h",
+        "costCents": 11200,
+        "sellCents": null,
+        "source": "said",
+        "why": "",
+        "duct": false,
+        "visit": null,
+        "estimate": false,
+        "id": "labour",
+        "version": 1,
+        "updatedAt": "2026-11-01T00:00:00+00:00",
+        "updatedBy": "tiff"
+      }
+    ],
+    "proposal": {
+      "title": "Air conditioning replacement, split system",
+      "intro": "We'll remove the old split system and put a new 5 kW split in its place.",
+      "options": [
+        {
+          "summary": "A like-for-like 5 kW wall split, through the existing penetration.",
+          "areas": [
+            {
+              "name": "New system",
+              "items": [
+                "MSZ-AP50 5 kW indoor unit on the wall",
+                "MUZ-AP50 outdoor unit",
+                "Pipe, cable and isolator"
+              ]
+            },
+            {
+              "name": "Removal",
+              "items": [
+                "Recover the refrigerant and remove the old units"
+              ]
+            }
+          ],
+          "included": [
+            "The units listed",
+            "Removal of the old system",
+            "Commissioning and handover"
+          ]
+        }
+      ],
+      "notIncluded": [
+        "Switchboard upgrades"
+      ],
+      "choice": "one",
+      "payment": {
+        "preset": "domestic_small",
+        "stages": [
+          {
+            "when": "Deposit, on accepting",
+            "percent": 10
+          },
+          {
+            "when": "Balance, within 7 days of finishing",
+            "percent": 90
+          }
+        ]
+      },
+      "notes": [],
+      "updatedAt": "2026-11-01T00:00:00Z",
+      "approvedAt": null,
+      "approvedBy": null,
+      "typed": []
+    },
+    "names": [
+      "5 kW split replacing the old one"
+    ],
+    "facts": {
+      "business": "Example Air",
+      "client": "Hale, J.",
+      "site": "14 Example Street, Springfield"
+    },
+    "fits": [
+      {
+        "key": "pipe",
+        "state": "fitted",
+        "why": "The MUZ-AP50 connects 1/4 + 1/2"
+      },
+      {
+        "key": "removal",
+        "state": "not checked",
+        "why": ""
+      }
+    ],
+    "coolKw": {
+      "u-in": 5,
+      "u-out": 5
+    },
+    "fine": []
+  },
+  "plants": [
+    {
+      "id": "kw",
+      "from": "clean-1001",
+      "kind": "kw",
+      "slip": [
+        {
+          "op": "words",
+          "block": "work-0",
+          "find": "MSZ-AP50 5 kW",
+          "put": "MSZ-AP50 7.1 kW"
+        }
+      ],
+      "expect": {
+        "lineIds": [
+          "u-in"
+        ],
+        "blocks": [
+          "work-0"
+        ],
+        "words": "kW|cooling"
+      }
+    },
+    {
+      "id": "promised",
+      "from": "clean-1001",
+      "kind": "promised",
+      "slip": [
+        {
+          "op": "drop",
+          "lineId": "removal"
+        }
+      ],
+      "expect": {
+        "blocks": [
+          "work-0",
+          "included-0"
+        ],
+        "words": "remov"
+      }
+    },
+    {
+      "id": "twice",
+      "from": "clean-1001",
+      "kind": "twice",
+      "slip": [
+        {
+          "op": "copy",
+          "lineId": "iso",
+          "newId": "copy-1"
+        }
+      ],
+      "expect": {
+        "lineIds": [
+          "iso",
+          "copy-1"
+        ]
+      }
+    }
+  ]
+}

@@ -15,6 +15,7 @@
    Pure: the gate every edit and every stored row passes through. */
 
 import { sameVisit, visitHours, visitName, visitOf, type LineVisit } from "./line-visit";
+import { joinOf, type LineJoin } from "./design-join";
 
 export type LineKind = "unit" | "material" | "labour";
 export type LineUnit = "" | "m" | "h";
@@ -50,13 +51,24 @@ export type LineFields = {
       an estimate. And we can confirm that"): consumables priced from the
       business's own book when Quoting has no allowance set */
   estimate?: boolean;
+  /** the key of the choice this line is in, as the alternative that's in
+      the price (choices.ts); absent or null: in no choice. The lines in the
+      price stay rows, so every reader of the quote sees the build as it
+      stands (Isaac, 29 November 2026: "Yes, build it") */
+  choice?: string | null;
 };
+
+/** A choice's key: short, as a URL would carry it. */
+export const CHOICE_KEY = /^[a-z0-9-]{1,40}$/;
+export const choiceKeyOf = (v: unknown): string | null => (typeof v === "string" && CHOICE_KEY.test(v) ? v : null);
 
 export type QuoteLine = LineFields & {
   id: string;
   version: number;
   updatedAt: string;
   updatedBy: string;
+  /** a unit line's join to the job's design (design-units.ts); null: none yet */
+  design?: LineJoin | null;
 };
 
 export const MAX_OPTIONS = 20;
@@ -90,6 +102,7 @@ export function normaliseLine(raw: unknown): LineFields | null {
   const code = text(r.code, 80) || null;
   const supplier = text(r.supplierKey ?? r.supplier_key, 40) || null;
   const visit = r.kind === "labour" ? visitOf(r.visit) : null;
+  const choice = choiceKeyOf(r.choice);
   return {
     optionIndex: Math.min(MAX_OPTIONS - 1, Math.max(0, Math.round(opt))),
     system: text(r.system, MAX_SYSTEM),
@@ -109,6 +122,8 @@ export function normaliseLine(raw: unknown): LineFields | null {
     duct: (r.duct ?? false) === true,
     visit,
     estimate: r.estimate === true,
+    /* only where it's in one, so a line in no choice reads as it always has */
+    ...(choice ? { choice } : {}),
   };
 }
 
@@ -123,6 +138,7 @@ export function lineFromRow(row: unknown): QuoteLine | null {
     version: Math.max(1, Math.round(num(r.version) ?? 1)),
     updatedAt: typeof r.updated_at === "string" ? r.updated_at : "",
     updatedBy: typeof r.updated_by === "string" ? r.updated_by : "",
+    ...(joinOf(r.design_unit) ? { design: joinOf(r.design_unit) } : {}),
   };
 }
 
@@ -146,11 +162,13 @@ export function lineRow(f: LineFields) {
     duct: f.duct,
     visit: f.visit ?? null,
     estimate: f.estimate ?? false,
+    choice: f.choice ?? null,
   };
 }
 
 /** Two values of a field the same: a visit task for task, the rest as they are. */
-const same = (k: keyof LineFields, a: unknown, b: unknown) => (k === "visit" ? sameVisit(a as LineVisit | null, b as LineVisit | null) : a === b);
+const same = (k: keyof LineFields, a: unknown, b: unknown) =>
+  k === "visit" ? sameVisit(a as LineVisit | null, b as LineVisit | null) : k === "choice" ? (a ?? null) === (b ?? null) : a === b;
 
 /** A change to a line: only the fields it names, each made safe against the
     line as it stands. Returns the line as it would be, and what changed. */
@@ -160,6 +178,8 @@ export function applyPatch(line: LineFields, patch: unknown): { next: LineFields
   if (!merged) return null;
   /* a person setting the sell back to blank means "at the markup" */
   if ("sellCents" in p && (p.sellCents === null || p.sellCents === "")) merged.sellCents = null;
+  /* and a choice set to blank takes the line out of it */
+  if ("choice" in p && !choiceKeyOf(p.choice)) merged.choice = null;
   /* a line worked out task by task has its tasks' hours (normaliseLine), so
      a change is to a task; its name keeps its days, unless a person named it */
   if (merged.visit && !("name" in p) && line.visit && line.name === visitName(line.visit)) merged.name = visitName(merged.visit);

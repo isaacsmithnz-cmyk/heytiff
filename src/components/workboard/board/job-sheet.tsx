@@ -60,7 +60,7 @@ import { CertWizard } from "@/components/certs/cert-wizard";
 import { CERT_TITLE } from "@/lib/certs/mechanical";
 import { readComplianceChoices, readEmailDraft } from "@/app/actions/job-compliance";
 import { ourDocumentSendKey, paperLabel, paperMeta, type JobPaper } from "@/lib/compliance/papers";
-import { fileTypeForMime, type JobMediaItem } from "@/lib/workboard/job-media";
+import { fileTypeForMime, proposalPictures, type JobMediaItem } from "@/lib/workboard/job-media";
 import { todayInAu } from "@/lib/au-dates";
 import { JobMediaViewer, type ViewerAct } from "./job-media-viewer";
 import { DocumentsSend } from "./documents-send";
@@ -102,6 +102,9 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { JobPageHead } from "@/components/jobs/job-page-head";
 import { JobOverview } from "@/components/jobs/job-overview";
 import { JobScopeTab } from "@/components/jobs/job-scope-tab";
+import type { AskByEmail, AskGiven } from "@/components/jobs/job-asks";
+import { readAskEmail, sendAskEmail } from "@/app/actions/job-asks";
+import type { JobAsk } from "@/lib/jobs/job-asks";
 import { useFitHeight } from "@/components/jobs/use-fit-height";
 import type { EquipmentRow } from "@/lib/stock/stock";
 import { JobTrackerOnBilling } from "@/components/jobs/job-tracker";
@@ -1053,11 +1056,14 @@ export function JobSheet({
     media !== null &&
     picklist !== null;
   const scopeStampNow = scopeDue ? scopeStamp(story) : null;
+  /* an answer saved on To ask that the brief hasn't read is due a read too, once (join 3) */
+  const asksDueKey = record?.scope?.asksDue ? (record.scope.asks ?? []).map((a) => (a.answer ? `${a.key}@${a.answer.at}` : "")).join("|") : "";
   useEffect(() => {
     if (!cardId || !scopeStampNow || record === undefined || record === null || recordFailed) return;
-    if ((record.scope?.stamp === scopeStampNow && !record.scope.quoteDue) || scopeAsked.current === scopeStampNow || scopeInFlight.current) return;
+    const askKey = `${scopeStampNow}#${asksDueKey}`;
+    if ((record.scope?.stamp === scopeStampNow && !record.scope.quoteDue && !asksDueKey) || scopeAsked.current === askKey || scopeInFlight.current) return;
     const asked = scopeStampNow;
-    scopeAsked.current = asked;
+    scopeAsked.current = askKey;
     scopeInFlight.current = true;
     void fetch("/api/workboard/job-scope", {
       method: "POST",
@@ -1076,7 +1082,25 @@ export function JobSheet({
         scopeInFlight.current = false;
         if (alive.current) setScopeStuckAt(asked);
       });
-  }, [cardId, record, recordFailed, scopeStampNow]);
+  }, [cardId, record, recordFailed, scopeStampNow, asksDueKey]);
+  /* TAKE THE ANSWER (join 3, slice 4): an email filed since, with an ask
+     open, is read once for the asks it answers; the job's record says when */
+  const repliesAsked = useRef(false);
+  const repliesDue = !!record?.scope?.repliesDue;
+  useEffect(() => {
+    if (!cardId || !repliesDue || repliesAsked.current) return;
+    repliesAsked.current = true;
+    void fetch("/api/workboard/job-scope", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job: cardId, replies: true }),
+    })
+      .then((r) => r.json())
+      .then((res: { ok?: boolean; scope?: JobScopeRead | null }) => {
+        if (alive.current && res?.ok && res.scope) setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
+      })
+      .catch(() => {});
+  }, [cardId, repliesDue]);
   const scopeReading = !!record?.scope && !!scopeStampNow && record.scope.stamp !== scopeStampNow && scopeStuckAt !== scopeStampNow;
 
   const undoScope = async () => {
@@ -1105,6 +1129,49 @@ export function JobSheet({
     if (!alive.current) return;
     if (res.ok && res.scope) setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
     else setErr(res.reason ?? "That didn't save. Try again.");
+  };
+
+  /* TO ASK (join 3): an answer saved to one of the job's asks, or taken
+     back (null); the brief takes it at its next read, which the record's
+     asksDue asks for */
+  const keepAnswer = async (ask: JobAsk, given: AskGiven | null): Promise<boolean> => {
+    setErr(null);
+    const res = await fetch("/api/workboard/job-scope", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ job: cardId, ask: { key: ask.key, q: ask.q, who: ask.who, from: ask.from }, answer: given }),
+    })
+      .then((r) => r.json() as Promise<{ ok?: boolean; scope?: JobScopeRead | null; reason?: string }>)
+      .catch(() => ({ ok: false, scope: null, reason: "That didn't save. Try again." }));
+    if (!alive.current) return false;
+    if (res.ok && res.scope) {
+      setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
+      return true;
+    }
+    setErr(res.reason ?? "That didn't save. Try again.");
+    return false;
+  };
+  /* ASK THE ARCHITECT (join 3, slice 3): one email of a person's open asks,
+     sent only on Send; a manager's, as emailing the job's documents is */
+  const askByEmail: AskByEmail | undefined =
+    manage && cardId
+      ? {
+          load: (who) => readAskEmail(cardId, who).catch(() => null),
+          send: async (who, input) => {
+            const res = await sendAskEmail({ jobId: cardId, who, ...input }).catch(() => ({ ok: false as const, error: "The email didn't send. Try again in a minute." }));
+            if (!res.ok) return res.error;
+            if (alive.current && res.scope) setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
+            onToast(`Sent to ${input.to.join(", ")}`);
+            return null;
+          },
+        }
+      : undefined;
+  const answerAsk = async (ask: JobAsk, given: AskGiven): Promise<boolean> => {
+    const ok = await keepAnswer(ask, given);
+    /* Undo puts back what it said before: the earlier answer, or none */
+    const was = ask.answer ? { text: ask.answer.text, said: ask.answer.said, how: ask.answer.how } : null;
+    if (ok) onToast("Answered: the brief and the quote will have it", () => void keepAnswer(ask, was));
+    return ok;
   };
 
   const makeProject = () => {
@@ -1985,7 +2052,7 @@ export function JobSheet({
           materials={materials}
           ask={priceAsk}
           doc={page.doc ?? null}
-          photos={media ? media.photos.filter((m) => m.kind === "photo") : null}
+          photos={media ? proposalPictures(media) : null}
           onDocStage={setDocStage}
           onOpenPaper={(item) =>
             setViewer(media?.documents.some((d) => d.remoteId === item.remoteId) ? { kind: "paper", id: item.remoteId } : { kind: "page", item })
@@ -2717,6 +2784,9 @@ export function JobSheet({
                 busy={scopeBusy}
                 onUndo={undoScope}
                 onLeave={leaveScope}
+                onAnswer={cardId ? answerAsk : undefined}
+                asking={askByEmail}
+                zone={detail?.timezone ?? undefined}
                 onUpdate={
                   cardId
                     ? () => {

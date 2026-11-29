@@ -1,3 +1,4 @@
+import * as readers from "@/lib/fleet/readers";
 import {
   parseFinanceRead,
   parsePurchaseInvoice,
@@ -329,5 +330,25 @@ describe("parseServiceRecord", () => {
       summary: null,
       workDone: [],
     });
+  });
+});
+
+/* The API refuses a structured-output schema with more than 16 nullable or
+   union-typed fields (400), so a reader over that fails on every paper before
+   Tiff sees it: the rego certificate's had 19 (bug 147, Isaac, 29 November 2026). */
+describe("every reader's schema is one the API takes", () => {
+  const unions = (s: unknown): number => {
+    if (!s || typeof s !== "object") return 0;
+    const o = s as Record<string, unknown>;
+    const own = Array.isArray(o.type) || Array.isArray(o.anyOf) ? 1 : 0;
+    return own + Object.values(o).reduce<number>((n, v) => n + (Array.isArray(v) ? v.reduce<number>((m, x) => m + unions(x), 0) : unions(v)), 0);
+  };
+  it.each(Object.entries(readers).filter(([k]) => k.endsWith("_SCHEMA")))("%s has 16 unions or fewer", (_name, schema) => {
+    expect(unions(schema)).toBeLessThanOrEqual(16);
+  });
+
+  it("reads an empty text field as nothing", () => {
+    const r = readers.parseRegoCertificate({ plate: "", make: "", vin: "", expiresOn: "", issuer: "", year: null });
+    expect([r.plate, r.make, r.vin, r.expiresOn, r.issuer, r.year]).toEqual([null, null, null, null, null, null]);
   });
 });

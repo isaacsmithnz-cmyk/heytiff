@@ -30,11 +30,13 @@ export { CUSTOMER_WORDS };
 export type CustomerObject = "jobcontact" | "company" | "job";
 export type CustomerOp = "create" | "update" | "delete";
 
-/** A job contact's roles, as ServiceM8 stores them, and the words for each. */
+/** A job contact's roles, as ServiceM8 stores them, and the words for each.
+    No "Site Contact": ServiceM8 has none and refuses one (400), so a site
+    contact is a JOB contact (29 November 2026: Tiff's "the site contact on
+    3611 is…" was refused, the only one of 5,500 contacts ever so typed). */
 export const CONTACT_ROLES = [
   { type: "JOB", word: "Job contact" },
   { type: "BILLING", word: "Billing contact" },
-  { type: "Site Contact", word: "Site contact" },
   { type: "Property Manager", word: "Property manager" },
   { type: "Property Owner", word: "Property owner" },
   { type: "Tenant", word: "Tenant" },

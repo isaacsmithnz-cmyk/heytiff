@@ -59,6 +59,8 @@ jest.mock("@/lib/documents/file-on-job", () => ({ fileOnJob: jest.fn(async () =>
 /* the Overview's conversation read: nothing beyond the card's own record, unless a test says */
 const readJobConversation = jest.fn(async (): Promise<unknown> => null);
 jest.mock("@/app/actions/job-conversation", () => ({ readJobConversation: () => readJobConversation() }));
+/* Ask the architect (join 3, slice 3): its server action, never reached here */
+jest.mock("@/app/actions/job-asks", () => ({ readAskEmail: jest.fn(async () => null), sendAskEmail: jest.fn() }));
 jest.mock("@/app/actions/workboard", () => ({
   readMirrorJob: (...a: unknown[]) => readMirrorJob(...(a as [])),
   readClaim: (...a: unknown[]) => readClaim(...(a as [])),
@@ -625,12 +627,12 @@ describe("the customer, on Overview", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Edit customer" }));
     expect(await dialog.findByDisplayValue("Josh")).toBeInTheDocument();
     await userEvent.click(dialog.getByRole("combobox", { name: "Role" }));
-    await userEvent.click(screen.getByRole("option", { name: "Site contact" }));
+    await userEvent.click(screen.getByRole("option", { name: "Property owner" }));
     await userEvent.click(dialog.getByRole("button", { name: "Same as the site" }));
     await userEvent.click(dialog.getByRole("button", { name: "Save to ServiceM8" }));
     await waitFor(() => expect(saveCustomer).toHaveBeenCalled());
     const sent = saveCustomer.mock.calls[0]![1] as typeof form;
-    expect(sent.contacts[0]!.type).toBe("Site Contact");
+    expect(sent.contacts[0]!.type).toBe("Property Owner");
     expect(sent.billingAddress).toBe("Example Bay NSW 2029");
     await waitFor(() => expect(onToast).toHaveBeenCalledWith("Saved to ServiceM8. The card catches up within a minute."));
   });

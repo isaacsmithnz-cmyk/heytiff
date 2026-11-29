@@ -44,9 +44,16 @@ export function generateSummary(
   const belowRec = !belowBE && iGap != null && iGap > 2;
   const atRec = hasCurrentRates && !belowBE && !belowRec;
 
-  const criticalUtil = instUtil < 50 || svcUtil < 50;
-  const belowHealthy = !criticalUtil && (instUtil < 65 || svcUtil < 65);
-  const healthyUtil = instUtil >= 65 && svcUtil >= 65;
+  /* instUtil and svcUtil are each side's share of ALL paid hours, so they
+     add up to the billable share; each alone is never near 65% in a business
+     that does both, and the summary used to call that critically low on the
+     default figures. Judge the total, and only when it's measured: on the
+     guess there's nothing to report (Isaac, 29 November 2026). */
+  const billable = instUtil + svcUtil;
+  const measured = !calc.utilFromDefault;
+  const criticalUtil = measured && billable < 50;
+  const belowHealthy = measured && !criticalUtil && billable < 65;
+  const healthyUtil = measured && billable >= 65;
 
   const eofyRevenue = eofy?.revenue ?? 0;
   const eofyProfit = eofy?.operating_profit ?? 0;
@@ -60,6 +67,7 @@ export function generateSummary(
   const ptThreshold = settings?.payroll_tax_threshold || 1_200_000;
   const ptPct = ptThreshold > 0 ? calc.totalWages / ptThreshold * 100 : 0;
   const nearPT = !settings?.payroll_tax_enabled && ptPct >= 80;
+  const farBelowPT = ptPct < 80;
   const stateName = settings?.state || "your state";
   const isJuly = now.getMonth() === 6;
 
@@ -73,7 +81,7 @@ export function generateSummary(
     const lossPerHr = Math.abs(Math.round(iBEGap!));
     whereStand = `Your current install rate of $${ci}/hr is below the break-even rate of ${rate(calc.beInst)}/hr — every install hour currently costs the business approximately $${lossPerHr} more than it generates before any profit margin is applied.`;
     if (criticalUtil) {
-      whereStand += ` Low utilisation is compounding the problem: only ${instUtil.toFixed(1)}% of paid install hours are billed to jobs, pushing the break-even rate higher.`;
+      whereStand += ` Low billable time is compounding the problem: only ${billable.toFixed(1)}% of paid hours are billed to jobs, pushing the break-even rate higher.`;
     } else if (hasEofy && lastYearMargin != null) {
       whereStand += ` Last year the business made ${money(eofyProfit)} on ${money(eofyRevenue)} revenue — a ${lastYearMargin.toFixed(1)}% margin. Correcting the rates is the single highest-priority action.`;
     }
@@ -90,7 +98,7 @@ export function generateSummary(
       const comp = lastYearMargin >= targetMargin ? "above" : "approaching";
       whereStand += ` Last year's margin of ${lastYearMargin.toFixed(1)}% was ${comp} your ${targetMargin}% target — the business is tracking in the right direction.`;
     } else if (healthyUtil) {
-      whereStand += ` Utilisation is healthy at ${instUtil.toFixed(1)}% on install and ${svcUtil.toFixed(1)}% on service.`;
+      whereStand += ` Billable time is healthy at ${billable.toFixed(1)}% of paid hours.`;
     }
   }
 
@@ -102,12 +110,13 @@ export function generateSummary(
   if (belowRec && ci != null && rI != null) {
     attentionItems.push({ priority: 2, heading: "Rate increase to target", text: `Moving install from $${ci}/hr to ${rate(rI)}/hr${hasEofy && betterOff != null && betterOff > 0 ? ` would add approximately ${money(betterOff)} to this year's profit at last year's revenue volume` : ` would bring your margin to the ${targetMargin}% target`}. Give existing clients 30 days written notice and update your quoting software and job management system to reflect the new rate.` });
   }
+  // the rate falls as 1 / billable: a point more takes rate x (1 - b/(b+1))
+  const perPoint = billable > 0 ? Math.round((rI ?? 0) * (1 - billable / (billable + 1))) : 0;
   if (criticalUtil) {
-    const worstLabel = instUtil <= svcUtil ? `install (${instUtil.toFixed(1)}%)` : `service (${svcUtil.toFixed(1)}%)`;
-    attentionItems.push({ priority: belowBE ? 2 : 1, heading: "Utilisation critically low", text: `Billable time is well below the 65% healthy minimum — ${worstLabel} is the bigger concern. Every percentage point gained reduces the required rate by approximately $${Math.round((rI ?? 0) * 0.015)}/hr. Review job scheduling, quote-to-job conversion, and travel time between jobs. More timesheet history will also sharpen the utilisation picture.` });
+    attentionItems.push({ priority: belowBE ? 2 : 1, heading: "Billable time critically low", text: `Only ${billable.toFixed(1)}% of paid hours are billed to jobs, well below the 65% healthy minimum. Every percentage point gained reduces the required install rate by about $${perPoint}/hr. Review job scheduling, quote-to-job conversion, and travel time between jobs.` });
   }
   if (belowHealthy) {
-    attentionItems.push({ priority: 4, heading: "Utilisation below healthy threshold", text: `${instUtil < 65 ? `Install utilisation is ${instUtil.toFixed(1)}%` : `Service utilisation is ${svcUtil.toFixed(1)}%`} — below the 65% healthy minimum. Tightening scheduling and reducing non-billable time would allow a slightly lower rate for the same margin, or improve profitability at the current rate.` });
+    attentionItems.push({ priority: 4, heading: "Billable time below healthy threshold", text: `${billable.toFixed(1)}% of paid hours are billed to jobs, below the 65% healthy minimum. Tightening scheduling and reducing non-billable time would allow a slightly lower rate for the same margin, or improve profitability at the current rate.` });
   }
   if (labourGrowth != null && labourGrowth > 7) {
     attentionItems.push({ priority: 3, heading: "Staff costs growing above expectations", text: `Projected staff costs are up ${labourGrowth.toFixed(1)}% on last year — the main driver of this year's rate increase. If this reflects award wage increases or new hires, ensure your rates have been updated to match before the next round of quoting.` });
@@ -115,11 +124,8 @@ export function generateSummary(
   if (nearPT) {
     attentionItems.push({ priority: 5, heading: "Payroll tax threshold approaching", text: `Projected wages of ${money(calc.totalWages)} are ${Math.round(ptPct)}% of the ${stateName} payroll tax threshold (${money(ptThreshold)}). Payroll tax is currently off — enable it in Settings or speak to your accountant to ensure your rates cover a potential liability before it arrives.` });
   }
-  if (calc.weeksSubmitted < 4 && calc.hasStaff) {
-    attentionItems.push({ priority: 6, heading: "Limited timesheet data", text: `Only ${calc.weeksSubmitted} week${calc.weeksSubmitted !== 1 ? "s" : ""} of timesheet history — rates are using estimated utilisation rather than your actual billing pattern. Submit timesheets weekly and accuracy will improve automatically. Confidence reaches "Reliable" at 12 weeks.` });
-  }
   if (isJuly) {
-    attentionItems.push({ priority: 6, heading: "July award rate check", text: "Fair Work typically updates award rates in July. Check whether any staff wages have changed and update their records in People → Staff Records to keep your rates accurate." });
+    attentionItems.push({ priority: 6, heading: "July award rate check", text: "Fair Work typically updates award rates in July. Check whether any staff wages have changed and update them on their Team cards to keep your rates accurate." });
   }
   attentionItems.sort((a, b) => a.priority - b.priority);
 
@@ -131,7 +137,7 @@ export function generateSummary(
     workingItems.push(`Rates are above break-even — all cost categories are being covered and the business is trading profitably.`);
   }
   if (healthyUtil) {
-    workingItems.push(`Utilisation is healthy at ${instUtil.toFixed(1)}% install and ${svcUtil.toFixed(1)}% service — overhead burden per billable hour is well managed.`);
+    workingItems.push(`Billable time is healthy at ${billable.toFixed(1)}% of paid hours — overhead burden per billable hour is well managed.`);
   }
   if (calc.weeksSubmitted >= 24) {
     workingItems.push(`Timesheet data is highly accurate — ${calc.weeksSubmitted} weeks of history gives the engine a reliable picture of true labour costs and billing patterns.`);
@@ -147,11 +153,12 @@ export function generateSummary(
   if ((calc.instVehicle + calc.svcVehicle + calc.adminVehicle) > 0) {
     workingItems.push(`Fleet costs are captured and split correctly by driver allocation — vehicles are fully accounted for in your rates.`);
   }
-  if (!nearPT) {
+  /* Only when it's true: this used to be said whenever the warning above
+     wasn't, including with payroll tax on and the wages over the line. */
+  if (farBelowPT && calc.hasStaff) {
     workingItems.push(`Wages are well below the ${stateName} payroll tax threshold — no liability to factor in at current staffing levels.`);
-  }
-  if (workingItems.length === 0) {
-    workingItems.push("Keep submitting timesheets each week — as data accumulates the rates will sharpen and the insights here will become more specific to your business.");
+  } else if (calc.payrollTax > 0) {
+    workingItems.push(`Payroll tax of ${money(calc.payrollTax)} a year is built into your rates.`);
   }
 
   return { whereStand, attentionItems, workingItems, generatedAt: now.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" }) };

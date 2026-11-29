@@ -36,6 +36,8 @@
 
 import { suppliedWords, wholeSentences, type SuppliedScope } from "./supplied-scope";
 import type { StoryEntry } from "@/lib/workboard/job-story";
+import type { JobAsk } from "./job-asks";
+import type { Cover } from "@/lib/quotes/review-covers";
 
 /** One system, area by area: "First floor, front: ducted, a zone per room". */
 export type ScopeSystem = {
@@ -56,7 +58,10 @@ export type ScopeAdded = {
   /** Taken into this version of the quote by Update quote. */
   version?: number;
 };
-export type ScopeQuestion = { q: string; who: string };
+/** A question the record leaves open: who can answer it, and the sheet or
+    note it rests on ("A102"), "" where none is given (a brief written
+    before it said has none). */
+export type ScopeQuestion = { q: string; who: string; from?: string };
 /** What came in lately and what it did to the scope. */
 export type ScopeUpdate = { on: string; from: string; said: string };
 /** What someone took out with Undo: Tiff leaves it out until the record asks again. */
@@ -99,6 +104,14 @@ export type JobScopeRead = JobScope & {
   supplied?: SuppliedScope | null;
   /** When the supplied scope was last written. */
   suppliedAt?: string | null;
+  /** The job's To ask (job-asks.ts): the supplied scope's questions and the brief's, as one list, each with its answer. */
+  asks?: JobAsk[];
+  /** An answer's been saved that the brief hasn't read yet. */
+  asksDue?: boolean;
+  /** The supplied fine print as the quote's last check traced it, and when (Asked for, review-covers.ts). */
+  checked?: { at: string; covers: Cover[] } | null;
+  /** An email's been filed on the job since Tiff last read them for the asks they answer, and one's open (Take the answer). */
+  repliesDue?: boolean;
 };
 
 export type ScopeQuoted = { on: string; version: number };
@@ -143,8 +156,8 @@ export const SCOPE_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { q: { type: "string" }, who: { type: "string" } },
-        required: ["q", "who"],
+        properties: { q: { type: "string" }, who: { type: "string" }, from: { type: "string" } },
+        required: ["q", "who", "from"],
         additionalProperties: false,
       },
     },
@@ -191,8 +204,12 @@ export const SCOPE_SYSTEM_PROMPT =
   "`notOurs`: work the record puts with others (the builder, another trade), each short.\n\n" +
   "`clarify`: questions the record leaves open that change what goes in or what it costs, " +
   "each with `who` can answer it (\"Architect\", \"Builder\", \"Client\"), or \"\" when " +
-  "the record doesn't say. Drop a question the record has since answered. Ask only about " +
+  "the record doesn't say, and `from` the sheet or note it rests on, as a system's `from` " +
+  "names one (\"A102\"), or \"\". Drop a question the record has since answered. Ask only about " +
   "what goes in: never about a booking's time or who's attending.\n\n" +
+  "When you're handed what's been answered on the job, each answer is the person's word: put " +
+  "what it settles in the system it belongs to, with `from` as who said it and when (\"The " +
+  "architect, 28 Nov\"), and never ask it again in `clarify`.\n\n" +
   "`updates`: the newest things on the record that changed what's going in, newest first, at " +
   "most four: `on` is its day as the record gives it (\"Tue 27 Oct\"), `from` who or what " +
   "it came from (\"Sam Lee's note\", \"the builder's email\"), `said` what it did to the " +
@@ -234,6 +251,8 @@ export function scopePrompt(read: {
   quote?: { said: readonly string[]; proposal: string } | null;
   /** What the job was supplied with (supplied-scope.ts), for the brief to start from. */
   supplied?: SuppliedScope | null;
+  /** What's been answered on the job's To ask (job-asks.ts), in lines. */
+  answered?: string | null;
 }): string {
   /* a sent quote's scope carries its total: the writer never sees a priced line */
   const workDone = read.workDone?.split("\n").filter((l) => !/\$\s?\d/.test(l)).join("\n") || null;
@@ -249,6 +268,7 @@ export function scopePrompt(read: {
     read.setAside?.length ? `Taken out of this scope:\n${read.setAside.map((s) => `${s.on}: ${s.said}`).join("\n")}` : null,
     read.quote?.said.length ? `Said on the quote, oldest first:\n${read.quote.said.join("\n")}` : null,
     read.quote?.proposal ? `The proposal's words:\n${read.quote.proposal}` : null,
+    read.answered ? `Answered on the job, oldest first:\n${read.answered}` : null,
     `The job's record, newest first:\n${read.lines.join("\n")}`,
   ]
     .filter(Boolean)
@@ -282,7 +302,7 @@ export function scopeOf(raw: unknown): JobScope | null {
     .slice(0, MAX.added);
   const notOurs = list(r.notOurs).map((x) => str(x, MAX.line)).filter(Boolean).slice(0, MAX.notOurs);
   const clarify = list(r.clarify)
-    .map((x) => ({ q: str(obj(x).q, MAX.line), who: str(obj(x).who, MAX.short) }))
+    .map((x) => ({ q: str(obj(x).q, MAX.line), who: str(obj(x).who, MAX.short), ...(str(obj(x).from, MAX.short) ? { from: str(obj(x).from, MAX.short) } : {}) }))
     .filter((c) => c.q)
     .slice(0, MAX.clarify);
   const updates = list(r.updates)

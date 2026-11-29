@@ -5,14 +5,16 @@ import {
   stackDay,
   daysFit,
   daysFor,
+  firstNames,
+  freeOn,
   fillWord,
   hoursWord,
   fitOf,
   fitWord,
   lengthWord,
   listDays,
+  sameDays,
   stepDay,
-  weekLine,
   weekOf,
   workingDaysFrom,
   type DayBlock,
@@ -42,6 +44,8 @@ const blk = (startMin: number, endMin: number, over: Partial<DayBlock> = {}): Da
   endMin,
   with: [],
   kind: null,
+  street: null,
+  about: null,
   state: null,
   ...over,
 });
@@ -124,13 +128,21 @@ describe("is someone free for a held job's hours", () => {
 });
 
 describe("a person's line", () => {
-  it("counts the free hours of the working day", () => {
-    expect(dayLine({ blocks: [], away: [] })).toBe("Free all day");
-    expect(dayLine({ blocks: [blk(480, 600)], away: [] })).toBe("Free 6.5 h");
+  it("says Free with nothing on, and from when the rest of the working day is clear", () => {
+    expect(dayLine({ blocks: [], away: [] })).toBe("Free");
+    expect(dayLine({ blocks: [blk(420, 840)], away: [] })).toBe("Free from 2 pm");
+    expect(dayLine({ blocks: [blk(420, 750)], away: [] })).toBe("Free from 12:30 pm");
+    /* an hour clear at the end of the day says from when */
+    expect(dayLine({ blocks: [blk(420, 870)], away: [] })).toBe("Free from 2:30 pm");
+  });
+  it("counts the hours where the room is between bookings, and says nothing under an hour", () => {
+    /* 7 to 8 and 10 to 12 free, booked to the end of the day */
+    expect(dayLine({ blocks: [blk(480, 600, { key: "a" }), blk(720, 930, { key: "b" })], away: [] })).toBe("Free 3 h");
     expect(dayLine({ blocks: [blk(420, 930)], away: [] })).toBe("");
     /* under an hour free says nothing (Isaac, 22 October) */
     expect(dayLine({ blocks: [blk(420, 900)], away: [] })).toBe("");
-    expect(dayLine({ blocks: [blk(420, 870)], away: [] })).toBe("Free 1 h");
+  });
+  it("says time off in the business's own word", () => {
     expect(dayLine({ blocks: [], away: [{ key: "a", word: "Leave", startMin: 0, endMin: 1440, whole: true }] })).toBe("Leave");
   });
 });
@@ -154,8 +166,9 @@ describe("a job of several days against a person", () => {
   it("a day off the board is booked as free", () => {
     expect(daysFit(row, ["2026-11-02"]).free).toEqual(["2026-11-02"]);
   });
-  it("the week's line counts the free days", () => {
-    expect(weekLine(row)).toBe("2 days free");
+  it("a day's head counts who has nothing on and no time off", () => {
+    const other: PersonRow = { staffUuid: "o", name: "Olly Fake", days: row.days.map((d) => ({ day: d.day, blocks: [], away: [] })) };
+    expect([0, 1, 2].map((i) => freeOn([row, other], i))).toEqual([1, 2, 2]);
   });
 });
 
@@ -231,5 +244,60 @@ describe("everyone active has a row", () => {
       { uuid: "AB-1", name: "Alex Lorenz" },
       { uuid: "cd-2", name: "Isaac Smith" },
     ]);
+  });
+});
+
+describe("people whose board is the same share a column or a row (the calendar, 29 November 2026)", () => {
+  const person = (staffUuid: string, name: string, ...days: DayBlock[][]): PersonRow => ({ staffUuid, name, days: days.map((blocks, i) => ({ day: `2026-11-${27 + i}`, blocks, away: [] })) });
+  const on = (key: string, job: string, startMin: number, endMin: number) => blk(startMin, endMin, { key, jobUuid: job, number: job });
+
+  it("puts the people on one job for the same hours together, the largest team first, then the booked, then the free", () => {
+    const people = [
+      person("a", "Ava Fake", [on("a1", "3517", 420, 930)]),
+      person("b", "Ben Fake", [on("b1", "2472", 420, 900)]),
+      person("c", "Cal Fake", []),
+      person("d", "Dan Fake", [on("d1", "3517", 420, 930)]),
+      person("e", "Eli Fake", [on("e1", "9001", 600, 660)]),
+      person("f", "Fin Fake", [on("f1", "2472", 420, 900)]),
+      person("g", "Gus Fake", [on("g1", "3517", 420, 930)]),
+    ];
+    const groups = sameDays(people);
+    expect(groups.map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["a", "d", "g"], ["b", "f"], ["e"], ["c"]]);
+    expect(groups[0].key).toBe("a");
+    expect(firstNames(groups[0].rows.map((r) => r.name))).toBe("Ava, Dan and Gus");
+  });
+
+  it("keeps someone apart whose day differs by one booking, so nothing of theirs is hidden", () => {
+    const people = [
+      person("a", "Ava Fake", [on("a1", "3517", 420, 930)]),
+      person("b", "Ben Fake", [on("b1", "3517", 420, 930)]),
+      person("e", "Eli Fake", [on("e1", "3517", 420, 930), on("e2", "4000", 930, 990)]),
+    ];
+    expect(sameDays(people).map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["a", "b"], ["e"]]);
+  });
+
+  it("never groups the people with nothing booked, nor anyone with time off: each is their own", () => {
+    const off = { key: "t", word: "TAFE", startMin: 0, endMin: 1440, whole: true };
+    const people: PersonRow[] = [
+      person("a", "Ava Fake", []),
+      person("b", "Ben Fake", []),
+      { staffUuid: "c", name: "Cal Fake", days: [{ day: "2026-11-27", blocks: [on("c1", "3517", 420, 600)], away: [off] }] },
+      { staffUuid: "d", name: "Dan Fake", days: [{ day: "2026-11-27", blocks: [on("d1", "3517", 420, 600)], away: [off] }] },
+    ];
+    expect(sameDays(people).map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["c"], ["d"], ["a"], ["b"]]);
+  });
+
+  it("over a week, groups only the people whose every day is the same", () => {
+    const people = [
+      person("a", "Ava Fake", [on("a1", "3517", 420, 900)], [on("a2", "3517", 420, 900)]),
+      person("b", "Ben Fake", [on("b1", "3517", 420, 900)], [on("b2", "3517", 420, 900)]),
+      person("c", "Cal Fake", [on("c1", "3517", 420, 900)], []),
+    ];
+    expect(sameDays(people).map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["a", "b"], ["c"]]);
+  });
+
+  it("says a team's people by first name", () => {
+    expect(firstNames(["Ava Fake"])).toBe("Ava");
+    expect(firstNames(["Ava Fake", "Ben Fake"])).toBe("Ava and Ben");
   });
 });

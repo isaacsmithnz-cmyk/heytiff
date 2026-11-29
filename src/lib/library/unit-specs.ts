@@ -19,6 +19,12 @@ export type UnitSpec = {
   heating: string;
   power: string | null;
   breaker: string | null;
+  /** an outdoor's minimum power cable, its MCA and its most running current,
+      for Tiff (29 November 2026: asked a 5MXM100R2VMA's cable, she said the
+      book had none; the pack had 2.5 mm² all along). No spec card shows them. */
+  cable?: string | null;
+  mca?: string | null;
+  maxAmps?: string | null;
   pipes: string;
   indoorUnits: string | null;
   size: string;
@@ -72,6 +78,9 @@ function outdoor(u: OutdoorUnit, brand: string): UnitSpec {
     heating: kw(u.capacity_heat_kw),
     power: phaseWord(u.phase),
     breaker: u.breaker_a != null ? `${u.breaker_a} A` : null,
+    cable: u.min_cable_mm2 != null ? `${u.min_cable_mm2} mm² at least` : null,
+    mca: u.mca_a != null ? `${u.mca_a} A` : null,
+    maxAmps: u.max_amps_a != null ? `${u.max_amps_a} A` : null,
     pipes: `${mm(u.conn_liquid_mm)} liquid, ${mm(u.conn_gas_mm)} gas`,
     indoorUnits: u.max_idus != null ? `Up to ${u.max_idus}${ratio}` : u.ports != null ? `${u.ports} ports` : null,
     size: `${u.width_mm} x ${u.depth_mm} x ${u.height_mm} mm`,
@@ -128,6 +137,29 @@ export function matchUnits(packs: readonly DataPack[], query: string, limit = 4)
       if (seen.has(spec.key)) continue;
       seen.add(spec.key);
       hits.push({ spec, starts: m.startsWith(q) });
+    }
+  }
+  /* "PUMY 140" for PUMY-SP140VKMD2-A (29 November 2026: Tiff asked the
+     data books for a "PUMY 140", found none, and read the install manual
+     instead): with nothing holding the words whole, a model holding each
+     of them in order, letters and numbers apart. */
+  if (hits.length === 0) {
+    const parts = query.toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
+    if (parts.length >= 2 && parts.some((t) => /\d/.test(t))) {
+      const inOrder = (m: string) => {
+        let at = 0;
+        for (const t of parts) {
+          const i = m.indexOf(t, at);
+          if (i < 0) return false;
+          at = i + t.length;
+        }
+        return true;
+      };
+      for (const pack of packs) {
+        const brandName = (id: string) => pack.brands?.find((b) => b.id === id)?.name ?? id;
+        for (const u of pack.outdoor_units ?? []) if (inOrder(squash(u.model))) hits.push({ spec: outdoor(u, brandName(u.brand)), starts: squash(u.model).startsWith(parts[0]!) });
+        for (const u of pack.indoor_units ?? []) if (inOrder(squash(u.model))) hits.push({ spec: indoor(u, brandName(u.brand)), starts: squash(u.model).startsWith(parts[0]!) });
+      }
     }
   }
   return hits

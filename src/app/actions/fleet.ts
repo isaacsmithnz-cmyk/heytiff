@@ -13,7 +13,7 @@ import {
   INSURANCE_COVERS,
   odoEffect,
   odoRecompute,
-  odoRejection,
+  odoRejectionOn,
   PAYMENT_FREQUENCIES,
   RENEWAL_DOC_KIND,
   RENEWAL_EXPIRY_COLUMN,
@@ -207,9 +207,6 @@ export async function addLog(log: NewLog): Promise<FleetResult> {
   if (v.status === "offroad" && (log.kind === "fuel" || log.kind === "odo"))
     return { ok: false, error: "That vehicle is off the road — logging is paused." };
 
-  const rejection = odoRejection(v.odometer as number, log.odo);
-  if (rejection) return { ok: false, error: rejection };
-
   /* PAID FROM YOUR OWN POCKET means a reimbursement has to be raisable, and
      both of these are checked BEFORE anything is written — a log that saves
      and then silently fails to raise the claim leaves someone out of pocket
@@ -241,6 +238,25 @@ export async function addLog(log: NewLog): Promise<FleetResult> {
         )
       : ({ ok: true, columns: { gst: null, supplier_abn: null, logged_on: today } } as const);
   if (!tax.ok) return { ok: false, error: tax.error };
+
+  /* The odometer, held to the readings around the paper's own day: a
+     backdated docket's reading is checked against the logs before and after
+     it, not against where the vehicle is today. */
+  const day = tax.columns.logged_on;
+  const earlier = day < today && typeof log.odo === "number";
+  const around = earlier
+    ? (((
+        await supabaseAdmin
+          .from("vehicle_logs")
+          .select("odo, logged_on")
+          .eq("org_id", ctx.orgId)
+          .eq("vehicle_id", log.vehicleId)
+          .is("deleted_at", null)
+          .not("odo", "is", null)
+      ).data ?? []) as { odo: number | null; logged_on: string }[]).map((r) => ({ odo: r.odo === null ? null : Number(r.odo), day: String(r.logged_on) }))
+    : [];
+  const rejection = odoRejectionOn(log.odo, { day, today, current: v.odometer as number, logs: around });
+  if (rejection) return { ok: false, error: rejection };
 
   const { data: created, error } = await supabaseAdmin
     .from("vehicle_logs")
@@ -299,9 +315,13 @@ export async function addLog(log: NewLog): Promise<FleetResult> {
     }
   }
 
+  /* A service on an earlier day moves the cycle only where it is the latest
+     one: a docket from last month must not wind back a service logged since. */
+  const lastOn = typeof v.last_service_on === "string" ? v.last_service_on : null;
+  const latestService = log.kind !== "service" || !lastOn || day >= lastOn;
   const effect = odoEffect(
     { odometer: v.odometer as number, lastServiceOdo: v.last_service_odo as number },
-    log,
+    latestService ? log : { ...log, kind: "fuel" },
   );
   /* A service resets BOTH limits, so it re-anchors the date as well as the
      odometer — otherwise a serviced vehicle would stay overdue on time
@@ -312,7 +332,7 @@ export async function addLog(log: NewLog): Promise<FleetResult> {
     patch.odometer = effect.odometer;
     if (effect.lastServiceOdo !== undefined) patch.last_service_odo = effect.lastServiceOdo;
   }
-  if (log.kind === "service") patch.last_service_on = tax.columns.logged_on;
+  if (log.kind === "service" && latestService) patch.last_service_on = day;
   if (Object.keys(patch).length > 0) {
     await supabaseAdmin
       .from("vehicles")

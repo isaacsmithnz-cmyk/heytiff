@@ -80,7 +80,9 @@ jest.mock("@/app/actions/leave", () => ({
 }));
 jest.mock("@/app/actions/timepay", () => ({
   approveWeek: async (staff: string, period: string) => (asked.push(`approve sheet as ${await as()}: ${staff} ${period}`), { ok: true }),
-  sendBackWeek: async (staff: string, period: string, q: string) => (asked.push(`send back as ${await as()}: ${staff} ${period} "${q}"`), { ok: true }),
+  sendBackWeek: async (staff: string, period: string, q: string, days: string[] = []) =>
+    (asked.push(`send back as ${await as()}: ${staff} ${period} "${q}"${days.length ? ` about ${days.join(", ")}` : ""}`), { ok: true }),
+  undoSendBack: async (staff: string, period: string) => (asked.push(`undo send back as ${await as()}: ${staff} ${period}`), { ok: true }),
 }));
 
 const claim = (id: string, staffProfileId: string, over: Record<string, unknown> = {}) => ({
@@ -157,7 +159,7 @@ test("leave asked for and sheets sent, never your own, read as the token's perso
   const body = await (await call("GET", "auth0|isaac")).json();
   expect(body.leave.map((l: { id: string }) => l.id)).toEqual(["lr-1"]);
   expect(body.sheets).toEqual([
-    { staffId: "card-alex", name: "Alex Lorenz", period: { start: "2026-10-19", range: "19 to 25 Oct" }, worked: 17, normal: 16, ot: 1, ot2: 0, paidAbsence: 0 },
+    { staffId: "card-alex", name: "Alex Lorenz", period: { start: "2026-10-19", range: "19 to 25 Oct" }, worked: 17, normal: 16, ot: 1, ot2: 0, paidAbsence: 0, ready: false, toCheck: 1 },
   ]);
   expect(asked).toEqual(["read sheets as auth0|isaac@org-1: current", "read sheets as auth0|isaac@org-1: 2026-10-19"]);
 });
@@ -197,4 +199,28 @@ test("a claim is approved, or declined with its reason, by the web's own actions
   const r = await call("POST", "auth0|isaac", { do: "claim", id: "ec-1", decision: "decline", reason: "" });
   expect((await r.json()).error).toBe("Give a reason so they know what to fix.");
   expect((await call("POST", "auth0|alex", { do: "claim", id: "ec-1", decision: "approve" })).status).toBe(403);
+});
+
+const getAt = async (sub: string, qs: string) =>
+  GET(new Request(`https://go.hey-tiff.com/api/mobile/approvals?${qs}`, { headers: { authorization: `Bearer ${mint(sub)}` } }));
+
+test("a timesheet opens whole: its days, what to check on each, and its payroll split; never your own", async () => {
+  const r = await getAt("auth0|isaac", "staff=card-alex&period=2026-10-19");
+  expect(r.status).toBe(200);
+  const { sheet } = await r.json();
+  expect(sheet).toMatchObject({ staffId: "card-alex", name: "Alex Lorenz", status: "submitted", ready: false, toCheck: 1 });
+  expect(sheet.days.map((d: { date: string; checks: string[] }) => [d.date, d.checks])).toEqual([
+    ["2026-10-19", ["1 h time and a half"]],
+    ["2026-10-20", []],
+  ]);
+  expect(sheet.days[0].split).toEqual({ n: 8, o15: 1, o2: 0, forPayroll: 9.5 });
+  expect((await getAt("auth0|isaac", "staff=card-isaac&period=2026-10-19")).status).toBe(403);
+  expect((await getAt("auth0|isaac", "staff=card-alex&period=2026-11-30")).status).toBe(404);
+  expect((await getAt("auth0|isaac", "staff=card-alex")).status).toBe(400);
+});
+
+test("a send-back names its days, and Undo takes it back", async () => {
+  await call("POST", "auth0|isaac", { do: "sheet", staffId: "card-alex", period: "2026-10-19", decision: "send_back", question: "What ran over?", days: ["2026-10-19", 7] });
+  await call("POST", "auth0|isaac", { do: "sheet", staffId: "card-alex", period: "2026-10-19", decision: "undo" });
+  expect(asked).toEqual(['send back as auth0|isaac@org-1: card-alex 2026-10-19 "What ran over?" about 2026-10-19', "undo send back as auth0|isaac@org-1: card-alex 2026-10-19"]);
 });

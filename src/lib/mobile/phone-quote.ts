@@ -1,7 +1,9 @@
 import { answerWord, leftOn, priceWord } from "@/lib/quotes/quote-left";
+import { stopsAfterTurn } from "@/lib/quotes/session/stopped";
 import type { OptionPrice, QuotePrice } from "@/lib/quotes/quote-price-server";
 import { labourOf, unitsOf } from "@/lib/quotes/quote-sum";
 import { plainWords, type LinesProposal } from "@/lib/quotes/lines-proposal";
+import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset } from "@/lib/quotes/payment";
 import type { QuoteLine } from "@/lib/quotes/lines";
 import { stillUnknown } from "@/lib/quotes/lines-price";
 import { twinsOf } from "@/lib/quotes/line-twins";
@@ -70,6 +72,8 @@ export type LinesView = {
   sent: { trial: boolean; at?: string; by?: string } | null;
   proposal: LinesProposal | null;
   approved: boolean;
+  /** the business's payment terms by kind of job (Admin, Templates) */
+  paymentTerms?: Partial<Record<PaymentPreset, { label: string }>> | null;
 };
 
 export type Thread = { id: number; turnId: string | null; kind: string; author: string; body: Record<string, unknown>; at: string };
@@ -144,7 +148,8 @@ export function phoneTurns(events: readonly Thread[], names: Record<string, stri
   const open = new Set<number>();
   const seen = new Map<number, PhoneAsked>();
   const followed = new Set<number>();
-  for (const e of events) {
+  /* a Stop after the last of the work it stopped, as the web shows it (bug 139) */
+  for (const e of stopsAfterTurn(events)) {
     if (e.kind === "question") {
       const a = asked.get(e.id);
       if (a) {
@@ -338,7 +343,18 @@ export function phoneQuoteOf(view: LinesView, price: QuotePrice | null, events: 
     /** the job's card */
     state: wordOf({ working, accepted, sent: !!sent, approved: view.approved, asked, toPrice, money: view.money, lines: view.lines.length }),
     scope: scopeOf(events, view.lines, p?.notIncluded ?? []),
-    proposal: p && (p.title || p.intro) ? { title: p.title, intro: p.intro, notIncluded: p.notIncluded, stages: p.payment.stages } : null,
+    proposal:
+      p && (p.title || p.intro)
+        ? {
+            title: p.title,
+            intro: p.intro,
+            notIncluded: p.notIncluded,
+            stages: p.payment.stages,
+            /* the kind of job, one of three to press (the payment switch, 29 November 2026) */
+            payment: p.payment.preset,
+            kinds: PAYMENT_PRESET_KEYS.map((key) => ({ key, label: view.paymentTerms?.[key]?.label || PAYMENT_PRESETS[key].label })),
+          }
+        : null,
     approved: view.approved,
     marked: view.approved && p?.approvedAt ? { by: p.approvedBy ? nameOf(names, p.approvedBy) : null, at: p.approvedAt } : null,
     acceptedMark: accepted ? markOf(events, /accepted$/, names) : null,

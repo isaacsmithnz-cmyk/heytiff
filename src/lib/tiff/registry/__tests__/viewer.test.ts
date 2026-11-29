@@ -5,10 +5,16 @@
    permission checks do: no row, or an error, is no capabilities. */
 
 let membership: { data: unknown; error: unknown } = { data: null, error: null };
+let card: { data: unknown; error: unknown } = { data: null, error: null };
 jest.mock("@/lib/supabase-server", () => ({
   supabaseAdmin: {
-    from: () => ({
-      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => membership }) }) }),
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          eq: () =>
+            table === "staff_profiles" ? { limit: () => ({ maybeSingle: async () => card }) } : { maybeSingle: async () => membership },
+        }),
+      }),
     }),
   },
 }));
@@ -26,6 +32,14 @@ describe("viewerForUser", () => {
     expect(v.caps.has("workboard")).toBe(true);
     expect(v.caps.has("team")).toBe(true);
     expect(v.caps.has("financials")).toBe(false);
+  });
+
+  it("knows who \"me\" is by the name on their card, and none without one", async () => {
+    membership = { data: { role: "staff", permissions: null }, error: null };
+    card = { data: { id: "staff-1", first_name: "Sam", last_name: "Sample", full_name: null, preferred_name: null }, error: null };
+    expect((await viewerForUser("org-1", "auth0|u1")).name).toBe("Sam Sample");
+    card = { data: null, error: null };
+    expect((await viewerForUser("org-1", "auth0|u1")).name).toBeNull();
   });
 
   it("is no capabilities and no role without a membership", async () => {

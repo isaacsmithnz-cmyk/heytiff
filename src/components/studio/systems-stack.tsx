@@ -32,8 +32,10 @@ import type { TrayItem } from "@/lib/studio/builder";
 import { Switch } from "@/components/parts/tick";
 import { Icon } from "@/components/shell/icon";
 import { RACK_DRAG, type PlacingUnit } from "./canvas";
-import { StackDot, StackGroup, StackHead, StackRow, StackScreen } from "./stack";
+import { StackDot, StackGroup, StackHead, StackRow, StackScreen, StackSection } from "./stack";
 import { VariationButton } from "./variation-menu";
+import { nameForApart, type ApartFind } from "@/lib/studio/buildings";
+import { floorDisplayName } from "@/lib/studio/plans";
 
 const kwText = kwWords;
 const zonesWord = (n: number) => (n === 1 ? "1 zone" : `${n} zones`);
@@ -61,7 +63,16 @@ export function SystemsList({
   onLeaveOut,
   quoted = [],
   onAddQuoted,
+  apart = [],
+  onMakeBuilding,
+  onKeepApart,
+  onOpenBuildings,
 }: {
+  /** parts of a floor standing apart from the rest of it (buildings.ts) */
+  apart?: ApartFind[];
+  onMakeBuilding?: (f: ApartFind) => void;
+  onKeepApart?: (f: ApartFind) => void;
+  onOpenBuildings?: () => void;
   doc: DesignDocument;
   pack: DataPack | null;
   basis: SizingBasis;
@@ -99,6 +110,25 @@ export function SystemsList({
             <StackRow blue lead={<Lead icon="plus" />} name="Add to the design" onPress={() => onAddQuoted(o)} />
           </StackGroup>
         ))}
+      {/* WHAT THE PLANS HAVE THAT THE DESIGN HASN'T (the building mock, board 2):
+          a part of a floor standing apart, to be a building of its own */}
+      {onMakeBuilding &&
+        apart.map((f) => {
+          const floor = doc.floors.find((x) => x.id === f.floorId);
+          return (
+            <StackGroup key={`${f.floorId}:${f.zoneIds[0]}`}>
+              <StackRow wrap lead={<Lead icon="home" />} name={nameForApart(f)} sub={f.names.join(", ")} />
+              <StackRow wrap name={`On the house's ${floor ? floorDisplayName(floor) : "floor"}`} sub={`${f.apartM} m clear of the rest of it`} tone="look">
+                {onKeepApart ? (
+                  <button type="button" className="ds-stack-navact" onClick={() => onKeepApart(f)}>
+                    Keep it there
+                  </button>
+                ) : null}
+              </StackRow>
+              <StackRow blue lead={<Lead icon="plus" />} name="Make it a building" onPress={() => onMakeBuilding(f)} />
+            </StackGroup>
+          );
+        })}
       {doc.systems.length > 0 && (
         <StackGroup>
           {doc.systems.map((sys) => {
@@ -140,6 +170,7 @@ export function SystemsList({
       )}
       <StackGroup>
         <StackRow name="Zones" value={String(zones)} chevron onPress={onOpenRooms} />
+        {onOpenBuildings ? <StackRow name="Buildings" value={doc.buildings?.length ? String(doc.buildings.length + 1) : "House"} chevron onPress={onOpenBuildings} /> : null}
         <StackRow name="Options">
           <VariationButton doc={doc} onAddVariant={onAddVariant} onSwitchVariant={onSwitchVariant} onRenameVariant={onRenameVariant} />
         </StackRow>
@@ -200,11 +231,16 @@ export function SystemScreen({
   onArmPlace,
   onToggleZone,
   litRoomId = null,
+  quote = null,
 }: {
   doc: DesignDocument;
   pack: DataPack | null;
   basis: SizingBasis;
   systemId: string;
+  /** ON THE QUOTE (the units mock, board 4): the option that holds it, what
+      it comes to there (null without money), where the customer is, and
+      the quote to open; null while the job's quote hasn't got it */
+  quote?: { option: string; value: string | null; customer: string; href: string } | null;
   /** the zone picked on the plan while this system is open: its row lit */
   litRoomId?: string | null;
   /** its zones being picked: the zones with a switch each */
@@ -309,6 +345,15 @@ export function SystemScreen({
         {rows.zones.map(zoneRow)}
         <StackRow blue lead={<Lead icon="plus" />} name="Add zones" onPress={onAddZones} />
       </StackGroup>
+      {quote && (
+        <>
+          <StackSection>On the quote</StackSection>
+          <StackGroup>
+            <StackRow name={quote.option} value={quote.value ?? undefined} chevron onPress={() => window.open(quote.href, "_blank", "noopener")} />
+            <StackRow name="Customer" value={quote.customer} />
+          </StackGroup>
+        </>
+      )}
       <StackGroup>
         {hasAir && <StackRow name="Air" chevron onPress={onAir} />}
         <StackRow name="Install details" value={asked ? `${asked.answered} of ${asked.total}` : ""} chevron onPress={() => setInstallOpen(true)} />

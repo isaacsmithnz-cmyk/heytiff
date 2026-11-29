@@ -26,6 +26,8 @@ export type Viewer = {
   userId: string;
   /** staff_profiles.id, when they have a card. */
   staffId: string | null;
+  /** The name on their card, when it has one: who "me" is to Tiff. */
+  name?: string | null;
   role: Role | null;
   caps: ReadonlySet<Capability>;
   /** The workspace's clock, and its date on that clock. */

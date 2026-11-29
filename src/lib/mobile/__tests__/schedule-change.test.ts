@@ -75,7 +75,7 @@ jest.mock("@/lib/integrations/sm8-drain", () => ({
 import { sm8PressFromSession } from "@/lib/integrations/sm8-press";
 import { runSm8Writes } from "@/lib/integrations/sm8-writes";
 import { BOOKING_WORDS, localNow } from "@/lib/integrations/sm8-booking-plan";
-import { changeSchedule, type ScheduleChange } from "../schedule-change";
+import { SHIFT_MAX, changeSchedule, type ScheduleChange } from "../schedule-change";
 import { crewNotBooked } from "../schedule-crew";
 import type { MobileCtx } from "../auth";
 import type { PushMessage } from "../push";
@@ -372,6 +372,103 @@ describe("a swap, a time, a take off and a booking", () => {
     if (!answer.ok || !answer.undo) throw new Error("no undo");
     expect(await change(answer.undo, { tell: false })).toMatchObject({ ok: true, said: "Alex is off 9002" });
     expect(sm8.active(uuid)).toBe(false);
+  });
+});
+
+describe("bookings picked up on the web's Schedule and put down somewhere else (Isaac, 29 November 2026: \"also drag jobs to change timing\")", () => {
+  const live = () => [...sm8.activities.values()].filter((a) => a.active === 1).map((a) => [a.staffUuid, a.jobUuid, a.start, a.end]).sort();
+
+  it("one booking to a new time on someone else: booked there, the old one off, both told, and its Undo puts it back", async () => {
+    booked(SAM_ON_OTHER, OTHER_JOB, SAM_SM8, at(TOMORROW, "08:00"), at(TOMORROW, "12:00"));
+    const answer = await change({ do: "shift", bookings: [{ activity: SAM_ON_OTHER, to: ALEX_SM8, start: at(TOMORROW, "13:00"), end: at(TOMORROW, "15:00") }] });
+    expect(answer).toMatchObject({ ok: true, state: "sent", said: "Alex is on 9002 1:00 to 3:00 now" });
+    expect(live()).toEqual([[ALEX_SM8, OTHER_JOB, at(TOMORROW, "13:00"), at(TOMORROW, "15:00")]]);
+    /* Sam pressed it: only Alex hears */
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push.mock.calls[0]).toEqual([ORG, ["staff-alex"], expect.objectContaining({ title: "Sam Tester booked you on 9002" })]);
+    const newUuid = creates()[0]!.remote_uuid as string;
+    expect(answer.ok && answer.undo).toEqual({ do: "shift", bookings: [{ activity: newUuid, to: SAM_SM8, start: at(TOMORROW, "08:00"), end: at(TOMORROW, "12:00") }] });
+
+    sync();
+    if (!answer.ok || !answer.undo) throw new Error("no undo");
+    expect(await change(answer.undo, { tell: false })).toMatchObject({ ok: true, state: "sent", said: "Sam is on 9002 8:00 to 12:00 now" });
+    expect(live()).toEqual([[SAM_SM8, OTHER_JOB, at(TOMORROW, "08:00"), at(TOMORROW, "12:00")]]);
+  });
+
+  it("a team's booking moves together in one press, and its Undo puts each of them back", async () => {
+    booked(ALEX_ON_JOB, JOB, ALEX_SM8, at(TOMORROW, "07:00"), at(TOMORROW, "11:00"));
+    booked(SAM_ON_OTHER, JOB, SAM_SM8, at(TOMORROW, "07:00"), at(TOMORROW, "11:00"));
+    const answer = await change({
+      do: "shift",
+      bookings: [
+        { activity: ALEX_ON_JOB, start: at(TOMORROW, "11:00"), end: at(TOMORROW, "15:00") },
+        { activity: SAM_ON_OTHER, start: at(TOMORROW, "11:00"), end: at(TOMORROW, "15:00") },
+      ],
+    });
+    expect(answer).toMatchObject({ ok: true, state: "sent", said: "2 people are on 9001 11:00 to 3:00 now" });
+    expect(live()).toEqual(
+      [
+        [ALEX_SM8, JOB, at(TOMORROW, "11:00"), at(TOMORROW, "15:00")],
+        [SAM_SM8, JOB, at(TOMORROW, "11:00"), at(TOMORROW, "15:00")],
+      ].sort()
+    );
+    /* one settle for what's booked and one for what comes off, however many moved */
+    expect(mockSettle).toHaveBeenCalledTimes(2);
+    expect(push.mock.calls.map((c) => c[2].title)).toEqual(["Sam Tester changed your time on 9001"]);
+    sync();
+    if (!answer.ok || !answer.undo) throw new Error("no undo");
+    expect(answer.undo).toMatchObject({ do: "shift", bookings: [{ to: ALEX_SM8, start: at(TOMORROW, "07:00") }, { to: SAM_SM8, start: at(TOMORROW, "07:00") }] });
+    expect(await change(answer.undo, { tell: false })).toMatchObject({ ok: true, state: "sent" });
+    expect(live()).toEqual(
+      [
+        [ALEX_SM8, JOB, at(TOMORROW, "07:00"), at(TOMORROW, "11:00")],
+        [SAM_SM8, JOB, at(TOMORROW, "07:00"), at(TOMORROW, "11:00")],
+      ].sort()
+    );
+  });
+
+  it("another day says the day, and a longer booking at the same start takes the old one's place", async () => {
+    const later = day(3);
+    const named = new Date(`${later}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+    booked(ALEX_ON_JOB, JOB, ALEX_SM8, at(TOMORROW, "07:00"), at(TOMORROW, "09:00"));
+    expect(await change({ do: "shift", bookings: [{ activity: ALEX_ON_JOB, start: at(TOMORROW, "07:00"), end: at(TOMORROW, "11:00") }] }, { tell: false })).toMatchObject({ ok: true, state: "sent" });
+    expect(live()).toEqual([[ALEX_SM8, JOB, at(TOMORROW, "07:00"), at(TOMORROW, "11:00")]]);
+    sync();
+    const longer = creates()[0]!.remote_uuid as string;
+    expect(await change({ do: "shift", bookings: [{ activity: longer, start: at(later, "07:00"), end: at(later, "11:00") }] })).toMatchObject({
+      ok: true,
+      said: `Alex is on 9001 ${named} 7:00 to 11:00 now`,
+    });
+    expect(push.mock.calls[0]![2]).toMatchObject({ title: `Sam Tester moved your visit to 9001 to ${named}` });
+  });
+
+  it("refuses, before anything is queued: nowhere new, no one working, a job that can't be booked, the same booking twice, none and too many", async () => {
+    booked(SAM_ON_OTHER, OTHER_JOB, SAM_SM8, at(TOMORROW, "08:00"), at(TOMORROW, "12:00"));
+    const there = { activity: SAM_ON_OTHER, start: at(TOMORROW, "08:00"), end: at(TOMORROW, "12:00") };
+    const later = { activity: SAM_ON_OTHER, start: at(TOMORROW, "09:00"), end: at(TOMORROW, "13:00") };
+    expect(await change({ do: "shift", bookings: [there] })).toMatchObject({ ok: false, error: "That's where it is already." });
+    expect(await change({ do: "shift", bookings: [later, later] })).toMatchObject({ ok: false });
+    expect(await change({ do: "shift", bookings: [] })).toMatchObject({ ok: false });
+    expect(await change({ do: "shift", bookings: Array.from({ length: SHIFT_MAX + 1 }, () => later) })).toMatchObject({ ok: false });
+    expect(await change({ do: "shift", bookings: [{ ...later, end: at(day(2), "13:00") }] })).toMatchObject({ ok: false });
+    (fake.db.sm8_staff as Row[]).find((r) => r.uuid === ALEX_SM8)!.active = 0;
+    expect(await change({ do: "shift", bookings: [{ ...later, to: ALEX_SM8 }] })).toMatchObject({ ok: false });
+    (fake.db.sm8_jobs as Row[]).find((r) => r.uuid === OTHER_JOB)!.status = "Completed";
+    expect(await change({ do: "shift", bookings: [later] })).toMatchObject({ ok: false });
+    expect(writes()).toHaveLength(0);
+    expect(live()).toEqual([[SAM_SM8, OTHER_JOB, at(TOMORROW, "08:00"), at(TOMORROW, "12:00")]]);
+  });
+
+  it("a booking you made from HeyTiff keeps the rule a change of time has: the same start is refused, a new start goes", async () => {
+    expect(await change({ do: "book", staff: ALEX_SM8, job: JOB, start: at(TOMORROW, "07:00"), end: at(TOMORROW, "09:00") }, { tell: false })).toMatchObject({ ok: true, state: "sent" });
+    sync();
+    const mine = creates()[0]!.remote_uuid as string;
+    expect(await change({ do: "shift", bookings: [{ activity: mine, start: at(TOMORROW, "07:00"), end: at(TOMORROW, "11:00") }] })).toMatchObject({
+      ok: false,
+      error: "Change the start as well, or take them off and book them again.",
+    });
+    expect(await change({ do: "shift", bookings: [{ activity: mine, start: at(TOMORROW, "09:00"), end: at(TOMORROW, "11:00") }] }, { tell: false })).toMatchObject({ ok: true, state: "sent" });
+    expect(live()).toEqual([[ALEX_SM8, JOB, at(TOMORROW, "09:00"), at(TOMORROW, "11:00")]]);
   });
 });
 

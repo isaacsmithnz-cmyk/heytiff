@@ -47,6 +47,8 @@ export type TurnDeps = {
       lost its hold on the session (another took it), so it stops. */
   save: (state: SessionState, events: EventDraft[], spentUsd: number) => Promise<boolean>;
   effort?: Effort;
+  /** A person's Stop: the call in flight is let go, no tool after it runs,
+      and the turn ends where it is, saved (STOP_NOTE). */
   signal?: AbortSignal;
   /** As she goes to answer, what sends her back once with what she missed
       (send-back.ts), given the person's message and the tools run this turn. */
@@ -84,6 +86,13 @@ export const CAP_NOTE =
   "That's all the looking and changing this turn has room for. Answer now with what you have: what's on the quote, what you found, and what you didn't get to, so they can say carry on.";
 /** What the thread says when the cap round still comes back with no words. */
 export const CAP_EMPTY = "I ran out of steps before I could answer. What I'd done is kept: say carry on.";
+
+/** Said to her where a person stopped her, so the next turn knows (bug 139,
+    Isaac, 27 November 2026: "no way to stop tiff mid task"). */
+export const STOP_NOTE =
+  "They stopped you here, before you'd finished. What you'd changed before that is on the quote as it stands; don't carry on with the rest unless they ask.";
+/** A call of hers a Stop came before: answered, so the conversation stays one the API takes back. */
+export const STOPPED_CALL = "Not done: they stopped you before this ran.";
 
 /** The request's messages with the cap note on the last of them, a user's. */
 export function withCapNote(messages: readonly Msg[]): Msg[] {
@@ -202,7 +211,7 @@ export function settled(state: SessionState): SessionState {
   return last?.role === "assistant" && last.content.some(isToolUse) ? { ...state, messages: state.messages.slice(0, -1) } : state;
 }
 
-export type TurnEnd = { state: SessionState; spentUsd: number; ended: "done" | "cap" | "error" | "lost" };
+export type TurnEnd = { state: SessionState; spentUsd: number; ended: "done" | "cap" | "error" | "lost" | "stopped" };
 
 export async function runTurn(start: SessionState, message: string, deps: TurnDeps): Promise<TurnEnd> {
   /* a session left with calls unanswered (one saved before that was fixed) is
@@ -222,6 +231,14 @@ export async function runTurn(start: SessionState, message: string, deps: TurnDe
     else spent += usd;
   };
   const usage = (): EventDraft => ({ kind: "usage", author: "tiff", body: { usd: priced ? Math.round(spent * 10000) / 10000 : null, rounds, models: [...models] } });
+  const stopping = () => deps.signal?.aborted === true;
+  /* STOPPED: what she'd done is kept with what it cost, and she's told
+     where she was stopped; the thread already says so (the person's Stop) */
+  const stopNow = async (at: SessionState, events: EventDraft[]): Promise<TurnEnd> => {
+    const kept = { ...at, messages: withMessage(at.messages, STOP_NOTE) };
+    await save(kept, [...events, usage()], spent).catch(() => false);
+    return { state: kept, spentUsd: spent, ended: "stopped" };
+  };
 
   try {
     const at = foldPoint(state.messages);
@@ -233,7 +250,7 @@ export async function runTurn(start: SessionState, message: string, deps: TurnDe
     if (!(await save(state, [], spent))) return { state, spentUsd: spent, ended: "lost" };
 
     for (let round = 0; round <= MAX_ROUNDS; round++) {
-      if (deps.signal?.aborted) return { state, spentUsd: spent, ended: "error" };
+      if (stopping()) return await stopNow(state, []);
       const atCap = round === MAX_ROUNDS || (deps.answerBy != null && round > 0 && (deps.now ?? Date.now)() >= deps.answerBy);
       rounds++;
       const reply = await deps.model(
@@ -279,6 +296,11 @@ export async function runTurn(start: SessionState, message: string, deps: TurnDe
          a failure goes back to her as words, to say or put right */
       const results: ToolResultBlock[] = [];
       for (const call of calls) {
+        /* stopped: none after this runs; each still gets its answer */
+        if (stopping()) {
+          results.push({ type: "tool_result", tool_use_id: call.id, content: STOPPED_CALL, is_error: true });
+          continue;
+        }
         ran.push(call.name);
         deps.live?.({ tool: call.name, text: "" });
         const out = await deps.runTool(call.name, call.input ?? {}).catch((): ToolOutcome => ({ ok: false, error: "That couldn't be done just now.", label: call.name }));
@@ -296,10 +318,13 @@ export async function runTurn(start: SessionState, message: string, deps: TurnDe
         });
       }
       state = { ...state, messages: [...state.messages, { role: "user", content: results }] };
+      if (stopping()) return await stopNow(state, events);
       if (!(await save(state, events, spent))) return { state, spentUsd: spent, ended: "lost" };
     }
     return { state, spentUsd: spent, ended: "cap" };
   } catch (err) {
+    /* the call in flight let go by a Stop: stopped, not failed */
+    if (stopping()) return await stopNow(settled(state), []);
     console.error("[quote-session] turn failed:", err);
     state = settled(state);
     await save(state, [{ kind: "error", author: "tiff", body: { message: FAILED } }, usage()], spent).catch(() => false);

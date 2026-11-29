@@ -31,7 +31,7 @@ import { requestLeave, cancelLeave } from "@/app/actions/leave";
 import { addLog, deleteLog } from "@/app/actions/fleet";
 import { addSiteNote, removeSiteNote } from "@/app/actions/site-notes";
 import { readCustomerForEdit, saveCustomer } from "@/app/actions/job-customer";
-import { STATUS_WORDS, clock, linesWords, shortDay, skillWho, type ProposedSkill, type SkillLine, type SkillMade } from "./note-skills";
+import { STATUS_WORDS, clock, linesWords, spanWords, shortDay, skillWho, type ProposedSkill, type SkillLine, type SkillMade } from "./note-skills";
 import type { NoteReceipt } from "./note-cost";
 import { jobHref } from "@/lib/shell/links";
 import { isStarred, setStar } from "@/lib/jobs/job-stars";
@@ -78,6 +78,11 @@ export function instantIn(day: string, hhmm: string, tz: string): string {
     .reduce<Record<string, string>>((m, p) => ({ ...m, [p.type]: p.value }), {});
   const seen = Date.parse(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:00Z`);
   return new Date(guess - (seen - guess)).toISOString();
+}
+
+/** An instant's HH:MM in the account's zone. */
+export function wallTime(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }
 
 const jobOf = (target: SkillTarget): string | null => (target.kind === "job" && target.id ? target.id : null);
@@ -129,8 +134,10 @@ export async function doSkill(
     case "time_on_job": {
       if (!job) return said(NO_JOB);
       const tz = (await getSm8Timezone(ctx.orgId)) ?? "Australia/Sydney";
-      const from = instantIn(o.today, s.from, tz);
-      const until = instantIn(o.today, s.until, tz);
+      /* only how long: it ends as it's said, to the minute */
+      const now = Math.floor(Date.now() / 60_000) * 60_000;
+      const from = s.from ? instantIn(o.today, s.from, tz) : new Date(now - (s.minutes ?? 0) * 60_000).toISOString();
+      const until = s.from ? instantIn(o.today, s.until, tz) : new Date(now).toISOString();
       const press = ctx.press;
       const r = await addStint(await mobileCtx(ctx), job, from, until, Date.now(), press);
       if (!r.ok) return said(`Your time wasn't added: ${r.error}`);
@@ -144,7 +151,8 @@ export async function doSkill(
         .limit(1)
         .maybeSingle();
       const id = (data as { id: string } | null)?.id ?? null;
-      return made(`Your time is on${o.jobLabel ? ` ${o.jobLabel}` : " the job"} today, ${clock(s.from)} to ${clock(s.until)}.`, id ? { do: "stint", id } : null);
+      const span = s.from ? `${clock(s.from)} to ${clock(s.until)}` : `${spanWords(s.minutes ?? 0)}, ${clock(wallTime(from, tz))} to ${clock(wallTime(until, tz))}`;
+      return made(`Your time is on${o.jobLabel ? ` ${o.jobLabel}` : " the job"} today, ${span}.`, id ? { do: "stint", id } : null);
     }
 
     case "job_status": {
@@ -261,7 +269,10 @@ export async function doSkill(
         ...now.form,
         contacts: [...now.form.contacts, { uuid: null, first: first ?? "", last: rest.join(" "), mobile, phone: mobile ? "" : s.phone, email: s.email, type: contactType(s.role) }],
       });
-      return r.ok ? said(`${s.name} is a contact on the job${r.waiting ? ", on its way to ServiceM8" : ""}.`) : said(`${s.name} wasn't added: ${r.error}`);
+      if (!r.ok) return said(`${s.name} wasn't added: ${r.error}`);
+      /* a contact ServiceM8 refused isn't one (29 November 2026: "Tess is a contact on the job" over a 400) */
+      if (!r.saved && !r.waiting) return said(`${s.name} wasn't added: ${r.failed[0] ?? "ServiceM8 refused the change."}`);
+      return said(`${s.name} is a contact on the job${r.waiting ? ", on its way to ServiceM8" : ""}.`);
     }
 
     case "quote_add":
@@ -335,7 +346,7 @@ function contactType(role: string): string {
   if (/owner/.test(r)) return "Property Owner";
   if (/manager|agent/.test(r)) return "Property Manager";
   if (/bill|account/.test(r)) return "BILLING";
-  if (/site|builder|super/.test(r)) return "Site Contact";
+  /* a site contact, a builder or a super is ServiceM8's JOB contact: it has no other */
   return "JOB";
 }
 

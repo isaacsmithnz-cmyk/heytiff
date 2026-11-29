@@ -8,18 +8,20 @@ const maybeSingle = jest.fn();
 const upsert = jest.fn(async () => ({ error: null }));
 const update = jest.fn();
 const guarded = jest.fn();
-const whereUpdate = { eq: (...a: unknown[]) => (guarded(...a), whereUpdate), select: async () => updated() };
+const whereUpdate = { eq: (...a: unknown[]) => (guarded(...a), whereUpdate), is: (...a: unknown[]) => (guarded(...a), whereUpdate), select: async () => updated() };
 const updated = jest.fn();
 jest.mock("@/lib/supabase-server", () => ({
   supabaseAdmin: {
     from: () => ({
-      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle, limit: () => ({ maybeSingle: hasLines }) }) }) }),
+      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle, limit: () => ({ maybeSingle: hasLines }), in: () => ({ order: () => ({ limit: async () => ({ data: filed() }) }) }) }) }) }),
       upsert,
       update: (change: unknown) => (update(change), whereUpdate),
     }),
   },
 }));
 const hasLines = jest.fn(async () => ({ data: { id: "l-1" } }));
+/* the emails filed on the job (Take the answer): none unless a test says */
+const filed = jest.fn((): unknown[] => []);
 jest.mock("@/lib/quotes/lines-job-server", () => ({ readByHand: async () => ({ proposal: null }) }));
 const readJobStoryForSummary = jest.fn();
 jest.mock("../all-jobs-query", () => ({ resolveJobCard: async (_o: string, id: string) => ({ parentRemoteId: id }) }));
@@ -29,7 +31,8 @@ jest.mock("../job-summary", () => ({ readJobStoryForSummary: (...a: unknown[]) =
 const suppliedNow = jest.fn();
 jest.mock("@/lib/jobs/supplied-scope-server", () => ({ suppliedNow: (...a: unknown[]) => suppliedNow(...a) }));
 
-import { refreshJobScope, takeOffQuoteRail, undoJobScope } from "../job-scope-server";
+import { answerJobAsk, readReplies, refreshJobScope, takeOffQuoteRail, undoJobScope } from "../job-scope-server";
+import { asksStamp } from "@/lib/jobs/job-asks";
 import { scopeStamp } from "@/lib/jobs/job-scope";
 import type { StoryEntry } from "../job-story";
 
@@ -248,5 +251,84 @@ describe("what the job was supplied with", () => {
     const { create, client: c } = client();
     expect(await refreshJobScope("org", "j-1", c)).toMatchObject({ ok: true, wrote: false, scope: { supplied: SUPPLIED } });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("an answer on the job's To ask (join 3)", () => {
+  const Q = "Is it ducted or split?";
+  const ANSWER = { text: "Ducted.", said: "Architect", how: "call", at: "2026-11-28T03:00:00.000Z", by: "Sam" };
+  const KEPT = [{ key: "ducted split", q: Q, who: "Architect", from: "", answer: ANSWER }];
+  const asked = { ...BRIEF, clarify: [{ q: Q, who: "Architect" }] };
+
+  it("keeps the answer apart from the brief, guarded by when the asks were last written", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP }) });
+    const res = await answerJobAsk("org", "j-1", { key: "ducted split", q: Q, who: "Architect", from: "" }, ANSWER as never);
+    expect(res.ok).toBe(true);
+    const change = update.mock.calls[0][0] as { asks: unknown[]; brief?: unknown };
+    expect(change.asks).toEqual(KEPT);
+    expect(change).not.toHaveProperty("brief");
+    expect(guarded).toHaveBeenCalledWith("asks_at", null);
+  });
+
+  it("says so when someone else answered meanwhile", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, asks: KEPT, asks_at: "2026-11-28T03:00:00.000Z" }) });
+    updated.mockResolvedValue({ data: [], error: null });
+    expect(await answerJobAsk("org", "j-1", KEPT[0], null)).toEqual({ ok: false, reason: "The asks have just changed. Have another look." });
+    expect(guarded).toHaveBeenCalledWith("asks_at", "2026-11-28T03:00:00.000Z");
+  });
+
+  it("shows the ask answered, and the brief due to read it", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP, asks: KEPT }) });
+    const { create, client: c } = client();
+    /* the story hasn't moved: the answer alone has the brief read again */
+    const res = await refreshJobScope("org", "j-1", c);
+    expect(create).toHaveBeenCalledTimes(1);
+    const prompt = (create.mock.calls[0] as unknown as [{ messages: { content: string }[] }])[0].messages[0].content;
+    expect(prompt).toContain("Answered on the job, oldest first:\n- Is it ducted or split? Answer: Ducted. (Architect, by phone, Sat 28 Nov)");
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ asks_stamp: asksStamp(KEPT as never) }));
+    expect(res.ok && res.scope?.asksDue).toBe(false);
+  });
+
+  it("costs no read once the brief has read every answer", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP, asks: KEPT, asks_stamp: asksStamp(KEPT as never) }) });
+    const { create, client: c } = client();
+    const res = await refreshJobScope("org", "j-1", c);
+    expect(create).not.toHaveBeenCalled();
+    expect(res.ok && res.scope?.asks).toEqual([expect.objectContaining({ q: Q, source: "brief", answer: ANSWER })]);
+    expect(res.ok && res.scope?.asksDue).toBe(false);
+  });
+});
+
+describe("take the answer (join 3, slice 4)", () => {
+  const Q = "Which PWD gets 20 L/s?";
+  const asked = { ...BRIEF, clarify: [{ q: Q, who: "Architect" }] };
+  const EMAIL = { id: "e1", received_at: "2026-12-01T23:00:00.000Z", subject: "Re: Job 3570", body: "PWD 1 gets 20 L/s.", proposal: { contact: { first: "Jo", last: "Bloggs" } } };
+  beforeEach(() => filed.mockReset().mockReturnValue([]));
+
+  it("reads an email filed since for the asks it answers, puts it on the ask, and marks it read", async () => {
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, story_stamp: STAMP }) });
+    filed.mockReturnValue([EMAIL]);
+    const { askId, askKey } = jest.requireActual("@/lib/jobs/job-asks");
+    const create = jest.fn(async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ found: [{ ask: askId(askKey(Q)), email: "e1", answer: "PWD 1 gets 20 L/s." }] }) }] }));
+    const res = await readReplies("org", "j-1", { messages: { create } } as unknown as Anthropic);
+    expect(res.ok).toBe(true);
+    const prompt = (create.mock.calls[0] as unknown as [{ messages: { content: string }[] }])[0].messages[0].content;
+    expect(prompt).toContain("## Email [e1], 2026-12-01, from Jo Bloggs");
+    const change = update.mock.calls[0][0] as { asks: { reply?: unknown }[]; asks_read: string[] };
+    expect(change.asks[0].reply).toEqual({ text: "PWD 1 gets 20 L/s.", email: "e1", at: EMAIL.received_at, from: "Jo Bloggs" });
+    expect(change.asks_read).toEqual(["e1"]);
+  });
+
+  it("spends nothing on an email it's read, or while nothing's open", async () => {
+    const { client: c, create } = client();
+    maybeSingle.mockResolvedValue({ data: row({ brief: asked, asks_read: ["e1"] }) });
+    filed.mockReturnValue([EMAIL]);
+    expect((await readReplies("org", "j-1", c)).ok).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+    /* nothing open: marked read, no read */
+    maybeSingle.mockResolvedValue({ data: row({ brief: BRIEF }) });
+    expect((await readReplies("org", "j-1", c)).ok).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+    expect(update.mock.calls[0][0]).toMatchObject({ asks_read: ["e1"] });
   });
 });

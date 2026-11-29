@@ -489,6 +489,8 @@ export const READS: readonly TiffTool[] = [
     description:
       "Search the knowledge base — manuals AND field notes the crew has taught. Returns " +
       "excerpts with their sources; field notes carry who learned them and where. Each " +
+      "excerpt carries its brand, the maker the library has for that manual: never call a " +
+      "manual another maker's, and say plainly when the brand asked about isn't among them. Each " +
       "excerpt carries its doc id and filePages, the PDF file's own pages: the page " +
       "open_document and the viewer open, and the only page to cite. Where the book prints " +
       "different numbers, printedPages gives the printed ones and filePageIsPrintedPlus the " +
@@ -511,6 +513,7 @@ export const READS: readonly TiffTool[] = [
           return {
             doc: c.documentId,
             title: c.title,
+            brand: c.brand ?? null,
             category: c.category,
             heading: c.heading,
             filePages: pageSpan(c.pageFrom, c.pageTo),

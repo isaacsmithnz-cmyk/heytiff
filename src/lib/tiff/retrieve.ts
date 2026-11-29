@@ -21,6 +21,7 @@ import type { AskSourceItem } from "./ask-client";
 import { embedTexts, isSemanticConfigured, type EmbedResult } from "./embeddings";
 import { asKbCategory, type KbCategory } from "./files";
 import { modelAhead, modelCodes, titleNamesModel, topDocs } from "./model-first";
+import { brandAsked, brandVocab, faultCodes, faultQuery, sameBrand } from "./fault-codes";
 import { historyLines, prepareQuery } from "./query-prep";
 import { addKbUsage } from "./quota";
 import {
@@ -50,6 +51,9 @@ export type RetrievedChunk = {
   /** The document's title and shelf, carried so the answer call can label it. */
   title: string;
   category: KbCategory;
+  /** The document's maker (its source, or its brand tag), so a Fujitsu manual
+      is never quoted as Mitsubishi's. Null when the library doesn't say. */
+  brand?: string | null;
   /** The document's file page less its printed page (./printed-pages), or
       null where the book doesn't number its pages differently or isn't known. */
   printedOffset: number | null;
@@ -154,7 +158,14 @@ export async function retrieveForQuestion(
   /* A model named, and no document picked: that model's own documents are
      searched on their own too, and go first (./model-first, bug 75). */
   const codes = documentId ? [] : modelCodes(`${question} ${plan.standalone}`);
-  const ahead = codes.length ? await modelLegs(orgId, codes, plan.ftsQuery, qvec) : [];
+  /* A fault code asked about: its error tables, in the brand asked of, lead
+     (./fault-codes) */
+  const faults = documentId ? [] : faultCodes(question);
+  const [modelRows, faultRows] = await Promise.all([
+    codes.length ? modelLegs(orgId, codes, plan.ftsQuery, qvec) : Promise.resolve([] as MergedChunk[]),
+    faults.length ? faultLeg(orgId, faults, `${question} ${plan.standalone}`) : Promise.resolve([] as MergedChunk[]),
+  ]);
+  const ahead = [...faultRows, ...modelRows];
 
   const merged = modelAhead(ahead, rrfMerge(legRowsOf(fts?.data), legRowsOf(vec?.data)));
   if (merged.length === 0) return { chunks: [], trace: EMPTY_TRACE(plan.terms), sources: [] };
@@ -175,13 +186,20 @@ export async function retrieveForQuestion(
 
   const docsById: Record<string, TraceDoc> = {};
   const offsetOf = new Map<string, number | null>();
+  const sourceOf = new Map<string, string>();
+
   for (const row of (docRes?.data ?? []) as unknown as Record<string, unknown>[]) {
     const category = asKbCategory(row.category);
     if (!category) continue;
     docsById[String(row.id)] = { title: String(row.title ?? "Untitled"), category };
+    const source = typeof row.source === "string" ? row.source.trim() : "";
+    if (source) sourceOf.set(String(row.id), source);
     const off = row.page_offset;
     offsetOf.set(String(row.id), typeof off === "number" && Number.isInteger(off) ? off : null);
   }
+
+  /* a document with no source names its maker by its brand tag */
+  const brands = new Map([...(await tagBrandsOf(orgId, docIds.filter((d) => !sourceOf.has(d)))), ...sourceOf]);
 
   const rowsById = new Map<string, Record<string, unknown>>();
   for (const row of (chunkRes?.data ?? []) as unknown as Record<string, unknown>[]) {
@@ -206,6 +224,7 @@ export async function retrieveForQuestion(
       heading: (row.heading as string) ?? null,
       title: doc.title,
       category: doc.category,
+      brand: brands.get(m.documentId) ?? null,
       printedOffset: offsetOf.get(m.documentId) ?? null,
     });
   }
@@ -236,13 +255,13 @@ export async function retrieveForQuestion(
 async function documentsOf(orgId: string, ids: readonly string[]): Promise<{ data: unknown }> {
   const withOffset = await supabaseAdmin
     .from("kb_documents")
-    .select("id, title, category, page_offset")
+    .select("id, title, category, page_offset, source")
     .eq("org_id", orgId)
     .in("id", ids as string[]);
   if (!withOffset?.error) return withOffset ?? { data: null };
   return supabaseAdmin
     .from("kb_documents")
-    .select("id, title, category")
+    .select("id, title, category, source")
     .eq("org_id", orgId)
     .in("id", ids as string[]);
 }
@@ -288,6 +307,64 @@ async function modelLegs(
   } catch {
     return [];
   }
+}
+
+/* The error tables for the fault codes asked about: the code beside the
+   words such a table prints (./fault-codes), and, when the question names a
+   brand, that brand's documents only. Never throws. */
+async function faultLeg(orgId: string, faults: readonly string[], asked: string): Promise<MergedChunk[]> {
+  try {
+    const [r, titles] = await Promise.all([
+      supabaseAdmin.rpc("kb_fts", { p_org: orgId, p_query: faultQuery(faults), p_cats: null, p_k: LEG_LIMIT, p_doc: null }),
+      supabaseAdmin.from("kb_documents").select("id, title").eq("org_id", orgId).eq("status", "ready").limit(2000),
+    ]);
+    const rows = rrfMerge(legRowsOf(r?.data), []);
+    /* the makers this company's own library holds, and their words */
+    const docs = (titles?.data ?? []) as { id: string; title: string | null }[];
+    const of = await brandsOf(orgId, docs.map((d) => String(d.id)));
+    const brand = brandAsked(asked, brandVocab(docs.map((d) => ({ title: d.title ?? "", brand: of.get(String(d.id)) ?? null }))));
+    if (!brand) return rows.slice(0, 8);
+    return rows.filter((x) => sameBrand(of.get(x.documentId), brand)).slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+/* Each document's maker: its source, else its brand tag. A read that fails
+   leaves the brand unknown, never the search empty. */
+async function brandsOf(orgId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  try {
+    const { data: docs } = await supabaseAdmin.from("kb_documents").select("id, source").eq("org_id", orgId).in("id", ids as string[]);
+    for (const d of (docs ?? []) as { id: string; source: string | null }[]) if (d.source?.trim()) out.set(String(d.id), d.source.trim());
+    for (const [id, b] of await tagBrandsOf(orgId, ids.filter((i) => !out.has(i)))) out.set(id, b);
+  } catch {
+    /* the brand unknown */
+  }
+  return out;
+}
+
+/* The brand tags of the documents, for those with no source. */
+async function tagBrandsOf(orgId: string, ids: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  try {
+    const tagged = await supabaseAdmin.from("kb_document_tags").select("document_id, tag_id").in("document_id", ids as string[]);
+    const links = (tagged?.data ?? []) as { document_id: string; tag_id: string }[];
+    const tagIds = [...new Set(links.map((l) => l.tag_id))];
+    if (tagIds.length) {
+      const { data: tags } = await supabaseAdmin.from("kb_tags").select("id, kind, label").eq("org_id", orgId).eq("kind", "brand").in("id", tagIds);
+      const label = new Map(((tags ?? []) as { id: string; label: string | null }[]).map((t) => [String(t.id), t.label ?? ""]));
+      for (const l of links) {
+        const b = label.get(String(l.tag_id));
+        if (b && !out.has(String(l.document_id))) out.set(String(l.document_id), b);
+      }
+    }
+  } catch {
+    /* the brand unknown */
+  }
+  return out;
 }
 
 /* One more question this month.

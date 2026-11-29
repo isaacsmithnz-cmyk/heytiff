@@ -196,3 +196,15 @@ describe("Asked for", () => {
     expect(rows.map((r) => r.textContent)).toEqual(["3-phase, EER 3.0 to 3.5Drawings, page 27. Both outdoors 3-phasePriced", "Ventilation to AS1668.2A000To ask", "Fireproof downlight coversNot ours"]);
   });
 });
+
+it("says when a filed email answers an ask, and Take the answer opens it filled in, by email", async () => {
+  const replied = asks.map((a) => (a.key === "a" ? { ...a, reply: { text: "Bedrooms and living, ducted.", email: "e1", at: "2026-12-01T23:00:00.000Z", from: "Jo Bloggs" } } : a));
+  const onAnswer = jest.fn().mockResolvedValue(true);
+  render(<JobAsks asks={replied} onAnswer={onAnswer} zone="Australia/Sydney" />);
+  expect(screen.getByText("Jo Bloggs's email of Wed 2 Dec answers this")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Take the answer" }));
+  expect((screen.getByLabelText("The answer") as HTMLTextAreaElement).value).toBe("Bedrooms and living, ducted.");
+  expect(screen.getByRole("radio", { name: "Email" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Save the answer" }));
+  expect(onAnswer).toHaveBeenCalledWith(replied[0], { text: "Bedrooms and living, ducted.", said: "Architect", how: "email" });
+});

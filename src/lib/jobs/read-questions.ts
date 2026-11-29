@@ -1,6 +1,6 @@
 import { defaultFloorName } from "@/lib/studio/plans";
 import { suggestedRooms, type PlanWord } from "@/lib/studio/reading";
-import { NOT_A_FLOOR_PLAN, pageKey, pagesWordOf, type JobPlan, type JobPlanPage } from "./plans";
+import { NOT_A_FLOOR_PLAN, levelKey, pageKey, pagesWordOf, type JobPlan, type JobPlanPage } from "./plans";
 
 /* CHECK THE READ, ONE QUESTION AT A TIME (Isaac, 26 November 2026: "make
    check the read workflow smooth", then "Yes, build it" to the mock's second
@@ -83,11 +83,12 @@ export function readQuestions(plan: JobPlan): ReadQuestion[] {
   const out: ReadQuestion[] = [];
   const asked = new Set<number>();
 
-  /* two pages, or more, read at one level */
-  const atLevel = new Map<number, JobPlanPage[]>();
-  for (const p of floors) atLevel.set(p.level as number, [...(atLevel.get(p.level as number) ?? []), p]);
-  for (const [level, on] of atLevel) {
+  /* two pages, or more, read at one level of one building */
+  const atLevel = new Map<string, JobPlanPage[]>();
+  for (const p of floors) atLevel.set(levelKey(p), [...(atLevel.get(levelKey(p)) ?? []), p]);
+  for (const on of atLevel.values()) {
     if (on.length < 2) continue;
+    const level = on[0].level as number;
     const ns = on.map((p) => p.n);
     const name = nameOf(on[0]);
     const titles = new Map(on.map((p) => [p.n, sheetTitleOf(p)]));
@@ -95,7 +96,7 @@ export function readQuestions(plan: JobPlan): ReadQuestion[] {
     const likely = floorish.length === 1 ? floorish[0].n : null;
     const why = on.map((p) => titled(p.n, titles.get(p.n) ?? null)).filter(Boolean).join(" ") || null;
     out.push({
-      key: `level:${level}`,
+      key: on[0].building ? `level:${level}:${on[0].building}` : `level:${level}`,
       ask: `${pagesWordOf(ns)} ${on.length === 2 ? "both" : "all"} read as ${name}. Which is the ${name} plan?`,
       why,
       pages: ns,

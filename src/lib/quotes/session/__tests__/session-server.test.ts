@@ -15,7 +15,9 @@ const endTurn = jest.fn(async () => undefined);
 const takeAnswers = jest.fn(async () => [] as { question: string; answer: string }[]);
 const claimQueued = jest.fn(async (..._a: unknown[]): Promise<{ id: number; author: string; body: Record<string, unknown> }[]> => []);
 const readOpenQuestions = jest.fn(async () => [] as { id: number; question: string; put: string }[]);
+const stopAsked = jest.fn(async (..._a: unknown[]) => false);
 jest.mock("../store-server", () => ({
+  stopAsked: (...a: unknown[]) => (stopAsked as jest.Mock)(...a),
   readOpenQuestions: (...a: unknown[]) => (readOpenQuestions as jest.Mock)(...a),
   beginTurn: (...a: unknown[]) => beginTurn(...a),
   addEvents: (...a: unknown[]) => (addEvents as jest.Mock)(...a),
@@ -41,7 +43,8 @@ jest.mock("../model-server", () => ({
 }));
 
 import { scripted } from "../model";
-import { SESSION_OFF, startTurn } from "../session-server";
+import { SESSION_OFF, startTurn, STOP_LOOK_MS, stopHere } from "../session-server";
+import type { ModelCall } from "../model";
 
 const session = { id: "s1", messages: [], summary: "", spentUsd: 1.5, turnId: null, turnSince: null };
 
@@ -284,3 +287,45 @@ describe("what was sent while she worked", () => {
   });
 });
 
+
+/* bug 139 (Isaac, 27 November 2026: "no way to stop tiff mid task") */
+describe("a person's Stop", () => {
+  /** A model whose call waits until it's let go, as a long reply does. */
+  const waiting = (): ModelCall & { calls: number } => {
+    const m = Object.assign(
+      (_req: unknown, signal?: AbortSignal) =>
+        new Promise<never>((_, reject) => {
+          m.calls++;
+          signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+        }),
+      { calls: 0 }
+    );
+    return m as unknown as ModelCall & { calls: number };
+  };
+
+  it("found in the thread lets go of her call in flight, ends the turn stopped and lets the session go", async () => {
+    stopAsked.mockReset().mockResolvedValue(false);
+    const model = waiting();
+    const started = await startTurn("org", "job", "u1", "Quote this", { modelName: "m", model });
+    const running = (started as Extract<typeof started, { ok: true }>).run();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(model.calls).toBe(1);
+    stopAsked.mockResolvedValue(true);
+    const end = await running;
+    expect(end.ended).toBe("stopped");
+    expect(stopAsked).toHaveBeenCalledWith("org", "s1", "t1");
+    expect(endTurn).toHaveBeenCalledWith("s1", "t1");
+  }, STOP_LOOK_MS * 4);
+
+  it("landing on the instance running her lets go at once", async () => {
+    stopAsked.mockReset().mockResolvedValue(false);
+    const model = waiting();
+    const started = await startTurn("org", "job", "u1", "Quote this", { modelName: "m", model });
+    const running = (started as Extract<typeof started, { ok: true }>).run();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(stopHere("t1")).toBe(true);
+    expect((await running).ended).toBe("stopped");
+    /* her turn over, there's nothing here to stop */
+    expect(stopHere("t1")).toBe(false);
+  });
+});

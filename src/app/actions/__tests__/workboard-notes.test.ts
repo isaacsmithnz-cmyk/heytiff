@@ -643,7 +643,7 @@ describe("the router is grounded — the brain tool layer", () => {
       { summary: "Middle rooftop unit tripping", occurrences: 3, lastSeen: "2026-08-02" },
     ]);
     expect(ctx.history.flags).toEqual(["Roof access broken"]);
-    expect(ctx.history.recentNotes).toEqual(["last visit swapped the belts"]);
+    expect(ctx.history.recentNotes).toEqual(['"last visit swapped the belts"']);
   });
 
   it("a targetless note routes with an empty memory, not a crash", async () => {

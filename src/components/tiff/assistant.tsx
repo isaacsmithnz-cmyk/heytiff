@@ -543,7 +543,7 @@ export function TiffAssistant({
       text: state.text,
       at: state.at,
       ...(state.talk ? { talk: state.talk } : {}),
-      ...(state.steps.length ? { steps: state.steps } : {}),
+      ...(state.steps.length ? { steps: state.steps } : { general: true }),
     });
   };
 
@@ -1072,9 +1072,12 @@ function CvSource({ m, docs, canManage }: { m: Msg; docs: SourceDoc[]; canManage
     /* she looked something up (a job, the data pack, the schedule): not
        general knowledge, and not the library either, so say nothing */
     return null;
-  } else {
+  } else if (m.general) {
     icon = "info";
     words = "General knowledge, not from your documents";
+  } else {
+    /* kept from a chat that doesn't say where her words came from */
+    return null;
   }
   return (
     <p className="cv-source">

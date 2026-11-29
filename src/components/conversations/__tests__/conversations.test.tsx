@@ -94,7 +94,7 @@ const threads = () => [
         sources: [src()],
       },
       { role: "user", text: "Why would the coil ice up?", at: at(10, 44) },
-      { role: "tiff", text: "Usually too little air over the coil.", at: at(10, 44) },
+      { role: "tiff", text: "Usually too little air over the coil.", at: at(10, 44), general: true },
     ],
   },
   { id: "t-e6", title: "Clearing an E6 on a Daikin split", updatedAt: at(9, 0, 1), messages: [] },
@@ -353,6 +353,29 @@ describe("Chats: the threads and the open one", () => {
     // where each answer came from
     expect(within(pane).getByText("From PEAD-M100JAA installation manual, in your library")).toBeInTheDocument();
     expect(within(pane).getByText("General knowledge, not from your documents")).toBeInTheDocument();
+  });
+
+  /* Isaac's walk, 29 November 2026: a leave filed from Home, reopened here,
+     was tagged general knowledge; a chat kept from Home keeps her words alone */
+  it("says nothing of where words came from when the chat didn't keep it", () => {
+    const at = Date.parse("2026-11-29T08:57:00Z");
+    localStorage.setItem(
+      STORE_KEY,
+      JSON.stringify([
+        {
+          id: "t-leave",
+          title: "Leave",
+          updatedAt: at,
+          messages: [
+            { role: "user", text: "I'm off Friday, annual leave", at },
+            { role: "tiff", text: "Done. Annual leave for you, Friday 4 December.", at },
+          ],
+        },
+      ])
+    );
+    render(<Conversations {...props({ initial: { view: "chats", open: "t-leave" } })} />);
+    expect(screen.getByText("Done. Annual leave for you, Friday 4 December.")).toBeInTheDocument();
+    expect(screen.queryByText(/General knowledge/)).not.toBeInTheDocument();
   });
 
   /* 24 November 2026: an answer quoting the dehumidifier manual said

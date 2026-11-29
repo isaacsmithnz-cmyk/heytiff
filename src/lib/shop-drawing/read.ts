@@ -276,9 +276,12 @@ export function piecesFromRead(raw: unknown): Read {
   return { ok: true, pieces, note: text(raw.note, 1000), skipped };
 }
 
-/** "a wedge", "a wedge and a boot", "a wedge, a boot and a transition" */
+const COUNT = ["", "", "two", "three", "four", "five", "six"];
+/** "a wedge", "a wedge and a boot", "two transitions and a canvas connection" */
 export function words(things: string[]): string {
-  const a = things.map((t) => (/^(a|an|the|\d)\b/.test(t) ? t : `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}`));
+  const n = new Map<string, number>();
+  for (const t of things) n.set(t, (n.get(t) ?? 0) + 1);
+  const a = [...n].map(([t, k]) => (k > 1 ? `${COUNT[k] ?? k} ${t}s` : /^(a|an|the|\d)\b/.test(t) ? t : `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}`));
   return a.length <= 1 ? (a[0] ?? "") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`;
 }
 

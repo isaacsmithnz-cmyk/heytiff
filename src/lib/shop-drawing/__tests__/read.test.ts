@@ -172,5 +172,6 @@ describe("asking", () => {
   it("lists in words", () => {
     expect(words(["boot"])).toBe("a boot");
     expect(words(["offset", "boot", "roof sleeve"])).toBe("an offset, a boot and a roof sleeve");
+    expect(words(["transition", "transition", "canvas connection"])).toBe("two transitions and a canvas connection");
   });
 });

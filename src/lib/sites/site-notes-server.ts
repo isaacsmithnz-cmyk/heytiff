@@ -7,8 +7,10 @@ import { sm8JobUrl } from "@/lib/integrations/sm8-links";
 import { jobMediaKind } from "@/lib/workboard/job-media";
 import { staffDisplayNames } from "@/lib/workboard/job-notes-query";
 import { siteOf, siteSearch, unitWords, type Site } from "./site-key";
+import { writeJobNote } from "@/lib/workboard/job-note-write";
 import {
   OLD_NOTE_SEARCH,
+  siteNoteOnJobWords,
   SITE_NOTE_MAX,
   dayWords,
   likelyCodeLines,
@@ -316,7 +318,7 @@ export async function readSiteNotesFor(args: { orgId: string; jobUuid: string; t
 
 /* ---- writing ---- */
 
-export type SiteWrite = { ok: true; id: string } | { ok: false; error: string };
+export type SiteWrite = { ok: true; id: string; jobNoteId?: string | null; jobUuid?: string } | { ok: false; error: string };
 
 type Writer = { orgId: string; userId: string; staffId: string | null };
 
@@ -361,7 +363,22 @@ export async function addSiteNoteFor(
     .select("id")
     .single();
   if (error || !data) return { ok: false, error: "The note didn't save. Try again." };
-  return { ok: true, id: (data as { id: string }).id };
+  /* ON THE JOB TOO (Isaac, 30 November 2026, of Alex's coil leak on a job,
+     kept in the building's Site notes "though not the job card": "it should
+     go on both"). The building keeps it for every job there; the job it was
+     written on keeps it as one of its own notes, which goes on to ServiceM8
+     as any job note does (the caller sends it, with its own press). A note
+     the job couldn't take still leaves the site note kept. */
+  const jobNote = await writeJobNote({
+    orgId: w.orgId,
+    userId: w.userId,
+    jobUuid: job.uuid,
+    body: siteNoteOnJobWords(input.kind, input.whole ? null : site.unit, words),
+  }).catch((err) => {
+    console.error(`[site-notes] couldn't put site note ${(data as { id: string }).id} on job ${job.uuid}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  });
+  return { ok: true, id: (data as { id: string }).id, jobNoteId: jobNote?.id ?? null, jobUuid: job.uuid };
 }
 
 /** A note this job shows, still current. */

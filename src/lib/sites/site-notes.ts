@@ -1,3 +1,5 @@
+import { unitWords } from "./site-key";
+
 /* SITE NOTES, WHAT THE PAGE IS HANDED (docs/migrations/site_notes.sql; the
    pop-up drawn on https://claude.ai/artifact/DqJvanQJMJgjs5ZTRySYpB, Isaac,
    14 November 2026: "Build all as recommended").
@@ -19,6 +21,13 @@ export const KIND_WORDS: Record<SiteNoteKind, { section: string; choice: string 
   issue: { section: "Issues found", choice: "Issue found" },
   other: { section: "Other notes", choice: "Other" },
 };
+
+/** A site note's words as the job's own note says them: "Site note, issue
+    found, Unit 3: Leaking indoor coil". Pure. */
+export function siteNoteOnJobWords(kind: SiteNoteKind, unit: string | null, words: string): string {
+  const what = KIND_WORDS[kind].choice.toLowerCase();
+  return `Site note, ${what}${unit ? `, ${unitWords(unit)}` : ""}: ${words}`;
+}
 
 export const SITE_NOTE_MAX = 2000;
 

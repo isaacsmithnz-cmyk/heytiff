@@ -1,4 +1,7 @@
+import { after } from "next/server";
 import { actAsPhoneUser, ok, requireMobile, type MobileCtx } from "@/lib/mobile/auth";
+import { sendNoteOnToSm8 } from "@/lib/integrations/sm8-note-send-on";
+import { sm8PressFromMobile } from "@/lib/integrations/sm8-press";
 import { addSiteNote, changeSiteNote, readSiteNoteCount, readSiteNotes, removeSiteNote } from "@/app/actions/site-notes";
 import type { SiteWrite } from "@/lib/sites/site-notes-server";
 
@@ -11,7 +14,9 @@ import type { SiteWrite } from "@/lib/sites/site-notes-server";
      GET    ?job=<uuid>            the read: the building's notes and this
                                    unit's, Other jobs here, the job's clips
      GET    ?job=<uuid>&count=1    { count }: the mark on the job's button
-     POST   { job, kind, words, whole?, video? }      a new note
+     POST   { job, kind, words, whole?, video? }      a new note, on the
+                                                      job too, and on to
+                                                      ServiceM8
      PATCH  { job, id, kind, words, whole?, video? }  a changed note, the old
                                                       one kept as history
      DELETE ?job=<uuid>&id=<note>                     a removed note
@@ -54,7 +59,10 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => null)) as Body;
   const job = jobOf(b?.job);
   if (!job) return no(400, "Which job?");
-  const r = await actAsPhoneUser(ctx, () => addSiteNote({ jobUuid: job, kind: b?.kind, words: b?.words, whole: b?.whole, video: b?.video }));
+  const r = await actAsPhoneUser(ctx, () => addSiteNote({ jobUuid: job, kind: b?.kind, words: b?.words, whole: b?.whole, video: b?.video }, { sendOn: false }));
+  /* kept on the job too: its note goes on to ServiceM8 as the phone's Save does, after the answer */
+  const jobNoteId = r.ok ? r.jobNoteId : null;
+  if (jobNoteId) after(() => sendNoteOnToSm8(() => sm8PressFromMobile(ctx), ctx.orgId, jobNoteId, (r.ok && r.jobUuid) || job));
   return answer(ctx, job, r);
 }
 

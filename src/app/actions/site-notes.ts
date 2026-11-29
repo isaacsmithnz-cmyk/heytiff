@@ -1,6 +1,9 @@
 "use server";
 
+import { after } from "next/server";
 import { auth0 } from "@/lib/auth0";
+import { sendNoteOnToSm8 } from "@/lib/integrations/sm8-note-send-on";
+import { sm8PressFromSession } from "@/lib/integrations/sm8-press";
 import { can } from "@/lib/permissions-server";
 import { staffIdFor } from "@/lib/workboard/projects-query";
 import { getSm8Timezone } from "@/lib/workboard/query";
@@ -55,14 +58,20 @@ export async function readSiteNotes(jobUuid: string): Promise<SiteNotesRead | nu
 
 type NoteInput = { jobUuid: string; kind: unknown; words: unknown; whole: unknown; video?: unknown };
 
-export async function addSiteNote(input: NoteInput): Promise<SiteWrite> {
+/** A new site note, kept on the building and on the job it was written on,
+    that job's note going on to ServiceM8 after the answer, as Save's does.
+    The phone sends its own, with its own press (`sendOn: false` here). */
+export async function addSiteNote(input: NoteInput, opts?: { sendOn?: boolean }): Promise<SiteWrite> {
   const me = await who();
   if (!me || !(await can("workboard"))) return NOT_YOURS;
   if (typeof input?.jobUuid !== "string" || !isSiteNoteKind(input.kind)) return { ok: false, error: "Choose what kind of note it is." };
-  return addSiteNoteFor(
+  const r = await addSiteNoteFor(
     { ...me, staffId: await staffIdFor(me.orgId, me.userId) },
     { jobUuid: input.jobUuid, kind: input.kind, words: input.words, whole: input.whole !== false, video: input.video },
   );
+  const jobNoteId = r.ok ? r.jobNoteId : null;
+  if (jobNoteId && opts?.sendOn !== false) after(() => sendNoteOnToSm8(sm8PressFromSession, me.orgId, jobNoteId, r.ok && r.jobUuid ? r.jobUuid : input.jobUuid.trim()));
+  return r;
 }
 
 export async function changeSiteNote(input: NoteInput & { id: unknown }): Promise<SiteWrite> {

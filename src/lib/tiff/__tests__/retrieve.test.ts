@@ -236,7 +236,8 @@ describe("what comes back", () => {
 
   it("reads chunks and documents in one round trip each", async () => {
     await retrieveForQuestion("org-1", "why P8?");
-    expect(reads.map((r) => r.table).sort()).toEqual(["kb_chunks", "kb_documents"]);
+    /* and the brand tags of the documents with no source (./fault-codes) */
+    expect(reads.map((r) => r.table).sort()).toEqual(["kb_chunks", "kb_document_tags", "kb_documents"]);
     expect(reads.find((r) => r.table === "kb_documents")?.ids).toEqual(["d-2", "d-1", "d-3"]);
   });
 

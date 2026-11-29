@@ -24,8 +24,9 @@ jest.mock("@/app/api/workboard/quote-lines/route", () => ({
 }));
 jest.mock("@/app/api/workboard/quote-session/route", () => ({
   GET: jest.fn(),
-  POST: async () => {
-    calls.push("talk");
+  POST: async (r: Request) => {
+    const b = (await r.json()) as { op?: string };
+    calls.push(b.op === "stop" ? `talk stop` : "talk");
     return Response.json({ ok: true });
   },
 }));
@@ -63,5 +64,9 @@ describe("Build the quote from the phone", () => {
   it("moves nothing for an answer", async () => {
     await post({ op: "answer", event: 1, answer: 0 });
     expect(calls).toEqual(["talk"]);
+  });
+  it("passes a Stop on as the web's own, moving nothing (bug 139)", async () => {
+    await post({ op: "stop", message: "ignored" });
+    expect(calls).toEqual(["talk stop"]);
   });
 });

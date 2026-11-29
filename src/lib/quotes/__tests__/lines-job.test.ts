@@ -365,3 +365,21 @@ describe("a line kept past its fit check", () => {
     expect(byHandOf({}).keptFits).toBeUndefined();
   });
 });
+
+/* the customer's choices, kept under the draft's byHand (choices.ts) */
+describe("a quote's choices, as the draft keeps them", () => {
+  const choice = { key: "vents-k3f9", name: "Vents", option: 0, inPrice: 1, alts: [{ name: "Bar grilles", lines: [{ optionIndex: 0, system: "", group: "Grilles", name: "Linear bar grille", qty: 8, costCents: 4500 }] }, { name: "Double slots", lines: null }] };
+
+  it("reads them made safe, the one in the price with no lines of its own", () => {
+    const b = byHandOf({ byHand: { choices: [choice, { key: "BAD KEY", name: "x", option: 0, inPrice: 0, alts: [{ name: "a", lines: null }] }] } });
+    expect(b.choices).toHaveLength(1);
+    expect(b.choices![0]).toMatchObject({ key: "vents-k3f9", name: "Vents", option: 0, inPrice: 1 });
+    expect(b.choices![0]!.alts[0]!.lines![0]).toMatchObject({ name: "Linear bar grille", qty: 8, costCents: 4500 });
+    expect(b.choices![0]!.alts[1]!.lines).toBeNull();
+  });
+
+  it("has none where the draft keeps none", () => {
+    expect(byHandOf({ byHand: {} })).not.toHaveProperty("choices");
+    expect(byHandOf({ byHand: { choices: "nonsense" } })).not.toHaveProperty("choices");
+  });
+});

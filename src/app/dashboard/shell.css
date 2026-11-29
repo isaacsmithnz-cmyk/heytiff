@@ -3820,6 +3820,17 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
    portalled, so these are unscoped. What's changing is typed, so it is 16 (rule 13). */
 .ql-vbody { display:flex; flex-direction:column; gap:16px; }
 .pt-dialog .ql-vbody > p { margin:0; }
+/* Add a choice, or change one (quote-choices.tsx): its names, then the
+   option's lines to tick, by system and group as Line items has them */
+.qc-cdlg-lines { display:flex; flex-direction:column; gap:12px; }
+.qc-cdlg-lines h3 { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.qc-cdlg-lines p { margin:0; color:var(--q); }
+.qc-cdlg-sys, .qc-cdlg-grp { display:flex; flex-direction:column; gap:8px; }
+.qc-cdlg-sys h4 { margin:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
+.qc-cdlg-grp h5 { margin:0; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.qc-cdlg-alt { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:12px; align-items:end; }
+.pt-dialog .qc-cdlg-off, .pt-dialog .qc-cdlg-ask { margin-right:auto; }
+.pt-dialog .qc-cdlg-ask { font-size:14px; line-height:20px; color:var(--ink); }
 /* a variation, as the client gets it */
 .fg .lp-vto { font-size:16px; font-weight:700; }
 .fg .lp-vchg { display:flex; flex-direction:column; gap:4px; font-size:14px; }
@@ -6406,6 +6417,30 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .qx-sysw em { font-style:normal; font-size:14px; line-height:20px; color:var(--q); }
 .fg .qx-sysbtn strong { flex:none; font-size:16px; line-height:24px; font-weight:600; font-variant-numeric:tabular-nums; }
 .fg .qx-sys .ql-colh { position:static; }
+/* THE CUSTOMER'S CHOICES (quote-choices.tsx; Isaac, 29 November 2026: "Yes,
+   build it"): the label with a quiet blue Add a choice on its right, a row a
+   choice 56 high, opening to its alternatives, the one in the price ticked
+   in blue (rule 32) */
+.fg .qx-headrow { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.fg .qx-headrow h2 { margin:0; font:inherit; color:inherit; }
+.fg .qx-qb { padding:0; border:0; border-radius:var(--r-control); background:none; font:inherit; font-size:14px; line-height:20px; font-weight:600; color:var(--press); cursor:pointer; }
+.fg .qx-qb:focus-visible { outline:none; box-shadow:var(--ring); }
+.fg .qx-qb:disabled { color:var(--q); cursor:default; }
+.fg .qx-row.qx-two { min-height:56px; }
+.fg .qx-nm { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
+.fg .qx-nm b { font-weight:400; }
+.fg .qx-nm small { font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .qx-alts { display:flex; flex-direction:column; padding:4px 0 8px; }
+.fg .qx-alt { display:flex; align-items:flex-start; gap:12px; width:100%; padding:8px 16px; border:0; border-radius:0; background:none; font:inherit; font-size:16px; line-height:24px; color:var(--ink); text-align:left; cursor:pointer; }
+.fg .qx-alt:hover:not(:disabled) { background:var(--hov); }
+.fg .qx-alt[aria-pressed="true"] { cursor:default; }
+.fg .qx-alt:focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
+.fg .qx-disc { flex:none; width:22px; height:22px; margin-top:1px; border:1.6px solid var(--grey); border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--white); }
+.fg .qx-disc.on { background:var(--press); border-color:var(--press); }
+.fg .qx-fig { flex:none; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .qx-fig.in { font-size:14px; font-weight:500; color:var(--q); }
+.fg .qx-altfoot { display:flex; flex-wrap:wrap; gap:24px; padding:8px 16px 4px calc(16px + 22px + 12px); }
+.fg .qx-range .qx-line:first-child { border-top:0; }
 /* Build: the talk one reading column in the middle, her questions groups of answers */
 .fg .jpr-quote .qc-thread { padding:0 0 16px; }
 .fg .jpr-quote .qc-col { max-width:720px; width:100%; margin:0 auto; }

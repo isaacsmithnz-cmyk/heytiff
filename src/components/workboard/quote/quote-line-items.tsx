@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { fmtAud } from "@/lib/workboard/project-money";
 import { againstFirst, isProvisional, missingFromFirst, PROVISIONAL, type LineFields, type QuoteLine } from "@/lib/quotes/lines";
 import { offerFor, type BookHit } from "@/lib/quotes/lookups";
@@ -329,6 +329,7 @@ export function QuoteLineItems({
   designSent = false,
   designMoney = null,
   spot = [],
+  choices = null,
 }: {
   job: string;
   view: LinesView | null;
@@ -364,6 +365,9 @@ export function QuoteLineItems({
   designMoney?: Readonly<Record<string, number>> | null;
   /** the lines Tiff's check is on (review.ts): their groups open, outlined */
   spot?: readonly string[];
+  /** the customer's choices on this option, between Line items and This
+      option (quote-choices.tsx); the page draws them */
+  choices?: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   /* the one menu open, and which of This option's rows are */
@@ -412,6 +416,11 @@ export function QuoteLineItems({
   const twins = (l: QuoteLine) => (variationOptions.has(l.optionIndex) ? [] : twinsOf(l, all, variationOptions));
 
   const change = (l: QuoteLine, patch: Partial<LineFields>) => void act({ op: "change", id: l.id, version: l.version, patch });
+  /* a line in a choice says so in its second line: "Vents: Ventmann double slots" */
+  const chosen = (l: QuoteLine) => {
+    const c = l.choice ? view?.choices?.find((x) => x.key === l.choice && x.option === l.optionIndex) : undefined;
+    return c ? `${c.name}: ${c.alts[c.inPrice]?.name ?? ""}` : "";
+  };
 
   /* A LINE JUST ADDED OPENS ITS GROUP: the groups start shut, so a line
      added by hand, from the book or with a kit would land out of sight.
@@ -822,11 +831,12 @@ export function QuoteLineItems({
                                       <em className="ql-vs">{againstFirst(l, all, base) === "added" ? " Added" : " Changed"}</em>
                                     )}
                                   </span>
-                                  {!l.code && stand(l.id) && <span className="cd">{stand(l.id)}</span>}
+                                  {!l.code && (stand(l.id) || chosen(l)) && <span className="cd">{[stand(l.id), chosen(l)].filter(Boolean).join(", ")}</span>}
                                   {l.code && (
                                     <span className="cd">
                                       {l.code}
                                       {stand(l.id) && <em className={designStand?.[l.id]?.from === "design" && designSent && (designStand[l.id] as { now?: string; gone?: number }).now ? "ql-from ql-look" : "ql-from"}>{stand(l.id)}</em>}
+                                      {chosen(l) && <em className="ql-from">{chosen(l)}</em>}
                                       {buyFrom && l.supplierKey && l.supplierKey !== buyFrom && (
                                         <em className="ql-not">{`Not at ${supplierName(buyFrom)}: ${supplierName(l.supplierKey)}`}</em>
                                       )}
@@ -963,6 +973,8 @@ export function QuoteLineItems({
         );
       })}
       </div>
+
+      {choices}
 
       {/* THIS OPTION, as rows that open (Isaac, 20 November 2026: "top of
            this section very messy", "changes should be collapsed"): where a

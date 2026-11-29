@@ -6378,9 +6378,10 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .qx-r { flex:none; max-width:60%; font-size:14px; line-height:20px; color:var(--q); text-align:right; }
 .fg .qx-ch { flex:none; display:flex; color:var(--q); }
 /* the proposal's kind of job, one of three under its name (quote-lines-face) */
-.fg .qx-pay { flex-direction:column; align-items:stretch; gap:8px; padding:12px 16px; }
+/* the three short names on the row's one line, as Customer picks and Notes (29 November 2026) */
 .fg .qx-pay > b { flex:none; }
-.fg .qx-pay .qx-seg button { padding:0 4px; font-size:13px; line-height:18px; }
+.fg .qx-pay .qx-seg { flex:none; margin-left:auto; }
+.fg .qx-pay .qx-seg button { padding:0 8px; font-size:13px; line-height:18px; }
 .fg .qx-open { padding:4px 16px 8px; }
 .fg .qx-names { margin:0; list-style:none; display:flex; flex-direction:column; gap:4px; padding-top:12px; padding-bottom:12px; font-size:14px; line-height:20px; color:var(--ink); }
 /* where it's up to: a dot and a word (rule 17), what it's waiting on at the right */

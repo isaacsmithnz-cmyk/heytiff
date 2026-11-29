@@ -111,7 +111,7 @@ describe("the templates written into HeyTiff", () => {
     expect(screen.getByText("Air Conditioning Scope")).toBeInTheDocument();
     expect(screen.getByText("Coolbreeze Air")).toBeInTheDocument();
     expect(screen.getByText("Roof access")).toBeInTheDocument();
-    expect(screen.getByText("Home, small job")).toBeInTheDocument();
+    expect(screen.getByText("Small job")).toBeInTheDocument();
   });
 
   it("draws the handover sheet with the checks the project checklist prints", () => {
@@ -165,7 +165,7 @@ describe("the owner changes the business's own templates beside the document", (
     await userEvent.type(pct, "20");
     await userEvent.click(screen.getAllByRole("button", { name: "Save" })[1]);
     expect(saveTemplate).not.toHaveBeenCalled();
-    expect(screen.getByText("Home, small job: the stages add up to 110%, not 100%.")).toBeInTheDocument();
+    expect(screen.getByText("Small job: the stages add up to 110%, not 100%.")).toBeInTheDocument();
   });
 
   it("takes any deposit, and shows the suggested one beside it", async () => {

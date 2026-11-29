@@ -220,7 +220,7 @@ describe("the proposal's kind of job", () => {
       payment: "domestic_construction",
       kinds: [
         { key: "domestic_small", label: "Small home job" },
-        { key: "domestic_construction", label: "Home, construction" },
+        { key: "domestic_construction", label: "Construction" },
         { key: "commercial", label: "Business" },
       ],
     });

@@ -29,16 +29,19 @@ export type PaymentStage = {
   percent: number | null;
 };
 
+/* THE NAMES ARE SHORT (Isaac, 29 November 2026: "titles too long actually",
+   then "Rename them" over a drop-down): they stand side by side in the
+   Proposal's switch, one line on the web's panel and the phone */
 export const PAYMENT_PRESETS: Record<PaymentPreset, { label: string; stages: PaymentStage[] }> = {
   domestic_small: {
-    label: "Home, small job",
+    label: "Small job",
     stages: [
       { when: "Deposit, on accepting", percent: 10 },
       { when: "Balance, within 7 days of finishing", percent: 90 },
     ],
   },
   domestic_construction: {
-    label: "Home, construction",
+    label: "Construction",
     stages: [
       { when: "Deposit, on accepting", percent: 10 },
       { when: "Rough-in done: pipes, drains, ducting and cabling in place", percent: 40 },

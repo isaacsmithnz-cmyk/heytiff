@@ -105,7 +105,8 @@ const EXCLUSIONS: { pattern: RegExp; reason: ExclusionReason }[] = [
   { pattern: /\bincome tax\b|\bcompany tax\b/i, reason: "tax" },
   { pattern: /\bsuper(annuation)?\b/i, reason: "super" },
   { pattern: /\bwages?\b|\bsalar(y|ies)\b|\bpayroll\b|\bemployee benefit/i, reason: "wages" },
-  { pattern: /workers?[\s-]*comp/i, reason: "wages" },
+  /* "Work Cover" is the NSW and Victorian name for the same premium. */
+  { pattern: /workers?[\s-]*comp|\bwork[\s-]*cover\b/i, reason: "wages" },
   /* Leave is part of the wage: the calculator pays permanents every week of
      the year, leave weeks included, and adds leave loading on top. Books
      often carry an "Annual Leave Expense" (30 November 2026), which

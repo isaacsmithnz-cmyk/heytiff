@@ -459,7 +459,9 @@ export const READS: readonly TiffTool[] = [
       "head count, the connected capacity against the outdoor's band, and a multi's combination " +
       "table. Give the outdoor as said ('PUMY 140', 'MXZ-4F80') and each kind of head once with " +
       "its count, by model, or by rated cooling kW when no model was said. Use this, not a " +
-      "search, for 'will these fit', 'how many can I put on', 'is that over'.",
+      "search, for 'will these fit', 'how many can I put on', 'is that over'. When a kW isn't a " +
+      "size in the book, its alternatives are the nearest sizes either side, each checked: say " +
+      "that size isn't made and offer them, with whether each fits.",
     inputSchema: {
       type: "object",
       properties: {

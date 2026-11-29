@@ -217,7 +217,8 @@ describe("the register's papers from the phone (18 November 2026)", () => {
     expect(await read("new")).toMatchObject({ read: true, fields: { plate: "FUB21K", make: "Toyota", expiresOn: "2027-08-14" } });
     expect(await read("insurance")).toMatchObject({ read: true, fields: { provider: "NRMA", cover: "comprehensive" } });
     expect(await read("service")).toMatchObject({ read: true, fields: { workshop: "Ultra Tune Penrith", odometer: 84120, workDone: "Oil and filter\nBrake pads" } });
-    expect(await read("rego")).toEqual({ read: false, fields: {} });
+    expect(await read("rego")).toMatchObject({ read: false, fields: {} });
+    expect((await read("rego")).reason).toEqual(expect.any(String));
   });
 
   test("Add a vehicle is the web's save, with its first rego filed and the certificate under it", async () => {

@@ -33,6 +33,7 @@ import {
   type PaymentFrequency,
   type RenewalKind,
 } from "@/components/fleet/logic";
+import { anyPaper } from "@/lib/ai/any-paper";
 import { canonicalMake } from "./makes";
 import { normaliseAbn } from "./receipt";
 
@@ -125,8 +126,9 @@ export const RENEWAL_READ_SCHEMA = {
    the insurer's premium, GST, a fund levy, and the total of the three. Only
    the last is what the renewal cost, and it is not the one nearest the word
    "premium". */
-const RENEWAL_WHAT: Record<RenewalKind, { what: string; provider: string; extras: string }> = {
+const RENEWAL_WHAT: Record<RenewalKind, { what: string; subject: string; provider: string; extras: string }> = {
   insurance: {
+    subject: "the vehicle's insurance policy (its insurer, premium, cover and dates)",
     what: "an Australian motor-vehicle insurance policy schedule or certificate of currency",
     provider: 'the insurer\'s name (e.g. "NRMA", "Allianz")',
     extras:
@@ -145,8 +147,11 @@ const RENEWAL_WHAT: Record<RenewalKind, { what: string; provider: string; extras
       "- inspectionOn: null\n",
   },
   rego: {
+    subject:
+      "the vehicle's registration (the road authority, the rego's own fee and dates; a paper " +
+      "that prints a \"Rego. Expiry\" gives expiresOn)",
     what: "an Australian vehicle registration renewal notice or certificate of registration",
-    provider: 'the issuing road authority (e.g. "Transport for NSW")',
+    provider: 'the issuing road authority (e.g. "Transport for NSW"); a dealer, insurer or anyone else is not it',
     extras:
       "- policyNumber: null (registration has no policy number)\n" +
       "- cover: null\n" +
@@ -158,6 +163,7 @@ const RENEWAL_WHAT: Record<RenewalKind, { what: string; provider: string; extras
       "inspection is not required.\n",
   },
   ctp: {
+    subject: "the vehicle's CTP green slip (its CTP insurer, price and dates)",
     what:
       "an Australian compulsory third party (CTP) personal injury insurance certificate — " +
       "in NSW this is called a Green Slip",
@@ -184,7 +190,7 @@ const PREMIUM_NOTE: Record<RenewalKind, string> = {
 export function renewalPrompt(kind: RenewalKind): string {
   const k = RENEWAL_WHAT[kind];
   return (
-    `This is ${k.what}. Extract:\n` +
+    `This is usually ${k.what}. Extract:\n` +
     `- provider: ${k.provider}\n` +
     `- premium: the total amount payable in AUD, GST inclusive${PREMIUM_NOTE[kind]}\n` +
     "- startsOn: the date cover/registration BEGINS, as yyyy-mm-dd\n" +
@@ -194,7 +200,7 @@ export function renewalPrompt(kind: RenewalKind): string {
     "updated to. If the document shows a period like \"01/09/2026 to 01/09/2027\", " +
     "the LATER date is expiresOn. Use null for anything not clearly readable; a " +
     "guessed expiry is worse than a blank one, because it silences a real warning. " +
-    "If this is not that kind of document at all, return null for every field."
+    anyPaper(k.subject)
   );
 }
 
@@ -300,11 +306,12 @@ export const REGO_CERT_SCHEMA = {
 } as const;
 
 export const REGO_CERT_PROMPT =
-  "This is an Australian vehicle registration document — a Certificate of Registration, " +
-  "a registration renewal notice, or one page carrying both — or another paper about one " +
-  "vehicle, such as the dealer's contract or tax invoice for a new one: read from it what it " +
-  "shows of the vehicle, including the rego expiry and state where it prints them (\"Rego. " +
-  "Expiry\", \"Rego. State\"), and leave the rest empty. Extract:\n" +
+  "This is usually an Australian vehicle registration document — a Certificate of " +
+  "Registration, a registration renewal notice, or one page carrying both — but may be any " +
+  "paper about one vehicle, such as the dealer's contract or tax invoice for a new one, an " +
+  "insurance schedule or a service invoice: read from it what it shows of the vehicle, " +
+  "including the rego expiry and state where it prints them (\"Rego. Expiry\", \"Rego. " +
+  "State\"). Extract:\n" +
   "- plate: the registration / plate number, letters and digits only\n" +
   "- plateState: the state or territory whose road authority issued it, as a code: NSW, VIC, " +
   "QLD, SA, WA, TAS, NT or ACT. Transport for NSW and Service NSW mean NSW; VicRoads means " +
@@ -336,8 +343,8 @@ export const REGO_CERT_PROMPT =
   "- issuer: the issuing road authority's name as printed (e.g. \"Transport for NSW\"). " +
   "Empty on any paper that isn't the road authority's\n\n" +
   "Leave a text field empty (\"\") and a number null for anything not clearly readable — " +
-  "a guessed VIN or expiry is worse than a blank one. If this is not a vehicle registration " +
-  "document or a paper about one vehicle at all, leave every field empty or null.";
+  "a guessed VIN or expiry is worse than a blank one. " +
+  anyPaper("the vehicle and its registration");
 
 /* The abbreviations NSW certificates actually print. The prompt asks for the
    full name and usually gets it; this is the net under the wire, and it feeds
@@ -463,7 +470,7 @@ export const FINANCE_READ_SCHEMA = {
 } as const;
 
 export const FINANCE_PROMPT =
-  "This is an Australian vehicle finance agreement — a chattel mortgage, finance lease, " +
+  "This is usually an Australian vehicle finance agreement — a chattel mortgage, finance lease, " +
   "novated lease, hire purchase or loan contract, or the schedule that goes with one. Extract:\n" +
   '- lender: the financier\'s name (e.g. "Macquarie Leasing", "Toyota Finance")\n' +
   "- agreementNo: the agreement / contract / account number as printed\n" +
@@ -476,8 +483,8 @@ export const FINANCE_PROMPT =
   "- balloon: the balloon / residual / final payment in AUD; null if there is none\n" +
   "- amountFinanced: the amount financed in AUD\n\n" +
   "Use null for anything not clearly readable — a guessed repayment is worse than a blank " +
-  "one, because it is the figure someone will budget against. If this is not a vehicle " +
-  "finance document at all, return null for every field.";
+  "one, because it is the figure someone will budget against. " +
+  anyPaper("the vehicle's finance (the lender, the agreement and its repayments)");
 
 /** A rate as a percentage per annum: 0 ≤ r < 100, to three decimals. A
     figure written as a fraction (0.0745) is not corrected — it is not clearly
@@ -538,7 +545,7 @@ export const INVOICE_READ_SCHEMA = {
 } as const;
 
 export const INVOICE_PROMPT =
-  "This is the invoice or receipt for a vehicle purchase (Australian). Extract:\n" +
+  "This is usually the invoice or receipt for a vehicle purchase (Australian). Extract:\n" +
   "- cost: the TOTAL purchase price in AUD, GST inclusive, on-road costs included if the invoice totals them in\n" +
   "- purchasedOn: the purchase/invoice date as yyyy-mm-dd\n" +
   "- supplier: a short seller name (dealer or private seller)\n" +
@@ -549,7 +556,7 @@ export const INVOICE_PROMPT =
   "- deposit: any deposit or trade-in credit paid up front, if shown\n" +
   "- odometer: the odometer reading at delivery in km, if printed\n\n" +
   "Use null for anything not clearly readable — a guessed figure is worse than a blank " +
-  "one. If this is not a vehicle purchase document at all, return null for every field.";
+  "one. " + anyPaper("the vehicle's purchase (the seller, the price and the date)");
 
 /** An odometer at delivery: zero is a real reading on a new vehicle. */
 const nonNegInt = (v: unknown, max = 2_000_000): number | null => {
@@ -614,7 +621,7 @@ export const SERVICE_READ_SCHEMA = {
 } as const;
 
 export const SERVICE_PROMPT =
-  "This is an Australian mechanic's or dealer's tax invoice, job card or service report for " +
+  "This is usually an Australian mechanic's or dealer's tax invoice, job card or service report for " +
   "work done on a vehicle. Extract:\n" +
   '- workshop: the workshop or dealer\'s trading name, short (e.g. "Braeside Auto")\n' +
   "- servicedOn: the date the work was done, as yyyy-mm-dd — the invoice date if no other " +
@@ -632,8 +639,8 @@ export const SERVICE_PROMPT =
   "order printed. Leave out subtotals, GST, payment lines and the workshop's own details. " +
   "An empty list if none is legible.\n\n" +
   "Use null for anything not clearly readable — a guessed figure is worse than a blank " +
-  "one, and a guessed GST ends up on a BAS. If this is not a vehicle service document at " +
-  "all, return null for every field and an empty list.";
+  "one, and a guessed GST ends up on a BAS. " +
+  anyPaper("work a workshop did on the vehicle (buying the vehicle is not a service)");
 
 /** The model's answer, believed only where it is well-formed. The GST rule is
     the docket's: on a GST-inclusive total the tax is at most one eleventh, and

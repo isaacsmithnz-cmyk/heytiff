@@ -279,6 +279,10 @@ export function insTxt(pc: Piece): string {
 }
 /** About R per mm for duct rubber and fibreglass (k ≈ 0.036). */
 export const rValue = (mm: number) => mm / 36;
+/** The question on how an end joins, when the sketch didn't say: answered by picking the end. */
+export const endCheck = (k: EndKey) => `end_${k}`;
+/** Checks with a row of their own in the make-up; any other is listed by its own words. */
+const OWN_ROW = new Set(["shape", "step", "insul"]);
 export function rows(pc: Piece): Row[] {
   const R: Row[] = [];
   const ck = pc.checks;
@@ -290,7 +294,8 @@ export function rows(pc: Piece): Row[] {
       const p = pc.p;
       sz = k === "right" ? `${p.D1} × ${p.H1}` : k === "left" ? `${p.D0} × ${p.H0}` : `${p.W} × ${Math.min(p.H0, p.H1)}`;
     }
-    R.push({ k: "end:" + k, t: END_NAMES[k], s: pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}` });
+    const open = ck[endCheck(k)] && !ck[endCheck(k)].a;
+    R.push({ k: "end:" + k, t: END_NAMES[k], s: pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`, w: open ? "To check" : null });
   }
   if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${pc.p.R}, then ${pc.p.L - pc.p.R} straight` });
   if (ck.shape) R.push({ k: "check:shape", t: "Shape", s: summary(pc), w: ck.shape.a ? null : "To check" });
@@ -301,6 +306,11 @@ export function rows(pc: Piece): Row[] {
       s: ck.step.a ? ({ step: "30 mm step up", flange: "Part of the flange", off: "None" } as Record<string, string>)[ck.step.a] : "30 mm",
       w: ck.step.a ? null : "To check",
     });
+  /* what else Tiff asked of the sketch, each on its own row */
+  for (const [key, c] of Object.entries(ck)) {
+    if (OWN_ROW.has(key) || key.startsWith("end_")) continue;
+    R.push({ k: "check:" + key, t: c.row, s: c.a ? (c.opts.find((o) => o[1] === c.a)?.[0] ?? "") : "", w: c.a ? null : "To check" });
+  }
   pc.spig.forEach((sp, i) =>
     R.push({
       k: "spig:" + i,

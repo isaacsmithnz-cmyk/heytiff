@@ -63,13 +63,28 @@ jest.mock("@/lib/shop-drawing/store", () => ({
     asked.push(`shared ${orgId} ${job} ${id}`);
     return { ok: true, value: { ...drawing(), sharedAt: "2026-11-30T02:00:00Z" } };
   },
+  fillFromSketch: async (orgId: string, job: string, id: string, _fetch: unknown, readIt: (b: Buffer) => Promise<unknown>) => {
+    asked.push(`fill ${orgId} ${job} ${id}`);
+    if (id !== D) return { ok: false, status: 422, error: "Tiff couldn't read the sketch. Too blurred to read the numbers." };
+    await readIt(Buffer.from("photo"));
+    return { ok: true, value: { drawing: drawing(2), said: "2 pieces read off the sketch." } };
+  },
   deleteDrawing: async (orgId: string, job: string, id: string) => {
     asked.push(`delete ${orgId} ${job} ${id}`);
     return id === D;
   },
 }));
 
+jest.mock("@/lib/shop-drawing/read-server", () => ({
+  fetchSketch: async () => null,
+  readSketch: async () => {
+    asked.push("tiff reads");
+    return { ok: true, pieces: [], note: "", skipped: [] };
+  },
+}));
+
 import { GET as list, POST as create } from "../jobs/[id]/shop-drawings/route";
+import { POST as readSketchRoute } from "../jobs/[id]/shop-drawings/[drawing]/read/route";
 import { GET as read, PATCH as save, DELETE as remove } from "../jobs/[id]/shop-drawings/[drawing]/route";
 import { POST as shared } from "../jobs/[id]/shop-drawings/[drawing]/shared/route";
 import { MOBILE_AUDIENCE } from "@/lib/mobile/token";
@@ -154,4 +169,19 @@ test("shared, and taken off", async () => {
   expect((await s.json()).drawing.sharedAt).toBe("2026-11-30T02:00:00Z");
   expect((await remove(req("DELETE", `job-3342/shop-drawings/${D}`, undefined, "auth0|lyle"), dp("job-3342", D))).status).toBe(200);
   expect((await remove(req("DELETE", "job-3342/shop-drawings/other", undefined, "auth0|lyle"), dp("job-3342", "other"))).status).toBe(404);
+});
+
+test("the sketch read once, on the job a claim belongs to, by a member with the board; her words when she can't", async () => {
+  expect((await readSketchRoute(req("POST", `job-3342/shop-drawings/${D}/read`), dp("job-3342", D))).status).toBe(401);
+  members[0]!.permissions = { workboard: false };
+  expect((await readSketchRoute(req("POST", `job-3342/shop-drawings/${D}/read`, undefined, "auth0|lyle"), dp("job-3342", D))).status).toBe(403);
+  expect(asked).toEqual([]);
+  members[0]!.permissions = {};
+  const r = await readSketchRoute(req("POST", `claim-7/shop-drawings/${D}/read`, undefined, "auth0|lyle"), dp("claim-7", D));
+  expect(r.status).toBe(200);
+  expect(await r.json()).toMatchObject({ said: "2 pieces read off the sketch.", drawing: { version: 2 } });
+  expect(asked).toEqual(["resolve org-diamond claim-7", `fill org-diamond job-3342 ${D}`, "tiff reads"]);
+  const no = await readSketchRoute(req("POST", "job-3342/shop-drawings/blur/read", undefined, "auth0|lyle"), dp("job-3342", "blur"));
+  expect(no.status).toBe(422);
+  expect((await no.json()).error).toMatch(/Too blurred/);
 });

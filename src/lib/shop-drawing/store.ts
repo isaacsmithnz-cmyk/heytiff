@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase-server";
 import { signOne } from "@/lib/documents/query";
 import { shareState, toCheck } from "./rules";
 import { badPieces } from "./validate";
+import { readSaid, type Read } from "./read";
 import type { DrawingCard, DrawingDTO } from "./api";
 import type { Piece } from "./types";
 
@@ -153,4 +154,38 @@ export async function deleteDrawing(orgId: string, jobUuid: string, id: string):
   const { data, error } = await supabaseAdmin.from("shop_drawings").delete().eq("org_id", orgId).eq("sm8_job_uuid", jobUuid).eq("id", id).select("id");
   if (error) throw new Error(`shop_drawings delete: ${error.message}`);
   return (data ?? []).length > 0;
+}
+
+/** A drawing started from a photo, filled with what Tiff reads off it (Isaac, 30 November 2026: "Build sketch to
+    drawings"). Only a drawing with no pieces yet is read, so a second press or a retry never reads over what a
+    person has drawn, and the save is the same version check as any other. `read` is read-server's readSketch. */
+export async function fillFromSketch(
+  orgId: string,
+  jobUuid: string,
+  id: string,
+  fetch: (orgId: string, documentId: string) => Promise<Buffer | null>,
+  read: (bytes: Buffer) => Promise<Read>,
+): Promise<Result<{ drawing: DrawingDTO; said: string }>> {
+  const r = await readRow(orgId, jobUuid, id);
+  if (!r) return { ok: false, status: 404, error: "That drawing isn't here." };
+  if (!r.sketch_document_id) return { ok: false, status: 400, error: "This drawing has no sketch to read." };
+  if (Array.isArray(r.pieces) && r.pieces.length) return { ok: false, status: 409, error: "It has pieces already.", drawing: await dto(orgId, r) };
+  const bytes = await fetch(orgId, r.sketch_document_id);
+  if (!bytes) return { ok: false, status: 400, error: "The sketch's photo isn't there any more." };
+  const got = await read(bytes);
+  if (!got.ok) return { ok: false, status: 422, error: got.why };
+  const { data, error } = await supabaseAdmin
+    .from("shop_drawings")
+    .update({ pieces: got.pieces, note: r.note || got.note, version: r.version + 1, updated_at: new Date().toISOString() })
+    .eq("org_id", orgId)
+    .eq("id", id)
+    .eq("version", r.version)
+    .select(COLS)
+    .maybeSingle();
+  if (error) throw new Error(`shop_drawings read: ${error.message}`);
+  if (!data) {
+    const now = await readRow(orgId, jobUuid, id);
+    return { ok: false, status: 409, error: "Someone else saved this first.", drawing: now ? await dto(orgId, now) : undefined };
+  }
+  return { ok: true, value: { drawing: await dto(orgId, data as Row), said: readSaid(got) } };
 }

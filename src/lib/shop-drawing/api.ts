@@ -10,6 +10,9 @@
    POST  /api/mobile/jobs/:job/shop-drawings/:drawing/shared    → { drawing: DrawingDTO }
    DELETE /api/mobile/jobs/:job/shop-drawings/:drawing          → { ok: true }
    GET   /api/mobile/jobs/:job/shop-drawings/:drawing/pdf       → application/pdf, one page a piece
+   POST  /api/mobile/jobs/:job/shop-drawings/:drawing/read      → { drawing: DrawingDTO, said }
+         Tiff reads the sketch's photo into a drawing with no pieces yet. 422 { error } when she can't,
+         409 { error, drawing } when it has pieces already
 */
 import type { Piece } from "./types";
 

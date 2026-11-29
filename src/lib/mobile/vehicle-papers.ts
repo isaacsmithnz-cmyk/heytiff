@@ -71,8 +71,17 @@ export async function paperLand(ctx: MobileCtx, body: Record<string, unknown>): 
 }
 
 /** What Tiff read off a paper, for checking before it's saved. `read` false is
-    an empty draft: the read failed or there's no key, and the rows are typed. */
-export type PaperRead = { read: boolean; fields: Record<string, string | number | null> };
+    an empty draft: the read failed or there's no key, and the rows are typed;
+    `reason` says why, for the phone to say (bug 147: it said only "Tiff
+    couldn't read it", whatever had gone wrong). */
+export type PaperRead = { read: boolean; fields: Record<string, string | number | null>; reason?: string };
+
+/** A read that didn't come back, as an empty draft with its reason in words. */
+const unread = (r: { ok: false; reason: string } | null): PaperRead => ({
+  read: false,
+  fields: {},
+  reason: !r ? "Tiff couldn't complete that." : r.reason === "no-key" ? "Tiff isn't set up to read papers yet." : r.reason,
+});
 
 /** Tiff reads the photo: `new` is a rego certificate for Add a vehicle; rego,
     insurance and ctp a renewal; service a service record. */
@@ -80,23 +89,22 @@ export async function readPaper(ctx: MobileCtx, body: Record<string, unknown>): 
   const data = typeof body.data === "string" ? body.data : "";
   const mediaType = str(body.mediaType, 40) || "image/jpeg";
   if (!data) return bad("Take a photo of the paper first.");
-  const empty: PaperRead = { read: false, fields: {} };
   const what = body.what;
   if (what === "new") {
     const r = await actAsPhoneUser(ctx, () => readRegoCertificate(data, mediaType)).catch(() => null);
-    if (!r || !r.ok) return { ok: true, value: empty };
+    if (!r || !r.ok) return { ok: true, value: unread(r) };
     const { ok: _ok, ...fields } = r;
     return { ok: true, value: { read: true, fields } };
   }
   if (isRenewal(what)) {
     const r = await actAsPhoneUser(ctx, () => readRenewalDocument(data, mediaType, what)).catch(() => null);
-    if (!r || !r.ok) return { ok: true, value: empty };
+    if (!r || !r.ok) return { ok: true, value: unread(r) };
     const { ok: _ok, ...fields } = r;
     return { ok: true, value: { read: true, fields } };
   }
   if (what === "service") {
     const r = await actAsPhoneUser(ctx, () => readServiceRecord(data, mediaType)).catch(() => null);
-    if (!r || !r.ok) return { ok: true, value: empty };
+    if (!r || !r.ok) return { ok: true, value: unread(r) };
     const { ok: _ok, workDone, ...rest } = r;
     return { ok: true, value: { read: true, fields: { ...rest, workDone: workDone.join("\n") || null } } };
   }

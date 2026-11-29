@@ -352,8 +352,9 @@ it("sends a message and shows her working", async () => {
   const bar = screen.getByRole("progressbar", { name: "Reading the job" });
   expect(bar).toHaveAttribute("aria-valuetext", "about 1 min 40 left");
   expect(screen.getByText("about 1 min 40 left")).toBeInTheDocument();
-  /* the send waits while she works: one turn at a time */
-  expect(screen.getByRole("button", { name: "Send to Tiff" })).toBeDisabled();
+  /* while she works the empty box's main button is Stop Tiff (bug 139); typing brings the ↑ back */
+  expect(screen.queryByRole("button", { name: "Send to Tiff" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Stop Tiff" })).toBeEnabled();
 });
 
 /* Isaac, 11 November 2026: "Tiff doesn't automatically bring you to where

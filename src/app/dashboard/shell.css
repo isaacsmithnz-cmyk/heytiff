@@ -7453,6 +7453,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .cv-send.cv-send--wait { opacity:.4; }
 /* TALK in the empty box, where ↑ stands until you type: the main button's blue, its glyph and its word (Tiff speaks, 26 November 2026) */
 .fg .cv-talk { display:inline-flex; align-items:center; gap:8px; padding:0 16px 0 12px; }
+/* STOP TIFF in the empty box while she works, where ↑ stands until you type: the second button with the speaking bar's ■ (bug 139, 27 November 2026) */
+.fg .cv-stopbtn { display:inline-flex; align-items:center; gap:8px; padding:0 16px 0 12px; }
+.fg .cv-stopbtn .cv-stopsq { width:10px; height:10px; }
 /* speaking: the words on their own, then the bar */
 .fg .cv-speak { display:flex; flex-direction:column; gap:8px; }
 .fg .cv-live { min-height:24px; margin:0 4px; font-size:16px; line-height:24px; }

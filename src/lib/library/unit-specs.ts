@@ -19,6 +19,12 @@ export type UnitSpec = {
   heating: string;
   power: string | null;
   breaker: string | null;
+  /** an outdoor's minimum power cable, its MCA and its most running current,
+      for Tiff (29 November 2026: asked a 5MXM100R2VMA's cable, she said the
+      book had none; the pack had 2.5 mm² all along). No spec card shows them. */
+  cable?: string | null;
+  mca?: string | null;
+  maxAmps?: string | null;
   pipes: string;
   indoorUnits: string | null;
   size: string;
@@ -72,6 +78,9 @@ function outdoor(u: OutdoorUnit, brand: string): UnitSpec {
     heating: kw(u.capacity_heat_kw),
     power: phaseWord(u.phase),
     breaker: u.breaker_a != null ? `${u.breaker_a} A` : null,
+    cable: u.min_cable_mm2 != null ? `${u.min_cable_mm2} mm² at least` : null,
+    mca: u.mca_a != null ? `${u.mca_a} A` : null,
+    maxAmps: u.max_amps_a != null ? `${u.max_amps_a} A` : null,
     pipes: `${mm(u.conn_liquid_mm)} liquid, ${mm(u.conn_gas_mm)} gas`,
     indoorUnits: u.max_idus != null ? `Up to ${u.max_idus}${ratio}` : u.ports != null ? `${u.ports} ports` : null,
     size: `${u.width_mm} x ${u.depth_mm} x ${u.height_mm} mm`,

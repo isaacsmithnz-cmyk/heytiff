@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties, type MouseEvent } from "react";
+import { useState, type CSSProperties, type DragEvent, type MouseEvent } from "react";
 import { Dialog } from "@/components/parts/dialog";
 import { Button } from "@/components/parts/button";
 import { Field, TextInput } from "@/components/parts/field";
@@ -20,6 +20,17 @@ import { clockWord, lengthWord, type DayAway } from "@/lib/schedule/board";
    other form uses; and what a placed block offers when it's pressed. */
 
 const LENGTHS = BLOCK_LENGTHS_MIN.map((m) => ({ value: String(m), label: lengthWord(m) }));
+
+/* A DRAG CARRIES NO GHOST (Isaac, 29 November 2026: the drag "gives you a
+   nghosut instead ogf cradf"): the browser's own picture of what's dragged,
+   a faded copy of the card, is swapped for nothing, and the Schedule draws
+   the real card at the pointer instead. The blank is made as the module
+   loads, since a drag can only carry a picture that has already loaded. */
+const BLANK = typeof Image === "undefined" ? null : new Image();
+if (BLANK) BLANK.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+export function carryNoGhost(e: DragEvent<HTMLElement>) {
+  if (BLANK && typeof e.dataTransfer?.setDragImage === "function") e.dataTransfer.setDragImage(BLANK, 0, 0);
+}
 
 /** When time off runs, on its card: "All day", or "3 to 4:30 pm". */
 export const offWhen = (a: Pick<DayAway, "startMin" | "endMin" | "whole">) => (a.whole ? "All day" : `${clockWord(a.startMin)} to ${clockWord(a.endMin, true)}`);
@@ -104,7 +115,9 @@ export function PileCard({
       onDragStart={(e) => {
         e.dataTransfer.setData("text/plain", `block:${block.id}`);
         e.dataTransfer.effectAllowed = "copy";
-        if (!picked) onPick();
+        carryNoGhost(e);
+        /* picked up a beat later: the drag has begun before the list steps away */
+        if (!picked) window.setTimeout(onPick, 0);
       }}
       onClick={onPick}
     >

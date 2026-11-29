@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, useTransition, type CSSProperties, type DragEvent, type MouseEvent } from "react";
-import { Button, IconButton } from "@/components/parts/button";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type CSSProperties, type DragEvent, type MouseEvent } from "react";
+import { Button, IconButton, buttonClass } from "@/components/parts/button";
 import { Tray } from "@/components/parts/tabs";
 import { SearchField } from "@/components/parts/search-field";
 import { Chooser } from "@/components/parts/chooser";
@@ -22,48 +22,50 @@ import { BOOKING_LENGTHS_MIN } from "@/lib/integrations/sm8-booking-plan";
 import { thrownWords } from "@/lib/stale-deploy";
 import type { PanelJob, SchedulePage } from "@/lib/schedule/schedule-page-query";
 import { RegularDaysOffForm } from "@/components/making/regular-days-off-form";
-import { BlockDialog, BlockForm, OffCard, PileCard, offWhen } from "@/components/schedule/block-parts";
+import { BlockDialog, BlockForm, OffCard, PileCard, carryNoGhost, offWhen } from "@/components/schedule/block-parts";
 import { placeScheduleBlock, removeScheduleBlock, unplaceScheduleBlock } from "@/app/actions/schedule-blocks";
 import type { PileBlock } from "@/lib/schedule/blocks";
 import {
   DAY_JOB_MINUTES,
   MAX_DAYS,
-  WORK_END,
   WORK_START,
   boardOf,
   clockWord,
   dayHead,
   dayLine,
-  dayOrder,
   daysFit,
   firstNames,
   fitOf,
-  isWeekend,
   fitWord,
+  freeOn,
+  isWeekend,
   lengthWord,
   listDays,
+  sameDays,
   snap,
   spanWord,
   stackDay,
   stepDay,
   toHHMM,
-  weekLine,
   weekdayWord,
   fillWord,
   workingDaysFrom,
+  type BoardGroup,
   type DayAway,
   type DayBlock,
-  type DayTeam,
   type Fit,
   type PersonRow,
   type ScheduleView,
 } from "@/lib/schedule/board";
 
-/* THE SCHEDULE (v2, step 5; 6-revisions.md, 18 October). A row per person,
-   time across, for a day or a working week; Jobs on the right, as
-   ServiceM8's dispatch board keeps them. You pick up a JOB (drag it, or
-   click it) and its hours light up in each free person's row; dropping it
-   on a row books that person through Book in's own engine, read first
+/* THE SCHEDULE (v2, step 5; 6-revisions.md, 18 October; a calendar since
+   29 November 2026, Isaac's "Yes, build both" to
+   https://claude.ai/artifact/M7zszqUKfcaHDYK9PFCS4v). The Day is a column
+   per person with the hours down it; the Week a row per person with a
+   column per day. Jobs opens over the board from To book. You pick up a
+   JOB (drag it, or click it) and its card goes with your hand, saying who
+   and when; its hours light up in each free person's column, and dropping
+   it books that person through Book in's own engine, read first
    (readBookInContext), then booked (bookJobIn), with Undo on the toast
    (takeBackBooking). A clash or time off warns and never refuses, as Book
    in's does. */
@@ -147,86 +149,158 @@ export function BookingCard({
   );
 }
 
-/* A BOOKING ON THE DAY (Isaac, 27 November 2026, "Yes" to the Schedule
-   mock, https://claude.ai/artifact/NzyufStjUFAzFpGpDYxKm7): its start time
-   first, in bold, and where it's up to beside it, then the client, the
-   suburb and the kind, each fading at the card's edge (rule 50). A card too
-   narrow for its words carries its number in a band across the top instead
-   of a box on the left (the card's own container query). */
-export function DayCard({ blk, clash = false, style }: { blk: DayBlock; clash?: boolean; style: CSSProperties }) {
-  const state = blk.state ? STATE_WORD[blk.state] : null;
+/** An hour on the Day, in px: a booking is drawn to scale down its column. */
+export const HOUR = 66;
+const px = (minutes: number) => (minutes / 60) * HOUR;
+
+/* WHAT A BOOKING HAS ROOM TO SAY (Isaac, 29 November 2026: "less long info
+   on the card, more sharp info"), by how tall its hours draw it: half an
+   hour or less is one line, the number then the client; under an hour the
+   band and the client; an hour adds the start time under the band; an hour
+   and a half the suburb; more than that where it's up to, and from two
+   hours a client's name may take a second line. */
+const ROOMS = ["line", "name", "time", "place", "state", "tall"] as const;
+export type BookingRoom = (typeof ROOMS)[number];
+export function bookingRoom(minutes: number): BookingRoom {
+  const h = px(minutes) - 3;
+  return h < 40 ? "line" : h < 60 ? "name" : h < 84 ? "time" : h < 100 ? "place" : h < 124 ? "state" : "tall";
+}
+
+/** Done, as a green disc with a white tick (Isaac, 29 November 2026: "Tick in the band"). */
+function DoneTick() {
   return (
-    <Link
-      href={jobPageHref(blk.jobUuid)}
-      className={`sc-blk sc-card sc-dcard sc-card--${blk.state === "done" ? "grey" : blk.hue}${clash ? " sc-clash" : ""}`}
-      style={style}
-    >
-      <span className="sc-ci">
-        {blk.number ? <span className="sc-cn">{blk.number}</span> : null}
-        <span className="sc-cb">
-          <span className="sc-c0">
-            <Fade className="sc-ct">{clockWord(blk.startMin, true)}</Fade>
-            {state ? (
-              <StateWord tone={state.tone} className="sc-cs">
-                {state.word}
-              </StateWord>
-            ) : null}
-          </span>
-          <Fade className="sc-c1">{blk.client ?? "A job"}</Fade>
-          {blk.suburb ? <Fade className="sc-c2">{blk.suburb}</Fade> : null}
-          {blk.kind ? <Fade className="sc-c4">{blk.kind}</Fade> : null}
-        </span>
-      </span>
-    </Link>
+    <span className="sc-tick" role="img" aria-label="Done">
+      <Icon name="check" size={12} />
+    </span>
   );
 }
 
-/** A team's row, as tall as its card needs: the card spans the team's rows. */
-export const TEAM_ROW = 76;
+const hueOf = (blk: DayBlock) => (blk.state === "done" ? "grey" : blk.hue);
+const blockName = (blk: DayBlock) => `${blk.number ? `${blk.number} ` : ""}${blk.client ?? "A job"}`;
+const hoursWords = (blk: DayBlock) => `${clockWord(blk.startMin, true)} to ${clockWord(blk.endMin, true)}`;
 
-/* A TEAM'S BOOKING, drawn once across its people's rows (the same mock),
-   read as a job page's Next visit: the hours at 20, the kind beside them
-   and where it's up to; the client; the street and suburb, whole (an
-   address never fades); a person, how many and who, by first name; then
-   what the job is, two lines fading. It counts only the team: someone on
-   the same job at other hours is drawn in their own row. */
-export function TeamCard({ team, style }: { team: DayTeam; style: CSSProperties }) {
-  const { blk } = team;
+/* A BOOKING ON THE DAY (the same mock; "job number should stretch across
+   top", then "move time ynder the coloured head"): the job's number in a
+   band of its colour across the top, and under it the start time, the
+   client in bold, the suburb and where it's up to, as far as its hours give
+   it room (bookingRoom). A done booking's band goes grey and carries the
+   tick; one that clashes with another of the person's wears an orange
+   edge. Pressed, it opens what it doesn't say (BookingPop). */
+export function DayBooking({
+  blk,
+  clash = false,
+  open = false,
+  onOpen,
+  style,
+}: {
+  blk: DayBlock;
+  clash?: boolean;
+  open?: boolean;
+  onOpen: () => void;
+  style: CSSProperties;
+}) {
+  const done = blk.state === "done";
+  const state = blk.state && !done ? STATE_WORD[blk.state] : null;
+  const room = bookingRoom(blk.endMin - blk.startMin);
+  const rank = ROOMS.indexOf(room);
+  return (
+    <button
+      type="button"
+      className={`sc-bk sc-bk--${room} sc-card--${hueOf(blk)}${done ? " sc-bkdone" : ""}${clash ? " sc-clash" : ""}${open ? " sc-bkopen" : ""}`}
+      style={style}
+      aria-label={`${blockName(blk)}, ${hoursWords(blk)}${done ? ", done" : state ? `, ${state.word.toLowerCase()}` : ""}`}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      <span className="sc-band">
+        <b>{blk.number ?? ""}</b>
+        {done && room !== "line" ? <DoneTick /> : null}
+      </span>
+      <span className="sc-bkb">
+        {rank >= 2 ? <span className="sc-bkt">{clockWord(blk.startMin, true)}</span> : null}
+        <Fade lines={room === "tall" ? 2 : 1} className="sc-bkc">
+          {blk.client ?? "A job"}
+        </Fade>
+        {rank >= 3 && blk.suburb ? <Fade className="sc-bks">{blk.suburb}</Fade> : null}
+        {rank >= 4 && state ? (
+          <StateWord tone={state.tone} className="sc-bkst">
+            {state.word}
+          </StateWord>
+        ) : null}
+        {done && room === "line" ? <DoneTick /> : null}
+      </span>
+    </button>
+  );
+}
+
+/* WHAT A BOOKING DOESN'T SAY, beside it when it's pressed (the mock's "A
+   booking clicked"): the job's number in its colour and the client, the
+   kind and the suburb; the hours and where it's up to; who's on it; the
+   street; what the job is; and the way into the job. */
+function BookingPop({ blk, who, side, top, onClose }: { blk: DayBlock; who: string; side: "left" | "right"; top: number; onClose: () => void }) {
   const state = blk.state ? STATE_WORD[blk.state] : null;
-  const n = team.staff.length;
   const where = [blk.street, blk.suburb].filter(Boolean).join(", ");
+  const kind = [blk.kind, blk.suburb].filter(Boolean).join(", ");
+  return (
+    <div className={`sc-pop sc-pop--${side} sc-card--${hueOf(blk)}`} role="dialog" aria-label={blockName(blk)} style={{ top }} onClick={(e) => e.stopPropagation()}>
+      <div className="sc-pophead">
+        {blk.number ? <span className="sc-popn">{blk.number}</span> : null}
+        <span className="sc-popname">
+          <b>{blk.client ?? "A job"}</b>
+          {kind ? <span>{kind}</span> : null}
+        </span>
+        <IconButton glyph="close" label="Close" size={32} onClick={onClose} />
+      </div>
+      <p className="sc-popwhen">
+        <b>{hoursWords(blk)}</b>
+        {state ? <StateWord tone={state.tone}>{state.word}</StateWord> : null}
+      </p>
+      <p className="sc-popline">{who}</p>
+      {where ? <p className="sc-popline">{where}</p> : null}
+      {blk.about ? (
+        <Fade lines={3} className="sc-popabout">
+          {blk.about}
+        </Fade>
+      ) : null}
+      <div className="sc-popacts">
+        <Button kind="main" size={32} href={jobPageHref(blk.jobUuid)}>
+          Open job
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/* A BOOKING IN THE WEEK (the mock's "The week"): one line, the number in
+   its colour, the start time, the client; a job over days is one bar with
+   its suburb; a person and how many where more than one is on it; the tick
+   when it's done. It opens the job. */
+export function WeekLine({ blk, days, clash = false, style }: { blk: DayBlock; days: number; clash?: boolean; style: CSSProperties }) {
+  const crew = blk.with.length + 1;
+  const done = blk.state === "done";
   return (
     <Link
       href={jobPageHref(blk.jobUuid)}
-      className={`sc-blk sc-card sc-tcard sc-card--${blk.state === "done" ? "grey" : blk.hue}`}
-      style={{ ...style, height: `calc(${n} * ${TEAM_ROW + 1}px - 17px)` }}
-      data-span={n}
+      className={`sc-wbar sc-wl sc-card--${hueOf(blk)}${done ? " sc-bkdone" : ""}${clash ? " sc-clash" : ""}`}
+      style={style}
+      aria-label={`${blockName(blk)}, ${days > 1 ? `${days} days, ` : ""}${clockWord(blk.startMin, true)}${crew > 1 ? `, ${crew} people` : ""}${done ? ", done" : ""}`}
     >
-      {blk.number ? <span className="sc-cn">{blk.number}</span> : null}
-      <span className="sc-cb">
-        <span className="sc-c0">
-          <b className="sc-tw">
-            {clockWord(blk.startMin, true)} to {clockWord(blk.endMin, true)}
-          </b>
-          {blk.kind ? <span className="sc-tk">{blk.kind}</span> : null}
-          {state ? (
-            <StateWord tone={state.tone} className="sc-cs">
-              {state.word}
-            </StateWord>
-          ) : null}
-        </span>
-        <Fade className="sc-c1">{blk.client ?? "A job"}</Fade>
-        {where ? <span className="sc-ta">{where}</span> : null}
-        <span className="sc-tp" aria-label={`${n} people booked: ${firstNames(team.names)}`}>
-          <Icon name="user" size={16} />
-          <b>{n}</b>
-          <span>{firstNames(team.names)}</span>
-        </span>
-        {blk.about ? (
-          <Fade lines={2} className="sc-td">
-            {blk.about}
-          </Fade>
+      {blk.number ? <span className="sc-wln">{blk.number}</span> : null}
+      <span className="sc-wlb">
+        <span className="sc-wlt">{clockWord(blk.startMin, true)}</span>
+        <Fade className="sc-wlc">{blk.client ?? "A job"}</Fade>
+        {days > 1 && blk.suburb ? <Fade className="sc-wls">{blk.suburb}</Fade> : null}
+        {crew > 1 ? (
+          <span className="sc-crew">
+            <Icon name="user" size={12} />
+            {crew}
+          </span>
         ) : null}
+        {done ? <DoneTick /> : null}
       </span>
     </Link>
   );
@@ -252,6 +326,10 @@ function usePanelJobs(): { jobs: PanelJob[] | null; blocks: PileBlock[]; reload:
   useEffect(() => reload(), [reload]);
   return { jobs: kept?.jobs ?? null, blocks: kept?.blocks ?? [], reload };
 }
+
+/* JOBS STAYS OPEN OR SHUT through a change of day or view, as its list is
+   kept: the board remounts, so the choice lives here. */
+let jobsOpenKept = false;
 
 /* DISPLAY OUTLIVES THE BOARD (Isaac, 25 October 2026: on Open display,
    "when you try and switch between day, week, 4 weeks and month… it kicks
@@ -288,7 +366,7 @@ type Slot = { day: string; start: number; minutes: number };
 
 /** Book in's engine, as the Visit form drives it: read ServiceM8 for the
     days first, then book. A Quote booked stays a Quote: a quote visit. */
-async function bookOnce(jobUuid: string, staffUuid: string, slots: readonly Slot[]): Promise<{ ok: true; rowIds: string[] } | { ok: false; error: string }> {
+async function bookOnce(jobUuid: string, staffUuids: readonly string[], slots: readonly Slot[]): Promise<{ ok: true; rowIds: string[] } | { ok: false; error: string }> {
   try {
     const ctx = await readBookInContext({ jobUuid, days: [...new Set(slots.map((s) => s.day))] });
     if (!ctx.ok) return ctx;
@@ -297,14 +375,16 @@ async function bookOnce(jobUuid: string, staffUuid: string, slots: readonly Slot
       pressId: mintPressId(),
       seen: { jobEditDate: ctx.job.editDate, readAt: ctx.readAt },
       makeWorkOrder: false,
-      bookings: slots.map((s) => ({ staffUuid, day: s.day, start: toHHMM(s.start), minutes: s.minutes })),
+      bookings: staffUuids.flatMap((staffUuid) => slots.map((s) => ({ staffUuid, day: s.day, start: toHHMM(s.start), minutes: s.minutes }))),
     });
     return r.ok ? { ok: true, rowIds: r.rowIds } : { ok: false, error: r.error };
   } catch (e) {
     return { ok: false, error: thrownWords(e, "That didn't book. Try again.") };
   }
 }
-type Ask = { row: PersonRow; days: string[]; free: string[]; not: { day: string; why: string }[] };
+type Ask = { rows: PersonRow[]; days: string[]; free: string[]; not: { day: string; why: string }[] };
+/** A drop on a team's column or row: who of them is it for? */
+type WhoAsk = { group: BoardGroup; place: { min: number; day: string } };
 
 const LENGTHS = BOOKING_LENGTHS_MIN.map((m) => ({ value: String(m), label: lengthWord(m) }));
 const DAY_COUNTS = Array.from({ length: MAX_DAYS }, (_, i) => ({ value: String(i + 1), label: i === 0 ? "1 day" : `${i + 1} days` }));
@@ -317,10 +397,16 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   const toast = ({ text, undo }: { text: string; undo?: () => void }) => host?.toast(text, undo);
   const board = useMemo(() => boardOf(data.payloads), [data.payloads]);
   const [held, setHeld] = useState<Held | null>(null);
+  const [jobsOpen, setJobsOpenState] = useState(jobsOpenKept);
+  const setJobsOpen = (open: boolean) => {
+    jobsOpenKept = open;
+    setJobsOpenState(open);
+  };
   /** where the held job would start: a minute on the day, or a day in the week */
   const [at, setAt] = useState<{ staff: string; min: number; day: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [who, setWho] = useState<WhoAsk | null>(null);
   const [daysOff, setDaysOff] = useState<{ profile: string; name: string } | null>(null);
   const [blockForm, setBlockForm] = useState(false);
   /** a placed block, pressed */
@@ -368,6 +454,56 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     void document.documentElement.requestFullscreen?.()?.catch(() => setDisplay(false));
   };
 
+  /* WHAT'S HELD GOES WITH THE HAND (Isaac, 29 November 2026: "get the drag
+     to sched working well. current one is broken and gives you a nghosut
+     instead ogf cradf"): the browser's own drag picture is switched off
+     (carryNoGhost) and the job's real card follows the pointer, dragged or
+     carried after a click, saying who it's over and when. It is moved
+     straight on the element, not through state, so a drag draws nothing
+     else again. */
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const placeCard = useCallback(() => {
+    const el = cardRef.current;
+    const wrap = wrapRef.current;
+    const at = pointer.current;
+    if (!el || !wrap) return;
+    if (!at) {
+      el.style.visibility = "hidden";
+      return;
+    }
+    const r = wrap.getBoundingClientRect();
+    const w = el.offsetWidth;
+    /* to the right of the hand and under it; to its left where the screen ends */
+    const x = at.x + 16 + w > window.innerWidth ? at.x - 16 - w : at.x + 16;
+    el.style.visibility = "visible";
+    el.style.transform = `translate(${Math.round(x - r.left)}px, ${Math.round(at.y + 16 - r.top)}px)`;
+  }, []);
+  useEffect(() => {
+    const move = (e: globalThis.MouseEvent) => {
+      /* a drag's last event reports 0, 0 */
+      if (e.clientX === 0 && e.clientY === 0) return;
+      pointer.current = { x: e.clientX, y: e.clientY };
+      placeCard();
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mousedown", move);
+    document.addEventListener("dragover", move);
+    return () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mousedown", move);
+      document.removeEventListener("dragover", move);
+    };
+  }, [placeCard]);
+  const setCard = useCallback(
+    (el: HTMLDivElement | null) => {
+      cardRef.current = el;
+      placeCard();
+    },
+    [placeCard],
+  );
+
   /* SWITCHING SAYS SO AT ONCE (Isaac, 20 October: "The week switcher is very
      slow. Month switcher, that takes quite a while"): the tray takes the
      press now and the board fades while the next one is read, and the
@@ -397,6 +533,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
         setHeld(null);
         setAt(null);
         setAsk(null);
+        setWho(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -405,10 +542,12 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
 
   const pick = (job: PanelJob) => {
     setAsk(null);
+    setWho(null);
     setHeld((h) => (h?.job?.uuid === job.uuid ? null : { job, block: null, minutes: h?.job ? h.minutes : 120, days: h?.job ? h.days : 1 }));
   };
   const pickBlock = (block: PileBlock) => {
     setAsk(null);
+    setWho(null);
     setHeld((h) => (h?.block?.id === block.id ? null : { job: null, block, minutes: block.minutes, days: 1 }));
   };
 
@@ -461,18 +600,24 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     ? (row: PersonRow, away: DayAway, day: string) => (away.blockId ? () => setBlockOpen({ away, who: row.name, day: longDay(day) }) : undefined)
     : () => undefined;
 
-  /** Book one person on the held job, and say so with Undo. */
-  const book = (row: PersonRow, slots: Slot[]) => {
-    if (!held?.job || busy) return;
+  /** Book a person, or a team's people, on the held job, and say so with Undo. */
+  const book = (rows: PersonRow[], slots: Slot[]) => {
+    if (!held?.job || busy || rows.length === 0) return;
     /* picking up and dropping still show who's free; only the booking is off */
     if (!data.canBook) {
       toast({ text: "Booking from here is off for you." });
       return;
     }
     const job = held.job;
-    setBusy(row.staffUuid);
+    const names = rows.length === 1 ? rows[0].name : firstNames(rows.map((r) => r.name));
+    setBusy(rows[0].staffUuid);
     setAsk(null);
-    void bookOnce(job.uuid, row.staffUuid, slots).then((r) => {
+    setWho(null);
+    void bookOnce(
+      job.uuid,
+      rows.map((r) => r.staffUuid),
+      slots,
+    ).then((r) => {
       setBusy(null);
       if (!r.ok) {
         toast({ text: r.error });
@@ -483,7 +628,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
           ? `${weekdayWord(slots[0].day)}, ${spanWord(slots[0].start, slots[0].start + slots[0].minutes)}`
           : listDays(slots.map((s) => s.day));
       toast({
-        text: `${row.name} booked on ${jobName(job)}, ${when}`,
+        text: `${names} booked on ${jobName(job)}, ${when}`,
         undo: () => {
           void Promise.all(r.rowIds.map((rowId) => takeBackBooking({ jobUuid: job.uuid, rowId }))).then(() => {
             router.refresh();
@@ -498,25 +643,39 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     });
   };
 
-  /** A drop (or a click) on a person's row. */
-  const dropOn = (row: PersonRow, place: { min: number; day: string }) => {
-    if (!held) return;
+  /** What's held, onto these people at this place. */
+  const dropRows = (rows: PersonRow[], place: { min: number; day: string }) => {
+    if (!held || rows.length === 0) return;
+    setWho(null);
     if (held.block) {
-      placeOn(row, place.day, week ? WORK_START : Math.min(place.min, board.stripEnd - held.minutes));
+      placeOn(rows[0], place.day, week ? WORK_START : Math.min(place.min, board.stripEnd - held.minutes));
       return;
     }
     if (!week) {
       const start = Math.min(place.min, board.stripEnd - held.minutes);
-      book(row, [{ day: place.day, start, minutes: held.minutes }]);
+      book(rows, [{ day: place.day, start, minutes: held.minutes }]);
       return;
     }
     const days = workingDaysFrom(place.day, held.days);
-    const fit = daysFit(row, days);
+    /* a team's days are the same, so its first person answers for it */
+    const fit = daysFit(rows[0], days);
     if (fit.not.length === 0) {
-      book(row, days.map((day) => ({ day, start: WORK_START, minutes: DAY_JOB_MINUTES })));
+      book(rows, days.map((day) => ({ day, start: WORK_START, minutes: DAY_JOB_MINUTES })));
       return;
     }
-    setAsk({ row, days, ...fit });
+    setAsk({ rows, days, ...fit });
+  };
+
+  /** A drop (or a click) on a column or a row: a person's books them; a
+      team's asks who of them it's for. */
+  const dropOn = (group: BoardGroup, place: { min: number; day: string }) => {
+    if (!held) return;
+    if (group.rows.length > 1) {
+      setAsk(null);
+      setWho({ group, place });
+      return;
+    }
+    dropRows(group.rows, place);
   };
 
   /* a public holiday, or another day the business is shut, by name, day by
@@ -535,45 +694,88 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
      (Isaac, 24 October 2026: "things are marked down twice"): how booked
      the 4 weeks or the month are; the day and the week say nothing more */
   const fact = weeks && crew > 0 ? `${Math.round((booked / crew) * 100)}% booked` : null;
+  /* people whose board is the same share a column or a row */
+  const cols = useMemo(() => sameDays(board.people), [board.people]);
+  const toBook = panel.jobs ? panel.jobs.filter((j) => j.toBook).length : null;
+  /* who the held card is over, and when: said on the card itself */
+  let over: string | null = null;
+  if (held && at) {
+    const group = cols.find((g) => g.key === at.staff);
+    const name = group ? (group.rows.length > 1 ? `${group.rows.length} people` : shortName(group.rows[0].name)) : null;
+    if (group && week) {
+      const days = held.block ? [at.day] : workingDaysFrom(at.day, held.days);
+      over = `${name}, ${listDays(days)}`;
+    } else if (group) {
+      const start = Math.min(at.min, board.stripEnd - held.minutes);
+      const fit = fitOf(group.rows[0].days[0], start, start + held.minutes);
+      const when = `${clockWord(start)} to ${clockWord(start + held.minutes, true)}`;
+      over = fit.kind === "away" ? `${name}, ${fit.word}` : fit.kind === "busy" ? `${name}, ${fitWord(fit, start, start + held.minutes).toLowerCase()}` : `${name}, ${when}`;
+    }
+  }
+  const removeHeld = () => {
+    const b = held?.block;
+    if (!b) return;
+    setHeld(null);
+    void removeScheduleBlock(b.id)
+      .then((r) => {
+        toast({ text: r.ok ? `${b.what} taken off` : r.error });
+        panel.reload();
+      })
+      .catch((e) => toast({ text: thrownWords(e, "That didn't change. Try again.") }));
+  };
   return (
-    <div className="wrap sc">
+    <div className="wrap sc" ref={wrapRef}>
+      {/* ONE ROW (the calendar mock): the title, Today, Earlier and Later
+          and the date they move; then, at the right, what's held or the
+          door to Jobs, Open display, and the view */}
       <header className="sc-head">
         <h1 className="sc-h1">Schedule</h1>
-        {fact ? <span className="sc-fact">{fact}</span> : null}
-        <span className="sc-headacts">
-          {display ? (
-            <Button kind="second" size={36} icon="x" onClick={() => setDisplay(false)}>
-              Close display
-            </Button>
-          ) : (
-            <Button kind="second" size={36} icon="maximize" onClick={toDisplay}>
-              Open display
-            </Button>
-          )}
-        </span>
-      </header>
-      <div className="sc-bar">
-        <Tray
-          ariaLabel="View"
-          options={[
-            { value: "day", label: "Day" },
-            { value: "week", label: "Week" },
-            { value: "weeks", label: "4 weeks" },
-            { value: "month", label: "Month" },
-          ]}
-          value={switching && aim ? aim : data.view}
-          onChange={(v) => go(v, data.day)}
-        />
-        <div className="sc-pager">
-          <IconButton glyph="earlier" label="Earlier" size={32} onClick={() => go(data.view, stepDay(data.view, data.day, -1))} />
-          <b>{month ? `${monthOf(data.days[0])} ${data.days[0].slice(0, 4)}` : weeks ? weekLabel(data.days) : week ? weekLabel(board.days) : longDay(data.day)}</b>
-          <IconButton glyph="later" label="Later" size={32} onClick={() => go(data.view, stepDay(data.view, data.day, 1))} />
-        </div>
         <Button kind="second" size={32} onClick={() => go(data.view, data.today)}>
           Today
         </Button>
-        {weeks ? (
-          <span className="sc-filter">
+        <div className="sc-pager">
+          <IconButton glyph="earlier" label="Earlier" size={32} onClick={() => go(data.view, stepDay(data.view, data.day, -1))} />
+          <IconButton glyph="later" label="Later" size={32} onClick={() => go(data.view, stepDay(data.view, data.day, 1))} />
+          <b>{month ? `${monthOf(data.days[0])} ${data.days[0].slice(0, 4)}` : weeks ? weekLabel(data.days) : week ? weekLabel(board.days) : longDay(data.day)}</b>
+        </div>
+        {fact ? <span className="sc-fact">{fact}</span> : null}
+        <span className="sc-headacts">
+          {held?.block ? (
+            <span className="sc-held">
+              <span className="sc-heldn">
+                <Fade>
+                  {held.block.what}, {lengthWord(held.block.minutes)}
+                </Fade>
+              </span>
+              <Button kind="quiet" size={32} onClick={() => setHeld(null)}>
+                Put it down
+              </Button>
+              <Button kind="quiet" size={32} onClick={removeHeld}>
+                Take it off
+              </Button>
+            </span>
+          ) : held?.job ? (
+            <span className="sc-held">
+              <span className="sc-heldn">
+                <Dot hue={held.job.hue} />
+                <Fade>{jobName(held.job)}</Fade>
+              </span>
+              {week ? (
+                <Chooser aria-label="How many days" size={32} options={DAY_COUNTS} value={String(held.days)} onChange={(v) => setHeld({ ...held, days: Number(v) })} />
+              ) : (
+                <Chooser aria-label="How long" size={32} options={LENGTHS} value={String(held.minutes)} onChange={(v) => setHeld({ ...held, minutes: Number(v) })} />
+              )}
+              <Button kind="quiet" size={32} onClick={() => setHeld(null)}>
+                Put it down
+              </Button>
+            </span>
+          ) : !weeks ? (
+            <button type="button" className={buttonClass("second", 32, "sc-tobook")} aria-pressed={jobsOpen} onClick={() => setJobsOpen(!jobsOpen)}>
+              To book
+              {toBook !== null ? <span className="sc-tobookn">{toBook}</span> : null}
+            </button>
+          ) : null}
+          {weeks ? (
             <Tray
               ariaLabel="Show"
               options={[
@@ -584,24 +786,44 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
               value={monthFilter}
               onChange={setMonthFilter}
             />
-          </span>
-        ) : null}
-      </div>
+          ) : null}
+          {display ? (
+            <Button kind="second" size={32} icon="x" onClick={() => setDisplay(false)}>
+              Close display
+            </Button>
+          ) : (
+            <Button kind="second" size={32} icon="maximize" onClick={toDisplay}>
+              Open display
+            </Button>
+          )}
+          <Tray
+            ariaLabel="View"
+            options={[
+              { value: "day", label: "Day" },
+              { value: "week", label: "Week" },
+              { value: "weeks", label: "4 weeks" },
+              { value: "month", label: "Month" },
+            ]}
+            value={switching && aim ? aim : data.view}
+            onChange={(v) => go(v, data.day)}
+          />
+        </span>
+      </header>
 
       <div className="sc-body">
         <div className={`sc-board${held ? " sc-holding" : ""}${switching ? " sc-switching" : ""}`} aria-busy={switching || undefined}>
           {weeks ? (
             <WeeksGrid data={data} filter={monthFilter} picked={pickedDay} pick={(d) => setPickedDay((p) => (p === d ? null : d))} />
           ) : week ? (
-            <WeekRows board={board} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} />
+            <WeekRows board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} />
           ) : (
-            <DayRows board={board} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} />
+            <DayCols board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} />
           )}
           {ask ? (
             <div className="sc-ask" role="alertdialog" aria-label="Some of those days">
               <p>
                 <b>
-                  {ask.row.name} is {ask.not.map((n) => `${n.why} on ${weekdayWord(n.day)}`).join(", ")}.
+                  {ask.rows.length === 1 ? `${ask.rows[0].name} is` : `${firstNames(ask.rows.map((r) => r.name))} are`} {ask.not.map((n) => `${n.why} on ${weekdayWord(n.day)}`).join(", ")}.
                 </b>{" "}
                 {ask.free.length > 0 ? `Book ${listDays(ask.free)}?` : "Book them anyway?"}
               </p>
@@ -610,7 +832,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
                   Cancel
                 </Button>
                 {ask.free.length > 0 ? (
-                  <Button kind="second" size={32} onClick={() => book(ask.row, ask.days.map((day) => ({ day, start: WORK_START, minutes: DAY_JOB_MINUTES })))}>
+                  <Button kind="second" size={32} onClick={() => book(ask.rows, ask.days.map((day) => ({ day, start: WORK_START, minutes: DAY_JOB_MINUTES })))}>
                     All {ask.days.length} days
                   </Button>
                 ) : null}
@@ -619,13 +841,37 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
                   size={32}
                   onClick={() =>
                     book(
-                      ask.row,
+                      ask.rows,
                       (ask.free.length > 0 ? ask.free : ask.days).map((day) => ({ day, start: WORK_START, minutes: DAY_JOB_MINUTES })),
                     )
                   }
                 >
                   {ask.free.length > 0 ? (ask.free.length === 1 ? `Just ${weekdayWord(ask.free[0])}` : `${ask.free.length} days`) : "Book anyway"}
                 </Button>
+              </div>
+            </div>
+          ) : null}
+          {/* A DROP ON A TEAM asks who of them it's for: one of them, or, for a
+              job, all of them (a block out is one person's) */}
+          {who && held ? (
+            <div className="sc-ask" role="alertdialog" aria-label="Who it's for">
+              <p>
+                <b>{held.job ? `Who goes on ${jobName(held.job)}?` : `Who is ${held.block?.what ?? "this"} for?`}</b>
+              </p>
+              <div className="sc-askacts">
+                <Button kind="second" size={32} onClick={() => setWho(null)}>
+                  Cancel
+                </Button>
+                {who.group.rows.map((r) => (
+                  <Button key={r.staffUuid} kind="second" size={32} onClick={() => dropRows([r], who.place)}>
+                    {shortName(r.name)}
+                  </Button>
+                ))}
+                {held.job ? (
+                  <Button kind="main" size={32} onClick={() => dropRows(who.group.rows, who.place)}>
+                    All {who.group.rows.length}
+                  </Button>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -641,32 +887,25 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
               onClose={() => setPickedDay(null)}
             />
           ) : null
-        ) : (
+        ) : jobsOpen ? (
+          /* JOBS OPENS OVER THE BOARD (Isaac, 29 November 2026: "Over the
+             board"), so the board keeps its width; while something is held
+             it steps out of the way, still there, so every column and row
+             can be dropped on */
           <JobsPanel
             jobs={panel.jobs}
             blocks={panel.blocks}
             canBook={data.canBook}
             canBlock={data.canBlock}
             held={held}
-            week={week}
             pick={pick}
             pickBlock={pickBlock}
-            setHeld={setHeld}
             newBlock={() => setBlockForm(true)}
-            removeHeld={() => {
-              const b = held?.block;
-              if (!b) return;
-              setHeld(null);
-              void removeScheduleBlock(b.id)
-                .then((r) => {
-                  toast({ text: r.ok ? `${b.what} taken off` : r.error });
-                  panel.reload();
-                })
-                .catch((e) => toast({ text: thrownWords(e, "That didn't change. Try again.") }));
-            }}
+            onClose={() => setJobsOpen(false)}
           />
-        )}
+        ) : null}
       </div>
+      {held ? <HeldCard held={held} over={over} ref={setCard} /> : null}
       {daysOff ? <RegularDaysOffForm staffProfileId={daysOff.profile} name={daysOff.name} today={data.today} onClose={() => setDaysOff(null)} /> : null}
       {blockForm ? <BlockForm onClose={() => setBlockForm(false)} onMade={() => panel.reload()} /> : null}
       {blockOpen ? (
@@ -683,42 +922,51 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   );
 }
 
-/* ── the rows ── */
+/* ── the Day's columns and the Week's rows ── */
 
-/** A person's name: a door to their regular days off where there is one. */
-function Who({ row, line, door, clash = false }: { row: PersonRow; line: string; door?: () => void; clash?: boolean }) {
-  const body = (
-    <>
-      <Initials name={row.name} beside size={32} />
-      <span className="sc-pn">
-        <Fade className="sc-name">{shortName(row.name)}</Fade>
-        {/* state is a word in its colour (rule 17): two at once needs a look, free time is good */}
-        {clash ? (
-          <StateWord tone="look">Two at once</StateWord>
-        ) : line.startsWith("Free") ? (
-          <StateWord tone="good">{line}</StateWord>
-        ) : line ? (
-          <em>{line}</em>
-        ) : null}
+/** Who a column or a row is: a person's name, a door to their regular days
+    off where there is one; or, for people whose board is the same, a person
+    and how many, with each one's initials (Isaac, 29 November 2026: "6 with
+    person symbol the initils under", "initials in circles"). */
+function Who({ group, door }: { group: BoardGroup; door?: () => void }) {
+  const row = group.rows[0];
+  if (group.rows.length > 1) {
+    return (
+      <span className="sc-cteam" role="img" aria-label={`${group.rows.length} people: ${firstNames(group.rows.map((r) => r.name))}`}>
+        <Icon name="user" size={16} />
+        <b>{group.rows.length}</b>
       </span>
-    </>
-  );
+    );
+  }
   return door ? (
-    <button type="button" className="sc-who sc-whob" onClick={door} aria-label={`${row.name}, regular days off`}>
-      {body}
+    <button type="button" className="sc-cname sc-cnameb" onClick={door} aria-label={`${row.name}, regular days off`}>
+      <Fade>{shortName(row.name)}</Fade>
     </button>
   ) : (
-    <div className="sc-who">{body}</div>
+    <Fade className="sc-cname">{shortName(row.name)}</Fade>
   );
+}
+
+/** A team's people, as their initials on discs. The team's name says who they are. */
+function Faces({ group }: { group: BoardGroup }) {
+  return group.rows.length > 1 ? (
+    <span className="sc-cfaces">
+      {group.rows.map((r) => (
+        <Initials key={r.staffUuid} name={r.name} size={24} beside />
+      ))}
+    </span>
+  ) : null;
 }
 
 type RowsProps = {
   board: ReturnType<typeof boardOf>;
+  /** the board's people, grouped where their days are the same */
+  cols: BoardGroup[];
   held: Held | null;
   at: { staff: string; min: number; day: string } | null;
   busy: string | null;
   setAt: (a: { staff: string; min: number; day: string } | null) => void;
-  dropOn: (row: PersonRow, place: { min: number; day: string }) => void;
+  dropOn: (group: BoardGroup, place: { min: number; day: string }) => void;
   nameDoor: (row: PersonRow) => (() => void) | undefined;
   /** the days the business is shut, by name */
   shut: ReadonlyMap<string, string>;
@@ -726,127 +974,165 @@ type RowsProps = {
   offDoor: (row: PersonRow, away: DayAway, day: string) => (() => void) | undefined;
 };
 
-const pct = (min: number, a: number, b: number) => ((min - a) / (b - a)) * 100;
+/** The narrowest a column a person wide is drawn; past that the board scrolls sideways. */
+const COL_MIN = 112;
+const GUTTER = 56;
 
-function DayRows({ board, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor }: RowsProps) {
+/* THE DAY IS A CALENDAR (Isaac, 29 November 2026: "still too messy, clean
+   information and details. google calendar?", then "Yes, build both"): a
+   column per person, the hours down the side from 7 am, each booking drawn
+   to scale in its column. People booked on the same jobs for the same
+   hours share one column, headed by a person and how many. Someone with
+   two things at once gets a column twice as wide, a lane each; someone with
+   nothing on, a narrow one that says Free ("unbooked staff should still
+   show, just have FREE"). A late booking makes the day longer, not the
+   hours shorter: the board scrolls. */
+function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor }: RowsProps) {
   const { stripStart: a, stripEnd: b } = board;
   const day = board.days[0];
   const weekend = isWeekend(day);
   const hours: number[] = [];
-  for (let h = a; h < b; h += 60) hours.push(h);
+  for (let h = a; h <= b; h += 60) hours.push(h);
   const start = held ? Math.min(at?.min ?? WORK_START, b - held.minutes) : 0;
   const end = held ? start + held.minutes : 0;
+  const height = px(b - a);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const press = (e: Event) => {
+      if (!(e.target as Element | null)?.closest?.(".sc-pop, .sc-bkopen")) setOpen(null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+    };
+    document.addEventListener("mousedown", press);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", press);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
 
-  const minuteAt = (e: DragEvent<HTMLElement> | MouseEvent<HTMLElement>, track: HTMLElement) => {
-    const r = track.getBoundingClientRect();
-    const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
-    return Math.max(a, snap(a + (x / r.width) * (b - a)));
+  const minuteAt = (e: DragEvent<HTMLElement> | MouseEvent<HTMLElement>, col: HTMLElement) => {
+    const r = col.getBoundingClientRect();
+    const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
+    return Math.max(a, snap(a + (r.height > 0 ? y / r.height : 0) * (b - a)));
   };
 
   const closed = shut.get(day);
-  const { rows, teamOf } = dayOrder(board.people);
+  const laid = cols.map((group) => {
+    const d = group.rows[0].days[0];
+    /* time off takes a lane as a booking does, so nothing is drawn over
+       anything; only bookings over bookings are two at once */
+    const stack = stackDay([...d.blocks, ...d.away]);
+    const free = d.blocks.length === 0 && d.away.length === 0;
+    return { group, d, stack, clash: stackDay(d.blocks).clash, units: free ? 0.6 : stack.lines };
+  });
+  const units = laid.reduce((n, c) => n + c.units, 0);
   return (
-    <div className={`sc-day${closed ? " sc-shutday" : ""}`}>
-      {/* the board's head, as a job page's At a glance: the hours in white on the quiet grey */}
-      <div className="sc-dhead">
-        {closed ? <p className="sc-shutname">{closed}</p> : null}
-        <div className="sc-axis" aria-hidden="true">
-          {hours.map((h) => (
-            <span key={h} style={{ left: `${pct(h, a, b)}%` }}>
-              {clockWord(h, h === a)}
-            </span>
-          ))}
+    <div className={`sc-cal${closed ? " sc-shutday" : ""}`}>
+      {closed ? <p className="sc-shutname">{closed}</p> : null}
+      <div className="sc-calin" style={{ minWidth: GUTTER + units * COL_MIN }}>
+        <div className="sc-chead">
+          <div className="sc-cgut" />
+          {laid.map(({ group, d, clash, units: u }) => {
+            const row = group.rows[0];
+            const line = busy === group.key ? "Booking" : weekend ? (d.away.find((x) => x.whole)?.word ?? "") : dayLine(d);
+            return (
+              /* the head and its column share the width the same way, so one sits over the other */
+              <div key={group.key} className="sc-chd" style={{ flexGrow: u, minWidth: u * COL_MIN }}>
+                <div className="sc-chdin">
+                  <Who group={group} door={group.rows.length === 1 ? nameDoor(row) : undefined} />
+                  {/* state is a word in its colour (rule 17): two at once needs a look, free time is good */}
+                  <span className="sc-cline">
+                    {clash.size > 0 && busy !== group.key ? (
+                      <StateWord tone="look">Two at once</StateWord>
+                    ) : line.startsWith("Free") ? (
+                      <StateWord tone="good">{line}</StateWord>
+                    ) : line ? (
+                      <em>{line}</em>
+                    ) : null}
+                  </span>
+                  <Faces group={group} />
+                </div>
+              </div>
+            );
+          })}
         </div>
-      </div>
-      <div className="sc-rows">
-      {rows.map((row) => {
-        const d = row.days[0];
-        const team = teamOf.get(row.staffUuid);
-        const teamFirst = !!team && team.staff[0] === row.staffUuid;
-        const hot = !!held && at?.staff === row.staffUuid;
-        /* a Saturday or Sunday is bookable but outside standard hours: no
-           row says it's free, and only the row under the hand lights */
-        const fit: Fit | null = held && (!weekend || hot) ? fitOf(d, start, end) : null;
-        const dim = !!fit && (fit.kind === "busy" || fit.kind === "away");
-        /* time off takes a line of the lane as a booking does, so nothing is
-           drawn over anything; only bookings over bookings are two at once */
-        const stack = stackDay([...d.blocks, ...d.away]);
-        const clash = stackDay(d.blocks).clash;
-        const free = d.blocks.length === 0 && d.away.length === 0;
-        return (
-          <div
-            key={row.staffUuid}
-            className={`sc-row${team ? (teamFirst ? " sc-trow sc-tfirst" : " sc-trow") : ""}${free ? " sc-freerow" : ""}${dim ? " sc-dim" : ""}${hot ? " sc-hot" : ""}`}
-            /* a line a booking, where two are at once (the row's own first line is in the sheet) */
-            style={stack.lines > 1 ? { minHeight: `calc(8px + ${stack.lines} * 84px)` } : undefined}
-          >
-            <Who row={row} line={busy === row.staffUuid ? "Booking" : weekend ? (d.away.find((x) => x.whole)?.word ?? "") : dayLine(d)} door={nameDoor(row)} clash={clash.size > 0 && busy !== row.staffUuid} />
-            <div
-              className="sc-track"
-              onDragOver={(e) => {
-                if (!held) return;
-                e.preventDefault();
-                setAt({ staff: row.staffUuid, min: minuteAt(e, e.currentTarget), day });
-              }}
-              onDrop={(e) => {
-                if (!held) return;
-                e.preventDefault();
-                dropOn(row, { min: minuteAt(e, e.currentTarget), day });
-              }}
-              onMouseMove={(e) => {
-                if (held) setAt({ staff: row.staffUuid, min: minuteAt(e, e.currentTarget), day });
-              }}
-              onClick={(e) => {
-                if (held) dropOn(row, { min: minuteAt(e, e.currentTarget), day });
-              }}
-            >
-              {hours.slice(1).map((h) => (
-                <i key={h} className="sc-vl" style={{ left: `${pct(h, a, b)}%` }} />
-              ))}
-              <i className="sc-after" style={{ left: `${pct(WORK_END, a, b)}%` }} />
-              {d.away.map((x) => (
-                <OffCard
-                  key={x.key}
-                  away={x}
-                  who={row.name}
-                  when={offWhen(x)}
-                  className="sc-blk sc-dcard"
-                  onOpen={offDoor(row, x, day)}
-                  style={{
-                    left: `${pct(Math.max(x.startMin, a), a, b)}%`,
-                    width: `${pct(Math.min(x.endMin, b), a, b) - pct(Math.max(x.startMin, a), a, b)}%`,
-                    top: `calc(8px + ${stack.line.get(x.key) ?? 0} * 84px)`,
-                  }}
-                />
-              ))}
-              {d.blocks.map((blk) => {
-                const place = {
-                  left: `${pct(blk.startMin, a, b)}%`,
-                  width: `${pct(blk.endMin, a, b) - pct(blk.startMin, a, b)}%`,
-                  top: `calc(8px + ${stack.line.get(blk.key) ?? 0} * 84px)`,
+        <div className="sc-cbody">
+          <div className="sc-cgut sc-chours" aria-hidden="true" style={{ height }}>
+            {hours.map((h) => (
+              <span key={h} style={{ top: px(h - a) }}>
+                {clockWord(h, true)}
+              </span>
+            ))}
+          </div>
+          <div className="sc-ccols" style={{ height }}>
+            {hours.map((h) => (
+              <i key={h} className="sc-hl" style={{ top: px(h - a) }} />
+            ))}
+            {laid.map(({ group, d, stack, clash, units: u }, i) => {
+              const row = group.rows[0];
+              const hot = !!held && at?.staff === group.key;
+              /* a Saturday or Sunday is bookable but outside standard hours: no
+                 column says it's free, and only the one under the hand lights */
+              const fit: Fit | null = held && (!weekend || hot) ? fitOf(d, start, end) : null;
+              const dim = !!fit && (fit.kind === "busy" || fit.kind === "away");
+              const place = (x: { key: string; startMin: number; endMin: number }): CSSProperties => {
+                const from = Math.max(x.startMin, a);
+                const lane = stack.line.get(x.key) ?? 0;
+                return {
+                  top: px(from - a) + 1,
+                  height: Math.max(px(Math.min(x.endMin, b) - from) - 3, 24),
+                  left: `calc(${(lane / stack.lines) * 100}% + 3px)`,
+                  width: `calc(${100 / stack.lines}% - 6px)`,
                 };
-                /* the team's booking is drawn once, from its first person's row */
-                if (team && blk.key === team.blk.key) return teamFirst ? <TeamCard key={blk.key} team={team} style={{ ...place, top: "8px" }} /> : null;
-                if (team && `${blk.jobUuid.toLowerCase()}|${blk.startMin}|${blk.endMin}` === team.key) return null;
-                return <DayCard key={blk.key} blk={blk} clash={clash.has(blk.key)} style={place} />;
-              })}
-              {fit && (fit.kind === "free" || fit.kind === "part") ? (
+              };
+              const opened = d.blocks.find((blk) => blk.key === open);
+              const slot = fit && fit.kind === "part" ? [fit.from, fit.to] : [start, end];
+              return (
                 <div
-                  className={`sc-fit${fit.kind === "free" ? " sc-ok" : " sc-part"}`}
-                  style={{
-                    left: `${pct(fit.kind === "free" ? start : fit.from, a, b)}%`,
-                    width: `${pct(fit.kind === "free" ? end : fit.to, a, b) - pct(fit.kind === "free" ? start : fit.from, a, b)}%`,
+                  key={group.key}
+                  className={`sc-col${dim ? " sc-dim" : ""}${hot ? " sc-hot" : ""}`}
+                  style={{ flexGrow: u, minWidth: u * COL_MIN }}
+                  onDragOver={(e) => {
+                    if (!held) return;
+                    e.preventDefault();
+                    setAt({ staff: group.key, min: minuteAt(e, e.currentTarget), day });
+                  }}
+                  onDrop={(e) => {
+                    if (!held) return;
+                    e.preventDefault();
+                    dropOn(group, { min: minuteAt(e, e.currentTarget), day });
+                  }}
+                  onMouseMove={(e) => {
+                    if (held) setAt({ staff: group.key, min: minuteAt(e, e.currentTarget), day });
+                  }}
+                  onClick={(e) => {
+                    if (held) dropOn(group, { min: minuteAt(e, e.currentTarget), day });
                   }}
                 >
-                  <Fade>
-                    {hot && fit.kind === "free" ? `Drop to ${held?.block ? "block out" : "book"} ${row.name.split(" ")[0]}, ${spanWord(start, end)}` : fitWord(fit, start, end)}
-                  </Fade>
+                  {d.away.map((x) => (
+                    <OffCard key={x.key} away={x} who={row.name} when={offWhen(x)} className="sc-bk sc-bkoff" onOpen={offDoor(row, x, day)} style={place(x)} />
+                  ))}
+                  {d.blocks.map((blk) => (
+                    <DayBooking key={blk.key} blk={blk} clash={clash.has(blk.key)} open={open === blk.key} onOpen={() => setOpen((o) => (o === blk.key ? null : blk.key))} style={place(blk)} />
+                  ))}
+                  {fit && (fit.kind === "free" || fit.kind === "part") ? <div className="sc-fit" style={{ top: px(slot[0] - a) + 1, height: px(slot[1] - slot[0]) - 3 }} /> : null}
+                  {opened && !held ? (
+                    <BookingPop
+                      blk={opened}
+                      who={firstNames([...new Set([...group.rows.map((r) => r.name), ...opened.with])])}
+                      side={i >= laid.length / 2 ? "left" : "right"}
+                      top={Math.max(0, Math.min(px(Math.max(opened.startMin, a) - a), height - 280))}
+                      onClose={() => setOpen(null)}
+                    />
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
+              );
+            })}
           </div>
-        );
-      })}
+        </div>
       </div>
     </div>
   );
@@ -865,7 +1151,12 @@ function weekBars(row: PersonRow): { key: string; first: number; last: number; b
   return out;
 }
 
-function WeekRows({ board, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor }: RowsProps) {
+/* THE WEEK (the mock's "The week"): a row per person, a column per day.
+   Each booking is one line (WeekLine), a job over days one bar; people
+   whose whole week is the same share a row, headed as a team is on the
+   Day; a day with nothing on says Free, and each day's head counts who's
+   free. */
+function WeekRows({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor }: RowsProps) {
   const days = board.days;
   const col = at && held ? days.indexOf(at.day) : -1;
   const span = held && col >= 0 ? workingDaysFrom(days[col], held.days) : [];
@@ -874,74 +1165,78 @@ function WeekRows({ board, held, at, busy, setAt, dropOn, nameDoor, shut, offDoo
     <div className="sc-week">
       <div className="sc-wh">
         <div />
-        {days.map((d) => (
-          <b key={d}>
-            {dayHead(d)}
-            {shut.get(d) ? <em className="sc-shutname">{shut.get(d)}</em> : null}
-          </b>
-        ))}
+        {days.map((d, i) => {
+          const free = freeOn(board.people, i);
+          return (
+            <div key={d} className="sc-wd">
+              <b>{dayHead(d)}</b>
+              {shut.get(d) ? <em className="sc-shutname">{shut.get(d)}</em> : free > 0 ? <StateWord tone="good">{free} free</StateWord> : <em>None free</em>}
+            </div>
+          );
+        })}
       </div>
       <div className="sc-rows">
-      {board.people.map((row) => {
-        const fit = held && span.length ? daysFit(row, span) : null;
-        const hot = !!held && at?.staff === row.staffUuid;
-        const dim = !!fit && fit.free.length === 0;
-        return (
-          <div key={row.staffUuid} className={`sc-wrow${dim ? " sc-dim" : ""}${hot ? " sc-hot" : ""}`}>
-            <Who row={row} line={busy === row.staffUuid ? "Booking" : weekLine(row)} door={nameDoor(row)} />
-            <div className="sc-cells">
-              {days.map((d, i) => (
-                <div
-                  key={d}
-                  className={`sc-cell${shut.has(d) ? " sc-cellshut" : ""}`}
-                  style={{ gridColumn: `${i + 1}`, gridRow: "1 / -1" }}
-                  onDragOver={(e) => {
-                    if (!held) return;
-                    e.preventDefault();
-                    setAt({ staff: row.staffUuid, min: WORK_START, day: d });
-                  }}
-                  onDrop={(e) => {
-                    if (!held) return;
-                    e.preventDefault();
-                    dropOn(row, { min: WORK_START, day: d });
-                  }}
-                  onMouseEnter={() => held && setAt({ staff: row.staffUuid, min: WORK_START, day: d })}
-                  onClick={() => held && dropOn(row, { min: WORK_START, day: d })}
-                />
-              ))}
-              {weekBars(row).map((w) => (
-                <BookingCard
-                  key={w.key}
-                  blk={w.blk}
-                  crew={w.blk.with.length + 1}
-                  when={`${w.last > w.first ? `${w.last - w.first + 1} days, ` : ""}${clockWord(w.blk.startMin, true)}`}
-                  className="sc-wbar"
-                  style={{ gridColumn: `${w.first + 1} / ${w.last + 2}` }}
-                />
-              ))}
-              {row.days.map((d, i) =>
-                d.away.map((x) => (
-                  <OffCard key={x.key} away={x} who={row.name} when={offWhen(x)} className="sc-wbar" onOpen={offDoor(row, x, d.day)} style={{ gridColumn: `${i + 1}` }} />
-                )),
-              )}
-              {fit && fit.free.length > 0 && shown.length > 0 ? (
-                <div
-                  className={`sc-wbar sc-fitw${fit.not.length === 0 ? " sc-ok" : " sc-part"}`}
-                  style={{ gridColumn: `${days.indexOf(shown[0]) + 1} / ${days.indexOf(shown[shown.length - 1]) + 2}` }}
-                >
-                  <Fade>
-                    {fit.not.length === 0
-                      ? hot
-                        ? `Drop to ${held?.block ? "block out" : "book"} ${row.name.split(" ")[0]}, ${listDays(fit.free)}`
-                        : `Free ${listDays(fit.free)}`
-                      : `Free ${listDays(fit.free)}`}
-                  </Fade>
-                </div>
-              ) : null}
+        {cols.map((group) => {
+          const row = group.rows[0];
+          const fit = held && span.length ? daysFit(row, span) : null;
+          const hot = !!held && at?.staff === group.key;
+          const dim = !!fit && fit.free.length === 0;
+          /* the jobs that are two at once, day by day */
+          const clash = row.days.map((d) => {
+            const keys = stackDay(d.blocks).clash;
+            return new Set(d.blocks.filter((blk) => keys.has(blk.key)).map((blk) => blk.jobUuid));
+          });
+          return (
+            <div key={group.key} className={`sc-wrow${dim ? " sc-dim" : ""}${hot ? " sc-hot" : ""}`}>
+              <div className="sc-wwho">
+                <Who group={group} door={group.rows.length === 1 ? nameDoor(row) : undefined} />
+                <Faces group={group} />
+                {busy === group.key ? <em>Booking</em> : null}
+              </div>
+              <div className="sc-cells">
+                {days.map((d, i) => (
+                  <div
+                    key={d}
+                    className={`sc-cell${shut.has(d) ? " sc-cellshut" : ""}`}
+                    /* under the bars, not among them: a cell is the day's ground, and where a job is dropped */
+                    style={{ left: `${(i / days.length) * 100}%`, width: `${100 / days.length}%` }}
+                    onDragOver={(e) => {
+                      if (!held) return;
+                      e.preventDefault();
+                      setAt({ staff: group.key, min: WORK_START, day: d });
+                    }}
+                    onDrop={(e) => {
+                      if (!held) return;
+                      e.preventDefault();
+                      dropOn(group, { min: WORK_START, day: d });
+                    }}
+                    onMouseEnter={() => held && setAt({ staff: group.key, min: WORK_START, day: d })}
+                    onClick={() => held && dropOn(group, { min: WORK_START, day: d })}
+                  >
+                    {row.days[i].blocks.length === 0 && row.days[i].away.length === 0 && !shut.has(d) ? <StateWord tone="good">Free</StateWord> : null}
+                  </div>
+                ))}
+                {weekBars(row).map((w) => (
+                  <WeekLine
+                    key={w.key}
+                    blk={w.blk}
+                    days={w.last - w.first + 1}
+                    clash={clash.slice(w.first, w.last + 1).some((c) => c.has(w.blk.jobUuid))}
+                    style={{ gridColumn: `${w.first + 1} / ${w.last + 2}` }}
+                  />
+                ))}
+                {row.days.map((d, i) =>
+                  d.away.map((x) => (
+                    <OffCard key={x.key} away={x} who={row.name} when={offWhen(x)} className="sc-wbar sc-wloff" onOpen={offDoor(row, x, d.day)} style={{ gridColumn: `${i + 1}` }} />
+                  )),
+                )}
+                {fit && fit.free.length > 0 && shown.length > 0 ? (
+                  <div className="sc-wbar sc-fit sc-fitw" style={{ gridColumn: `${days.indexOf(shown[0]) + 1} / ${days.indexOf(shown[shown.length - 1]) + 2}` }} />
+                ) : null}
+              </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
       </div>
     </div>
   );
@@ -1171,10 +1466,57 @@ function MonthDayPanel({
   );
 }
 
-/* ── Jobs, on the right ── */
+/* ── Jobs, over the board ── */
 
 type Tab = "book" | "recent" | "all";
 const SHOWN = 40;
+
+/* A JOB TO BOOK, drawn as the board draws a booking (Isaac, 25 October
+   2026: the cards to drag "don't match the job cards on the schedule. They
+   should"): the number in a band of the job's colour across the top, then
+   the client in bold, the kind and the suburb, and what the job is. The
+   same face is the card that goes with the hand. */
+function JobFace({ job, state = false }: { job: PanelJob; state?: boolean }) {
+  return (
+    <>
+      <span className="sc-band">
+        <b>{job.number ?? ""}</b>
+      </span>
+      <span className="sc-bkb">
+        <Fade className="sc-bkc">{job.client}</Fade>
+        <Fade className="sc-bks">{[job.kind, job.site].filter(Boolean).join(", ")}</Fade>
+        {state && job.state ? (
+          <StateWord tone={job.tone} className="sc-bkst">
+            {job.state}
+          </StateWord>
+        ) : null}
+        {job.about ? <Fade className="sc-bka">{job.about}</Fade> : null}
+      </span>
+    </>
+  );
+}
+
+/** What's held, as the card that follows the pointer; under it, who it's over and when. */
+function HeldCard({ held, over, ref }: { held: Held; over: string | null; ref: (el: HTMLDivElement | null) => void }) {
+  return (
+    <div className={`sc-heldcard sc-card--${held.job ? held.job.hue : "off"}`} ref={ref} aria-hidden="true">
+      {held.job ? (
+        <JobFace job={held.job} />
+      ) : held.block ? (
+        <>
+          <span className="sc-band">
+            <Icon name="clock" size={12} />
+          </span>
+          <span className="sc-bkb">
+            <span className="sc-bkc">{held.block.what}</span>
+            <span className="sc-bks">{lengthWord(held.block.minutes)}</span>
+          </span>
+        </>
+      ) : null}
+      {over ? <span className="sc-heldto">{over}</span> : null}
+    </div>
+  );
+}
 
 function JobsPanel({
   jobs,
@@ -1182,12 +1524,10 @@ function JobsPanel({
   canBook,
   canBlock,
   held,
-  week,
   pick,
   pickBlock,
-  setHeld,
   newBlock,
-  removeHeld,
+  onClose,
 }: {
   /** null until the first read lands */
   jobs: PanelJob[] | null;
@@ -1196,13 +1536,10 @@ function JobsPanel({
   canBook: boolean;
   canBlock: boolean;
   held: Held | null;
-  week: boolean;
   pick: (j: PanelJob) => void;
   pickBlock: (b: PileBlock) => void;
-  setHeld: (h: Held | null) => void;
   newBlock: () => void;
-  /** the held block out, taken away */
-  removeHeld: () => void;
+  onClose: () => void;
 }) {
   const host = useContext(WindowsContext);
   const [tab, setTab] = useState<Tab>("book");
@@ -1223,13 +1560,10 @@ function JobsPanel({
   }, [tab, q, all, host?.recent, byUuid]);
 
   return (
-    <aside className="sc-panel" aria-label="Jobs">
-      {/* JOBS IS A CARD WITH A FILLED HEAD (Isaac, 27 November 2026, the
-          Schedule mock): the title and its tabs in white on the quiet grey,
-          as a job page's Activity feed holds its tabs; the search and Block
-          out time at the top of the white body, which curls into the head */}
+    /* it stays in the page while something is held, only out of sight: a
+       drag whose source leaves the page is dropped by the browser */
+    <aside className={`sc-jobsp${held ? " sc-panelaway" : ""}`} aria-label="Jobs" aria-hidden={held ? true : undefined}>
       <div className="sc-panelhead">
-        <h2 className="sc-h2">Jobs</h2>
         <Tray
           ariaLabel="Which jobs"
           options={[
@@ -1240,113 +1574,60 @@ function JobsPanel({
           value={tab}
           onChange={setTab}
         />
+        <IconButton glyph="close" label="Close Jobs" size={32} onClick={onClose} />
       </div>
       <div className="sc-pbody">
-      {/* BLOCKS OUT, in their own group at the top of Jobs, above the search,
-          which never hides them (Isaac, 6 November 2026: "should it sit
-          under jobs?", then "Sweet"); each leaves once it's on a day */}
-      {canBlock && blocks.length > 0 ? (
-        <ul className="sc-jobs sc-offs" aria-label="Blocked out">
-          {blocks.map((b) => (
-            <li key={b.id}>
-              <PileCard block={b} picked={held?.block?.id === b.id} onPick={() => pickBlock(b)} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="sc-pbar">
-        <SearchField label="Find a job, client or site" value={q} onChange={setQ} />
-        {canBlock ? (
-          <Button kind="second" size={32} icon="plus" onClick={newBlock}>
-            Block out time
-          </Button>
+        {/* BLOCKS OUT, in their own group at the top of Jobs, above the search,
+            which never hides them (Isaac, 6 November 2026: "should it sit
+            under jobs?", then "Sweet"); each leaves once it's on a day */}
+        {canBlock && blocks.length > 0 ? (
+          <ul className="sc-jobs sc-offs" aria-label="Blocked out">
+            {blocks.map((b) => (
+              <li key={b.id}>
+                <PileCard block={b} picked={held?.block?.id === b.id} onPick={() => pickBlock(b)} />
+              </li>
+            ))}
+          </ul>
         ) : null}
-      </div>
-      {held?.block ? (
-        <div className="sc-held">
-          <span className="sc-heldn">
-            <Fade>
-              {held.block.what}, {lengthWord(held.block.minutes)}
-            </Fade>
-          </span>
-          <Button kind="quiet" size={32} onClick={() => setHeld(null)}>
-            Put it down
-          </Button>
-          <Button kind="quiet" size={32} onClick={removeHeld}>
-            Take it off
-          </Button>
+        <div className="sc-pbar">
+          <SearchField label="Find a job, client or site" value={q} onChange={setQ} />
+          {canBlock ? (
+            <Button kind="second" size={32} icon="plus" onClick={newBlock}>
+              Block out time
+            </Button>
+          ) : null}
         </div>
-      ) : held?.job ? (
-        <div className="sc-held">
-          <span className="sc-heldn">
-            <Dot hue={held.job.hue} />
-            <Fade>{jobName(held.job)}</Fade>
-          </span>
-          {week ? (
-            <Chooser aria-label="How many days" size={32} options={DAY_COUNTS} value={String(held.days)} onChange={(v) => setHeld({ ...held, days: Number(v) })} />
-          ) : (
-            <Chooser aria-label="How long" size={32} options={LENGTHS} value={String(held.minutes)} onChange={(v) => setHeld({ ...held, minutes: Number(v) })} />
-          )}
-          <Button kind="quiet" size={32} onClick={() => setHeld(null)}>
-            Put it down
-          </Button>
-        </div>
-      ) : null}
-      {!canBook ? <p className="sc-off">Booking from here is off for you.</p> : null}
-      {jobs === null ? (
-        <Loading what="Reading the jobs" />
-      ) : list.length === 0 ? (
-        <p className="sc-off">{tab === "recent" ? "No jobs opened lately." : q ? "No job matches that." : "Nothing to book."}</p>
-      ) : (
-        <ul className="sc-jobs">
-          {list.map((j) => (
-            <li key={j.uuid}>
-              {/* drawn as the board draws a booking (Isaac, 25 October 2026:
-                  the cards to drag "don't match the job cards on the
-                  schedule. They should"): the number in a solid box of the
-                  job's colour, a hairline of it, the rest white */}
-              <button
-                type="button"
-                className={`sc-job sc-card sc-card--${j.hue}${held?.job?.uuid === j.uuid ? " sc-picked" : ""}`}
-                draggable
-                aria-pressed={held?.job?.uuid === j.uuid}
-                aria-label={jobName(j)}
-                onDragStart={(e) => {
-                  e.dataTransfer.setData("text/plain", j.uuid);
-                  e.dataTransfer.effectAllowed = "copy";
-                  if (held?.job?.uuid !== j.uuid) pick(j);
-                }}
-                onClick={() => pick(j)}
-              >
-                {j.number ? <span className="sc-cn">{j.number}</span> : null}
-                <span className="sc-cb">
-                  <Fade className="sc-c1">{j.client}</Fade>
-                  {/* the suburb and the kind on one line, as the Jobs list draws a job */}
-                  <span className="sc-c3">
-                    <Fade className="sc-c2">{[j.site, j.kind].filter(Boolean).join(", ")}</Fade>
-                    {/* every job on To book is waiting for a day: the tab says it once */}
-                    {j.state && tab !== "book" ? (
-                      <StateWord tone={j.tone} className="sc-cs">
-                        {j.state}
-                      </StateWord>
-                    ) : null}
-                  </span>
-                  {/* what the job is, two lines fading, as ServiceM8's list says it */}
-                  {j.about ? (
-                    <Fade lines={2} className="sc-jd">
-                      {j.about}
-                    </Fade>
-                  ) : null}
-                </span>
-                {/* the grip says it can be dragged (Isaac, 20 October) */}
-                <span className="sc-grip" aria-hidden="true">
-                  <Icon name="grip" size={16} />
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+        {!canBook ? <p className="sc-off">Booking from here is off for you.</p> : null}
+        {jobs === null ? (
+          <Loading what="Reading the jobs" />
+        ) : list.length === 0 ? (
+          <p className="sc-off">{tab === "recent" ? "No jobs opened lately." : q ? "No job matches that." : "Nothing to book."}</p>
+        ) : (
+          <ul className="sc-jobs">
+            {list.map((j) => (
+              <li key={j.uuid}>
+                <button
+                  type="button"
+                  className={`sc-job sc-jobc sc-card--${j.hue}${held?.job?.uuid === j.uuid ? " sc-picked" : ""}`}
+                  draggable
+                  aria-pressed={held?.job?.uuid === j.uuid}
+                  aria-label={jobName(j)}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/plain", j.uuid);
+                    e.dataTransfer.effectAllowed = "copy";
+                    carryNoGhost(e);
+                    /* picked up a beat later: the drag has begun before the list steps away */
+                    if (held?.job?.uuid !== j.uuid) window.setTimeout(() => pick(j), 0);
+                  }}
+                  onClick={() => pick(j)}
+                >
+                  {/* every job on To book is waiting for a day: the tab says it once */}
+                  <JobFace job={j} state={tab !== "book"} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </aside>
   );

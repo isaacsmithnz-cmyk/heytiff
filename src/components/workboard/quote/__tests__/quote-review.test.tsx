@@ -35,6 +35,14 @@ describe("the finding card", () => {
     expect(onAnswer).toHaveBeenCalledWith("a", 0, "");
   });
 
+  /* quality control (29 November 2026): a slip the rules counted says so, in red */
+  it("says Slip for a slip", () => {
+    const slip = f({ id: "s", kind: "slip", words: "Main controller has no price." });
+    render(<ReviewWalk review={review([slip])} at={slip} n={1} of={1} busy={false} onAnswer={jest.fn()} />);
+    expect(screen.getByText("Slip")).toBeTruthy();
+    expect(screen.getByText("Slip").closest(".pt-state")!.className).toContain("pt-state--wrong");
+  });
+
   it("keeps either kind as written with one press", () => {
     const onAnswer = jest.fn();
     const look = f({ kind: "look" });
@@ -81,6 +89,14 @@ describe("the panel's one button", () => {
     expect((screen.getByRole("button", { name: "Checking the quote" }) as HTMLButtonElement).disabled).toBe(true);
     rerender(<QuoteActions {...base} review={{ step: "check", again: true }} />);
     expect(screen.getByRole("button", { name: "Check with Tiff again" })).toBeTruthy();
+  });
+
+  it("says Nothing to fix once a check is clear", () => {
+    const { rerender } = render(<QuoteActions {...base} review={{ step: "clear", kept: 0 }} />);
+    expect(screen.getByText("Nothing to fix")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mark ready to send" })).toBeTruthy();
+    rerender(<QuoteActions {...base} review={{ step: "check", again: false }} />);
+    expect(screen.queryByText("Nothing to fix")).toBeNull();
   });
 
   it("offers the fixes to Tiff beside Mark ready to send", () => {

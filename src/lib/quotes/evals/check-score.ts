@@ -77,6 +77,12 @@ export type Plant = {
   };
 };
 
+/** A finding on a clean quote that counts as expected, not against the
+    check, until Isaac rules on it: one that might be a real mistake on a
+    quote he sent (3444's custom grilles, both not included and priced). It
+    holds for the plants made from it too. */
+export type Known = { case: string; why: string; expect: Plant["expect"] };
+
 export type Source = "rule" | "read";
 export type Found = { source: Source; finding: ReviewFinding };
 
@@ -189,19 +195,23 @@ export function isTheSlip(f: ReviewFinding, expect: Plant["expect"]): boolean {
 }
 
 export type RunScore = {
-  /** findings that aren't the slip: every finding on a clean quote */
+  /** findings that aren't the slip, or known: every other finding on a clean quote */
   extra: Found[];
+  /** findings expected on the quote it's made from (Known) */
+  known?: number;
   /** the planted slip's finding, by which source; null on a clean quote or where it was missed */
   caughtBy: Source | null;
   error?: string;
 };
 
-export function scoreRun(found: readonly Found[], plant: Plant | null, error?: string): RunScore {
+export function scoreRun(found: readonly Found[], plant: Plant | null, error?: string, known: readonly Known[] = []): RunScore {
   if (error) return { extra: [], caughtBy: null, error };
-  if (!plant) return { extra: [...found], caughtBy: null };
-  const hits = found.filter((x) => isTheSlip(x.finding, plant.expect));
+  const hits = plant ? found.filter((x) => isTheSlip(x.finding, plant.expect)) : [];
+  const rest = found.filter((x) => !hits.includes(x));
+  const expected = rest.filter((x) => known.some((k) => isTheSlip(x.finding, k.expect)));
+  const extra = rest.filter((x) => !expected.includes(x));
   const by: Source | null = hits.some((h) => h.source === "rule") ? "rule" : hits.length ? "read" : null;
-  return { extra: found.filter((x) => !hits.includes(x)), caughtBy: by };
+  return { extra, caughtBy: by, ...(expected.length ? { known: expected.length } : {}) };
 }
 
 export type CaseScore = { id: string; plant: Plant | null; runs: RunScore[] };
@@ -265,6 +275,14 @@ export function parseCheckCase(raw: unknown, file: string): CheckCase {
   if (!Array.isArray(c.lines) || !c.lines.length) throw new Error(`${file} (${c.id}): no lines`);
   if (!c.facts || typeof c.facts.business !== "string") throw new Error(`${file} (${c.id}): no facts`);
   return { names: [], fits: [], coolKw: {}, fine: [], proposal: null, job: "", ...c } as CheckCase;
+}
+
+export function parseKnown(raw: unknown, file: string): Known {
+  const k = raw as Partial<Known>;
+  if (!k || typeof k !== "object" || typeof k.case !== "string" || !k.case) throw new Error(`${file}: a known finding on no case`);
+  const e = k.expect;
+  if (!e || (!e.lineIds?.length && !e.blocks?.length)) throw new Error(`${file} (${k.case}): a known finding says nowhere it is`);
+  return { case: k.case, why: typeof k.why === "string" ? k.why : "", expect: e };
 }
 
 export function parsePlant(raw: unknown, file: string): Plant {

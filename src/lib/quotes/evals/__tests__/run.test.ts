@@ -28,6 +28,7 @@ import path from "node:path";
 import {
   casePasses,
   parseCheckCase,
+  parseKnown,
   parsePlant,
   planted,
   scoreRun,
@@ -35,6 +36,7 @@ import {
   type CaseScore,
   type CheckCase,
   type Found,
+  type Known,
   type Plant,
   type RunScore,
 } from "../check-score";
@@ -47,20 +49,23 @@ const RUNS = Math.max(1, Math.min(5, Number(process.env.CHECK_EVALS_RUNS) || 3))
 const ONLY = process.env.CHECK_EVALS_ONLY ? new RegExp(process.env.CHECK_EVALS_ONLY) : null;
 /* plant every case and say what each read would take in, spending nothing */
 const DRY = process.env.CHECK_EVALS_DRY === "1";
+const EFFORT = process.env.CHECK_EVALS_EFFORT === "high" ? "high" : "medium";
 
-async function readAll(): Promise<{ cases: CheckCase[]; plants: Plant[] }> {
+async function readAll(): Promise<{ cases: CheckCase[]; plants: Plant[]; known: Known[] }> {
   const dir = path.join(ROOT, "cases");
   const files = (await readdir(dir)).filter((f) => f.endsWith(".json") && f !== "example.json");
   const cases: CheckCase[] = [];
   const plants: Plant[] = [];
+  const known: Known[] = [];
   for (const f of files) {
     const raw = JSON.parse(await readFile(path.join(dir, f), "utf8")) as unknown;
     for (const x of Array.isArray(raw) ? raw : [raw]) {
       if (f.startsWith("plants")) plants.push(parsePlant(x, f));
+      else if (f.startsWith("known")) known.push(parseKnown(x, f));
       else cases.push(parseCheckCase(x, f));
     }
   }
-  return { cases, plants };
+  return { cases, plants, known };
 }
 
 it(
@@ -98,24 +103,28 @@ it(
     /* making cases spends nothing, so it scores nothing either */
     if (!RUN || BUILD.length) return;
     if (!DRY && !process.env.ANTHROPIC_API_KEY) throw new Error("CHECK_EVALS=1 needs ANTHROPIC_API_KEY (the main checkout's .env.local).");
-    const { cases, plants } = await readAll();
+    const { cases, plants, known } = await readAll();
     if (!cases.length) throw new Error("No cases in evals/check/cases/.");
     const byId = new Map(cases.map((c) => [c.id, c]));
-    const work: { c: CheckCase; plant: Plant | null }[] = [
-      ...cases.map((c) => ({ c, plant: null })),
+    const knownOn = (id: string) => known.filter((k) => k.case === id);
+    const work: { c: CheckCase; plant: Plant | null; known: Known[] }[] = [
+      ...cases.map((c) => ({ c, plant: null, known: knownOn(c.id) })),
       ...plants.map((p) => {
         const base = byId.get(p.from);
         if (!base) throw new Error(`${p.id}: no case ${p.from}`);
-        return { c: planted(base, p), plant: p };
+        return { c: planted(base, p), plant: p, known: knownOn(p.from) };
       }),
     ].filter((w) => !ONLY || ONLY.test(w.c.id));
 
     if (DRY) {
       /* every plant lands, and what each read would take in: nothing spent */
-      const { reviewInput, reviewPrompt } = await import("@/lib/quotes/review");
+      const { reviewInput } = await import("@/lib/quotes/review");
+      const { matchPrompt } = await import("@/lib/quotes/review-match");
       for (const { c } of work) {
-        const chars = reviewInput(c.lines, c.proposal, c.names, (l) => c.coolKw[l.id] ?? null).length + reviewPrompt({ ...c.facts, kept: [], fixed: [] }).length;
-        console.log(`${c.id}: ${c.lines.length} lines, about ${Math.round(chars / 3.5)} tokens in`);
+        const chars = reviewInput(c.lines, c.proposal, c.names, (l) => c.coolKw[l.id] ?? null).length + matchPrompt({ ...c.facts, asked: c.fine.length > 0 }).length;
+        const { ruleFindings } = await import("@/lib/quotes/review");
+        const rules = ruleFindings({ lines: c.lines, fits: c.fits });
+        console.log(`${c.id}: ${c.lines.length} lines, about ${Math.round(chars / 3.5)} tokens in; the rules: ${rules.map((r) => `${r.topic} [${r.lineIds.map((id) => id.slice(0, 8)).join(", ") || r.block}]`).join("; ") || "nothing"}`);
       }
       return;
     }
@@ -124,41 +133,57 @@ it(
     const { readCheck } = await import("@/lib/quotes/review-read");
     const { freshFindings } = await import("@/lib/quotes/review");
     const client = new Anthropic();
+    const { reviewInput } = await import("@/lib/quotes/review");
     let spent = 0;
-    const scores: (CaseScore & { found: Found[][] })[] = [];
-    for (const { c, plant } of work) {
-      if (spent >= MAX_USD) break;
+    let stopped = false;
+    /* US$ a character in, the dearest read so far, a guess before the first:
+       the run stops BEFORE a read that would take it past the cap */
+    let perChar = 4e-6;
+    const scores: (CaseScore & { found: Found[][]; lists: unknown[] })[] = [];
+    for (const { c, plant, known: expected } of work) {
+      const chars = reviewInput(c.lines, c.proposal, c.names, (l) => c.coolKw[l.id] ?? null).length + 6000;
       const runs: RunScore[] = [];
       const found: Found[][] = [];
-      for (let i = 0; i < RUNS && spent < MAX_USD; i++) {
+      const lists: unknown[] = [];
+      for (let i = 0; i < RUNS; i++) {
+        if (spent + perChar * chars * 1.2 > MAX_USD) {
+          stopped = true;
+          break;
+        }
         try {
           const got = await readCheck(
             { lines: c.lines, proposal: c.proposal, names: c.names, facts: c.facts, fits: c.fits, coolKw: (l) => c.coolKw[l.id] ?? null, fine: c.fine },
-            { kept: [], fixed: [] },
-            client
+            client,
+            EFFORT
           );
           spent += got.usd ?? 0;
+          perChar = Math.max(perChar, (got.usd ?? 0) / chars);
           const fresh = freshFindings(got.rules, got.read, `r${i}`);
           const ruleIds = new Set(got.rules.map((r) => r.id));
           const f: Found[] = fresh.map((x) => ({ source: ruleIds.has(x.id) ? "rule" : "read", finding: x }));
           found.push(f);
-          runs.push(scoreRun(f, plant));
+          lists.push(got.lists ?? null);
+          runs.push(scoreRun(f, plant, undefined, expected));
         } catch (err) {
           found.push([]);
+          lists.push(null);
           runs.push(scoreRun([], plant, err instanceof Error ? err.message : String(err)));
         }
       }
-      const s = { id: c.id, plant, runs, found };
+      if (!runs.length) break;
+      const s = { id: c.id, plant, runs, found, lists };
       scores.push(s);
       const said = plant ? runs.map((r) => (r.error ? "error" : r.caughtBy ? `caught (${r.caughtBy}), +${r.extra.length}` : `missed, +${r.extra.length}`)) : runs.map((r) => (r.error ? "error" : `${r.extra.length} raised`));
-      console.log(`${casePasses(s) ? "PASS" : "FAIL"} ${c.id}: ${said.join("; ")}  (spent US$${spent.toFixed(3)})`);
+      console.log(`${casePasses(s) ? "PASS" : "FAIL"} ${c.id}: ${said.join("; ")}${runs.some((r) => r.known) ? ` (known: ${runs.map((r) => r.known ?? 0).join(", ")})` : ""}  (spent US$${spent.toFixed(3)})`);
+      if (stopped) break;
     }
 
     const sum = summarise(scores);
     const md = [
       `# Tiff's check, ${new Date().toISOString().slice(0, 16)}`,
       "",
-      `${scores.length} of ${work.length} cases run, ${RUNS} runs each${scores.length < work.length ? ` (stopped at the US$${MAX_USD} cap)` : ""}. Spent US$${spent.toFixed(3)}.`,
+      `${scores.length} of ${work.length} cases run, ${RUNS} runs each, at ${EFFORT} effort${stopped ? ` (stopped before a read would pass the US$${MAX_USD} cap)` : ""}. Spent US$${spent.toFixed(3)}.`,
+      known.length ? `Known, counted as expected until Isaac rules: ${known.map((k) => `${k.case}, ${k.why}`).join("; ")}.` : "",
       "",
       `Clean: ${sum.clean.passed} of ${sum.clean.cases} raised nothing on every run. ${sum.clean.findings} findings over ${sum.clean.runs} runs (${sum.clean.byRule} the rules', ${sum.clean.byRead} her read's).`,
       `Planted: ${sum.planted.passed} of ${sum.planted.cases} caught with nothing else. Caught on ${sum.planted.caught} of ${sum.planted.runs} runs (${sum.planted.byRule} by the rules, ${sum.planted.byRead} by her read); ${sum.planted.extra} other findings.`,
@@ -176,7 +201,7 @@ it(
       ...scores.flatMap((s) => [
         "",
         `### ${s.id}${s.plant ? ` (${s.plant.kind})` : ""}`,
-        ...s.found.flatMap((run, i) => [`Run ${i + 1}:${run.length ? "" : " nothing"}`, ...run.map((x) => `- ${x.source}, ${x.finding.kind}, ${x.finding.tab}${x.finding.block ? ` ${x.finding.block}` : ""}: ${x.finding.topic}. ${x.finding.words}`)]),
+        ...s.found.flatMap((run, i) => [`Run ${i + 1}:${run.length ? "" : " nothing"}`, ...run.map((x) => `- ${x.source}, ${x.finding.kind}, ${x.finding.tab}${x.finding.block ? ` ${x.finding.block}` : ""}: ${x.finding.topic}. ${x.finding.words}${x.finding.lineIds.length ? ` [${x.finding.lineIds.map((id) => id.slice(0, 8)).join(", ")}]` : ""}`)]),
       ]),
     ].join("\n");
     await mkdir(path.join(ROOT, "results"), { recursive: true });

@@ -47,16 +47,9 @@ export async function runReview(orgId: string, cardId: string, by: string, clien
   }
 
   const [fits, specs] = await Promise.all([linesFit(lines, orgId).catch(() => []), unitSpecsOf(lines, orgId).catch(() => new Map())]);
-  const keptBefore = (prior?.findings ?? []).filter((f) => f.state === "kept");
-  const fixedBefore = (prior?.findings ?? []).filter((f) => f.state === "sent");
-
   let got: CheckRead;
   try {
-    got = await readCheck(
-      { lines, proposal, names: byHand.names, facts, fits, coolKw: (l) => specs.get(l.id)?.coolKw ?? null, fine },
-      { kept: keptBefore, fixed: fixedBefore },
-      client
-    );
+    got = await readCheck({ lines, proposal, names: byHand.names, facts, fits, coolKw: (l) => specs.get(l.id)?.coolKw ?? null, fine }, client);
   } catch (err) {
     console.error("[quote-review] Tiff's check failed:", err instanceof Error ? err.message : err);
     return { ok: false, reason: err instanceof Anthropic.RateLimitError ? "Tiff was busy. Try again in a minute." : "Tiff couldn't check the quote just now. Try again." };

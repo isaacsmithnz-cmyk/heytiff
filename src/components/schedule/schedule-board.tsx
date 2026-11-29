@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type CSSProperties, type DragEvent, type MouseEvent } from "react";
-import { Button, IconButton, buttonClass } from "@/components/parts/button";
+import { Button, IconButton } from "@/components/parts/button";
 import { Tray } from "@/components/parts/tabs";
 import { SearchField } from "@/components/parts/search-field";
 import { Chooser } from "@/components/parts/chooser";
@@ -25,6 +25,7 @@ import type { PanelJob, SchedulePage } from "@/lib/schedule/schedule-page-query"
 import { RegularDaysOffForm } from "@/components/making/regular-days-off-form";
 import { BlockDialog, BlockForm, OffCard, PileCard, carryNoGhost, offWhen } from "@/components/schedule/block-parts";
 import { placeScheduleBlock, removeScheduleBlock, unplaceScheduleBlock } from "@/app/actions/schedule-blocks";
+import { moveBookings, undoMoveBookings, type BookingMove } from "@/app/actions/schedule-move";
 import type { PileBlock } from "@/lib/schedule/blocks";
 import {
   DAY_JOB_MINUTES,
@@ -63,7 +64,7 @@ import {
    29 November 2026, Isaac's "Yes, build both" to
    https://claude.ai/artifact/M7zszqUKfcaHDYK9PFCS4v). The Day is a column
    per person with the hours down it; the Week a row per person with a
-   column per day. Jobs opens over the board from To book. You pick up a
+   column per day. Jobs is always there, down the right. You pick up a
    JOB (drag it, or click it) and its card goes with your hand, saying who
    and when; its hours light up in each free person's column, and dropping
    it books that person through Book in's own engine, read first
@@ -157,9 +158,10 @@ const px = (minutes: number) => (minutes / 60) * HOUR;
 /* WHAT A BOOKING HAS ROOM TO SAY (Isaac, 29 November 2026: "less long info
    on the card, more sharp info"), by how tall its hours draw it: half an
    hour or less is one line, the number then the client; under an hour the
-   band and the client; an hour adds the start time under the band; an hour
-   and a half the suburb; more than that where it's up to, and from two
-   hours a client's name may take a second line. */
+   band, with the start time in it, and the client; an hour adds the job's
+   type under the client; an hour and a half the suburb; more than that
+   where it's up to, and from two hours a client's name may take a second
+   line. */
 const ROOMS = ["line", "name", "time", "place", "state", "tall"] as const;
 export type BookingRoom = (typeof ROOMS)[number];
 export function bookingRoom(minutes: number): BookingRoom {
@@ -181,37 +183,66 @@ const blockName = (blk: DayBlock) => `${blk.number ? `${blk.number} ` : ""}${blk
 const hoursWords = (blk: DayBlock) => `${clockWord(blk.startMin, true)} to ${clockWord(blk.endMin, true)}`;
 
 /* A BOOKING ON THE DAY (the same mock; "job number should stretch across
-   top", then "move time ynder the coloured head"): the job's number in a
-   band of its colour across the top, and under it the start time, the
-   client in bold, the suburb and where it's up to, as far as its hours give
-   it room (bookingRoom). A done booking's band goes grey and carries the
-   tick; one that clashes with another of the person's wears an orange
-   edge. Pressed, it opens what it doesn't say (BookingPop). */
+   top"): the job's number in a band of its colour across the top, and
+   under it the client in bold, the job's type, the suburb and where it's up
+   to, as far as its hours give it room (bookingRoom). THE TYPE HAS ITS OWN
+   LINE AND THE START TIME SITS IN THE BAND (Isaac, 29 November 2026: "show
+   job type on card", then "Yes, build it" to the type under the client
+   with the time moved up beside the number): in a column a person wide
+   "Service call" is cut off beside the number and beside the time, and an
+   hour-long card holds two lines under its band, not three. A done
+   booking's band goes grey and carries the tick where the time was; one
+   that clashes with another of the person's wears an orange edge. Pressed,
+   it opens what it doesn't say (BookingPop). */
 export function DayBooking({
   blk,
   clash = false,
   open = false,
   onOpen,
   style,
+  onPick,
+  moving = false,
+  sizedTo,
+  onSize,
 }: {
   blk: DayBlock;
   clash?: boolean;
   open?: boolean;
   onOpen: () => void;
   style: CSSProperties;
+  /** given where the booking may be moved: it can be dragged, and picked up */
+  onPick?: () => void;
+  /** it's in the hand: what's left here is where it was */
+  moving?: boolean;
+  /** while its bottom edge is being pulled, the end it would have */
+  sizedTo?: number;
+  /** given where it may be made longer or shorter: the press on its bottom edge */
+  onSize?: (e: MouseEvent<HTMLElement>) => void;
 }) {
   const done = blk.state === "done";
   const state = blk.state && !done ? STATE_WORD[blk.state] : null;
-  const room = bookingRoom(blk.endMin - blk.startMin);
+  const room = bookingRoom((sizedTo ?? blk.endMin) - blk.startMin);
   const rank = ROOMS.indexOf(room);
   return (
     <button
       type="button"
-      className={`sc-bk sc-bk--${room} sc-card--${hueOf(blk)}${done ? " sc-bkdone" : ""}${clash ? " sc-clash" : ""}${open ? " sc-bkopen" : ""}`}
+      className={`sc-bk sc-bk--${room} sc-card--${hueOf(blk)}${done ? " sc-bkdone" : ""}${clash ? " sc-clash" : ""}${open ? " sc-bkopen" : ""}${moving ? " sc-bkmoving" : ""}${sizedTo !== undefined ? " sc-bksizing" : ""}`}
       style={style}
       aria-label={`${blockName(blk)}, ${hoursWords(blk)}${done ? ", done" : state ? `, ${state.word.toLowerCase()}` : ""}`}
       aria-haspopup="dialog"
       aria-expanded={open}
+      draggable={onPick ? true : undefined}
+      onDragStart={
+        onPick
+          ? (e) => {
+              e.dataTransfer.setData("text/plain", blk.key);
+              e.dataTransfer.effectAllowed = "move";
+              carryNoGhost(e);
+              /* picked up a beat later: the drag has begun before the board changes under it */
+              if (!moving) window.setTimeout(onPick, 0);
+            }
+          : undefined
+      }
       onClick={(e) => {
         e.stopPropagation();
         onOpen();
@@ -219,13 +250,13 @@ export function DayBooking({
     >
       <span className="sc-band">
         <b>{blk.number ?? ""}</b>
-        {done && room !== "line" ? <DoneTick /> : null}
+        {room === "line" ? null : done ? <DoneTick /> : <span className="sc-bkt">{clockWord(blk.startMin, true)}</span>}
       </span>
       <span className="sc-bkb">
-        {rank >= 2 ? <span className="sc-bkt">{clockWord(blk.startMin, true)}</span> : null}
         <Fade lines={room === "tall" ? 2 : 1} className="sc-bkc">
           {blk.client ?? "A job"}
         </Fade>
+        {rank >= 2 && blk.kind ? <Fade className="sc-bkk">{blk.kind}</Fade> : null}
         {rank >= 3 && blk.suburb ? <Fade className="sc-bks">{blk.suburb}</Fade> : null}
         {rank >= 4 && state ? (
           <StateWord tone={state.tone} className="sc-bkst">
@@ -234,6 +265,9 @@ export function DayBooking({
         ) : null}
         {done && room === "line" ? <DoneTick /> : null}
       </span>
+      {sizedTo !== undefined ? <span className="sc-sizeto">{`${clockWord(blk.startMin, blk.startMin < 720 !== sizedTo < 720)} to ${clockWord(sizedTo, true)}`}</span> : null}
+      {/* the bottom edge, pulled to make it longer or shorter */}
+      {onSize && room !== "line" ? <span className="sc-edge" aria-hidden="true" draggable={false} onMouseDown={onSize} /> : null}
     </button>
   );
 }
@@ -241,8 +275,9 @@ export function DayBooking({
 /* WHAT A BOOKING DOESN'T SAY, beside it when it's pressed (the mock's "A
    booking clicked"): the job's number in its colour and the client, the
    kind and the suburb; the hours and where it's up to; who's on it; the
-   street; what the job is; and the way into the job. */
-function BookingPop({ blk, who, side, top, onClose }: { blk: DayBlock; who: string; side: "left" | "right"; top: number; onClose: () => void }) {
+   street; what the job is; the way into the job; and Move, where it may
+   be moved. */
+function BookingPop({ blk, who, side, top, onClose, onMove }: { blk: DayBlock; who: string; side: "left" | "right"; top: number; onClose: () => void; onMove?: () => void }) {
   const state = blk.state ? STATE_WORD[blk.state] : null;
   const where = [blk.street, blk.suburb].filter(Boolean).join(", ");
   const kind = [blk.kind, blk.suburb].filter(Boolean).join(", ");
@@ -271,6 +306,12 @@ function BookingPop({ blk, who, side, top, onClose }: { blk: DayBlock; who: stri
         <Button kind="main" size={32} href={jobPageHref(blk.jobUuid)}>
           Open job
         </Button>
+        {/* picked up without a drag: it goes with the pointer, and a press on a column puts it down */}
+        {onMove ? (
+          <Button kind="second" size={32} onClick={onMove}>
+            Move
+          </Button>
+        ) : null}
       </div>
     </div>
   );
@@ -279,15 +320,42 @@ function BookingPop({ blk, who, side, top, onClose }: { blk: DayBlock; who: stri
 /* A BOOKING IN THE WEEK (the mock's "The week"): one line, the number in
    its colour, the start time, the client; a job over days is one bar with
    its suburb; a person and how many where more than one is on it; the tick
-   when it's done. It opens the job. */
-export function WeekLine({ blk, days, clash = false, style }: { blk: DayBlock; days: number; clash?: boolean; style: CSSProperties }) {
+   when it's done. It opens the job, and one day's booking can be dragged
+   to another day or person, keeping its hours. */
+export function WeekLine({
+  blk,
+  days,
+  clash = false,
+  style,
+  onPick,
+  moving = false,
+}: {
+  blk: DayBlock;
+  days: number;
+  clash?: boolean;
+  style: CSSProperties;
+  /** given where the booking may be moved: it can be dragged to another day or person */
+  onPick?: () => void;
+  moving?: boolean;
+}) {
   const crew = blk.with.length + 1;
   const done = blk.state === "done";
   return (
     <Link
       href={jobPageHref(blk.jobUuid)}
-      className={`sc-wbar sc-wl sc-card--${hueOf(blk)}${done ? " sc-bkdone" : ""}${clash ? " sc-clash" : ""}`}
+      className={`sc-wbar sc-wl sc-card--${hueOf(blk)}${done ? " sc-bkdone" : ""}${clash ? " sc-clash" : ""}${moving ? " sc-bkmoving" : ""}`}
       style={style}
+      draggable={onPick ? true : false}
+      onDragStart={
+        onPick
+          ? (e) => {
+              e.dataTransfer.setData("text/plain", blk.key);
+              e.dataTransfer.effectAllowed = "move";
+              carryNoGhost(e);
+              if (!moving) window.setTimeout(onPick, 0);
+            }
+          : undefined
+      }
       aria-label={`${blockName(blk)}, ${days > 1 ? `${days} days, ` : ""}${clockWord(blk.startMin, true)}${crew > 1 ? `, ${crew} people` : ""}${done ? ", done" : ""}`}
     >
       {blk.number ? <span className="sc-wln">{blk.number}</span> : null}
@@ -328,10 +396,6 @@ function usePanelJobs(): { jobs: PanelJob[] | null; blocks: PileBlock[]; reload:
   return { jobs: kept?.jobs ?? null, blocks: kept?.blocks ?? [], reload };
 }
 
-/* JOBS STAYS OPEN OR SHUT through a change of day or view, as its list is
-   kept: the board remounts, so the choice lives here. */
-let jobsOpenKept = false;
-
 /* DISPLAY OUTLIVES THE BOARD (Isaac, 25 October 2026: on Open display,
    "when you try and switch between day, week, 4 weeks and month… it kicks
    you out"). The board remounts with each view and day, so display mode
@@ -361,8 +425,13 @@ const watchDisplay = (fn: () => void) => {
   };
 };
 
-/** What's picked up in Jobs: a job to book, or a block out to put on someone (one or the other). */
-type Held = { job: PanelJob | null; block: PileBlock | null; minutes: number; days: number };
+/** A booking picked up off the board, to go somewhere else: the column or
+    row it came from, its day, and each person's own booking of it (a team's
+    column holds one each, and they move together). */
+type Moving = { blk: DayBlock; from: string; day: string; acts: { activity: string; staffUuid: string }[] };
+/** What's picked up: a job to book or a block out to put on someone, from
+    Jobs; or a booking off the board, to move (one of the three). */
+type Held = { job: PanelJob | null; block: PileBlock | null; move: Moving | null; minutes: number; days: number };
 type Slot = { day: string; start: number; minutes: number };
 
 /** Book in's engine, as the Visit form drives it: read ServiceM8 for the
@@ -398,11 +467,6 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   const toast = ({ text, undo }: { text: string; undo?: () => void }) => host?.toast(text, undo);
   const board = useMemo(() => boardOf(data.payloads), [data.payloads]);
   const [held, setHeld] = useState<Held | null>(null);
-  const [jobsOpen, setJobsOpenState] = useState(jobsOpenKept);
-  const setJobsOpen = (open: boolean) => {
-    jobsOpenKept = open;
-    setJobsOpenState(open);
-  };
   /** where the held job would start: a minute on the day, or a day in the week */
   const [at, setAt] = useState<{ staff: string; min: number; day: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -544,12 +608,103 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   const pick = (job: PanelJob) => {
     setAsk(null);
     setWho(null);
-    setHeld((h) => (h?.job?.uuid === job.uuid ? null : { job, block: null, minutes: h?.job ? h.minutes : 120, days: h?.job ? h.days : 1 }));
+    setHeld((h) => (h?.job?.uuid === job.uuid ? null : { job, block: null, move: null, minutes: h?.job ? h.minutes : 120, days: h?.job ? h.days : 1 }));
   };
   const pickBlock = (block: PileBlock) => {
     setAsk(null);
     setWho(null);
-    setHeld((h) => (h?.block?.id === block.id ? null : { job: null, block, minutes: block.minutes, days: 1 }));
+    setHeld((h) => (h?.block?.id === block.id ? null : { job: null, block, move: null, minutes: block.minutes, days: 1 }));
+  };
+
+  /* A BOOKING IS PICKED UP AND PUT DOWN SOMEWHERE ELSE (Isaac, 29 November
+     2026: "also drag jobs to change timing"): dragged, or by Move on its
+     details, it goes with the hand as a job from Jobs does and lands at a
+     new time, on another day of the week, or on someone else. It moves
+     through the phone's own engine (moveBookings: the new booking first,
+     the old one off, whoever was moved told on their phone), with Undo on
+     the toast. One that's done, under way or on a job that's closed stays
+     where it is. A team's booking is one each, and they move together, in
+     time only. */
+  const canMove = (blk: DayBlock) => data.canBook && blk.state === null;
+  const actsOf = (group: BoardGroup, blk: DayBlock, day: string) =>
+    group.rows.flatMap((r) => {
+      const mine = r.days.find((d) => d.day === day)?.blocks.find((b) => b.jobUuid === blk.jobUuid && b.startMin === blk.startMin && b.endMin === blk.endMin);
+      return mine ? [{ activity: mine.key, staffUuid: r.staffUuid }] : [];
+    });
+  const pickBooking = (group: BoardGroup, blk: DayBlock, day: string) => {
+    setAsk(null);
+    setWho(null);
+    setHeld((h) => (h?.move?.blk.key === blk.key ? null : { job: null, block: null, move: { blk, from: group.key, day, acts: actsOf(group, blk, day) }, minutes: blk.endMin - blk.startMin, days: 1 }));
+  };
+  const stamp = (day: string, min: number) => `${day} ${toHHMM(min)}:00`;
+  const sendMove = (bookings: BookingMove[], lead: string) => {
+    if (bookings.length === 0 || busy) return;
+    setBusy(lead);
+    setWho(null);
+    void moveBookings({ bookings })
+      .then((r) => {
+        setBusy(null);
+        if (!r.ok) {
+          toast({ text: r.error });
+          return;
+        }
+        const undo = r.undo;
+        toast({
+          text: r.state === "trial" ? `${r.said}. Trial run: nothing went to ServiceM8.` : r.said,
+          undo: undo
+            ? () => {
+                void undoMoveBookings({ undo })
+                  .then((u) => {
+                    if (!u.ok) toast({ text: u.error });
+                    router.refresh();
+                  })
+                  .catch((e) => toast({ text: thrownWords(e, "That didn't go back. Try again.") }));
+              }
+            : undefined,
+        });
+        setHeld(null);
+        setAt(null);
+        router.refresh();
+      })
+      .catch((e) => {
+        setBusy(null);
+        toast({ text: thrownWords(e, "That didn't move. Try again.") });
+      });
+  };
+  /** The held booking, put down on a person: at this time on the Day, on this day in the Week. */
+  const moveTo = (row: PersonRow, group: BoardGroup, place: { min: number; day: string }) => {
+    const m = held?.move;
+    if (!m || !held || busy) return;
+    const team = m.acts.length > 1;
+    if (team && group.key !== m.from) {
+      toast({ text: "A team's booking moves in time. Open the job to change who's on it." });
+      return;
+    }
+    const start = week ? m.blk.startMin : Math.min(place.min, board.stripEnd - held.minutes);
+    const end = start + held.minutes;
+    /* put down where it was: nothing to move */
+    if (group.key === m.from && place.day === m.day && start === m.blk.startMin && end === m.blk.endMin) {
+      setHeld(null);
+      setAt(null);
+      return;
+    }
+    sendMove(
+      m.acts.map((a) => ({
+        activity: a.activity,
+        ...(team || a.staffUuid.toLowerCase() === row.staffUuid.toLowerCase() ? {} : { to: row.staffUuid }),
+        start: stamp(place.day, start),
+        end: stamp(place.day, end),
+      })),
+      group.key,
+    );
+  };
+  /** A booking's bottom edge, let go at a new end: longer or shorter, for everyone on it. */
+  const resizeBooking = (group: BoardGroup, blk: DayBlock, day: string, end: number) => {
+    if (end === blk.endMin || !canMove(blk)) return;
+    sendMove(
+      actsOf(group, blk, day).map((a) => ({ activity: a.activity, start: stamp(day, blk.startMin), end: stamp(day, end) })),
+      group.key,
+    );
   };
 
   /** A block out from Jobs, onto a person's day, with Undo. */
@@ -646,7 +801,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
 
   /** What's held, onto these people at this place. */
   const dropRows = (rows: PersonRow[], place: { min: number; day: string }) => {
-    if (!held || rows.length === 0) return;
+    if (!held || rows.length === 0 || held.move) return;
     setWho(null);
     if (held.block) {
       placeOn(rows[0], place.day, week ? WORK_START : Math.min(place.min, board.stripEnd - held.minutes));
@@ -671,6 +826,16 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       team's asks who of them it's for. */
   const dropOn = (group: BoardGroup, place: { min: number; day: string }) => {
     if (!held) return;
+    if (held.move) {
+      /* one person's booking onto a team: which of them takes it */
+      if (group.rows.length > 1 && held.move.acts.length === 1 && group.key !== held.move.from) {
+        setAsk(null);
+        setWho({ group, place });
+        return;
+      }
+      moveTo(group.rows[0], group, place);
+      return;
+    }
     if (group.rows.length > 1) {
       setAsk(null);
       setWho({ group, place });
@@ -697,18 +862,19 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   const fact = weeks && crew > 0 ? `${Math.round((booked / crew) * 100)}% booked` : null;
   /* people whose board is the same share a column or a row */
   const cols = useMemo(() => sameDays(board.people), [board.people]);
-  const toBook = panel.jobs ? panel.jobs.filter((j) => j.toBook).length : null;
   /* who the held card is over, and when: said on the card itself */
   let over: string | null = null;
   if (held && at) {
     const group = cols.find((g) => g.key === at.staff);
     const name = group ? (group.rows.length > 1 ? `${group.rows.length} people` : shortName(group.rows[0].name)) : null;
-    if (group && week) {
-      const days = held.block ? [at.day] : workingDaysFrom(at.day, held.days);
+    if (group && held.move && held.move.acts.length > 1 && group.key !== held.move.from) {
+      over = "Stays with its team";
+    } else if (group && week) {
+      const days = held.block || held.move ? [at.day] : workingDaysFrom(at.day, held.days);
       over = `${name}, ${listDays(days)}`;
     } else if (group) {
       const start = Math.min(at.min, board.stripEnd - held.minutes);
-      const fit = fitOf(group.rows[0].days[0], start, start + held.minutes);
+      const fit = fitOf(dayWithout(group.rows[0].days[0], held.move), start, start + held.minutes);
       const when = `${clockWord(start)} to ${clockWord(start + held.minutes, true)}`;
       over = fit.kind === "away" ? `${name}, ${fit.word}` : fit.kind === "busy" ? `${name}, ${fitWord(fit, start, start + held.minutes).toLowerCase()}` : `${name}, ${when}`;
     }
@@ -755,6 +921,19 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
                 Take it off
               </Button>
             </span>
+          ) : held?.move ? (
+            <span className="sc-held">
+              <span className="sc-heldn">
+                <Dot hue={hueOf(held.move.blk)} />
+                <Fade>{blockName(held.move.blk)}</Fade>
+              </span>
+              {week ? null : (
+                <Chooser aria-label="How long" size={32} options={lengthsWith(held.minutes)} value={String(held.minutes)} onChange={(v) => setHeld({ ...held, minutes: Number(v) })} />
+              )}
+              <Button kind="quiet" size={32} onClick={() => setHeld(null)}>
+                Put it down
+              </Button>
+            </span>
           ) : held?.job ? (
             <span className="sc-held">
               <span className="sc-heldn">
@@ -770,11 +949,6 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
                 Put it down
               </Button>
             </span>
-          ) : !weeks ? (
-            <button type="button" className={buttonClass("second", 32, "sc-tobook")} aria-pressed={jobsOpen} onClick={() => setJobsOpen(!jobsOpen)}>
-              To book
-              {toBook !== null ? <span className="sc-tobookn">{toBook}</span> : null}
-            </button>
           ) : null}
           {weeks ? (
             <Tray
@@ -816,9 +990,9 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
           {weeks ? (
             <WeeksGrid data={data} filter={monthFilter} picked={pickedDay} pick={(d) => setPickedDay((p) => (p === d ? null : d))} />
           ) : week ? (
-            <WeekRows board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} />
+            <WeekRows board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} resize={resizeBooking} />
           ) : (
-            <DayCols board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} />
+            <DayCols board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} resize={resizeBooking} />
           )}
           {ask ? (
             <div className="sc-ask" role="alertdialog" aria-label="Some of those days">
@@ -857,14 +1031,14 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
           {who && held ? (
             <div className="sc-ask" role="alertdialog" aria-label="Who it's for">
               <p>
-                <b>{held.job ? `Who goes on ${jobName(held.job)}?` : `Who is ${held.block?.what ?? "this"} for?`}</b>
+                <b>{held.move ? `Who takes ${blockName(held.move.blk)}?` : held.job ? `Who goes on ${jobName(held.job)}?` : `Who is ${held.block?.what ?? "this"} for?`}</b>
               </p>
               <div className="sc-askacts">
                 <Button kind="second" size={32} onClick={() => setWho(null)}>
                   Cancel
                 </Button>
                 {who.group.rows.map((r) => (
-                  <Button key={r.staffUuid} kind="second" size={32} onClick={() => dropRows([r], who.place)}>
+                  <Button key={r.staffUuid} kind="second" size={32} onClick={() => (held.move ? moveTo(r, who.group, who.place) : dropRows([r], who.place))}>
                     {shortName(r.name)}
                   </Button>
                 ))}
@@ -888,11 +1062,13 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
               onClose={() => setPickedDay(null)}
             />
           ) : null
-        ) : jobsOpen ? (
-          /* JOBS OPENS OVER THE BOARD (Isaac, 29 November 2026: "Over the
-             board"), so the board keeps its width; while something is held
-             it steps out of the way, still there, so every column and row
-             can be dropped on */
+        ) : !display ? (
+          /* JOBS IS ALWAYS THERE, DOWN THE RIGHT (Isaac, 29 November 2026, on
+             the calendar as it went live: "missing ability to drag from job
+             bar like service m8", then "job list should be on right side
+             vertical"): beside the board, never over it, so nothing has to
+             open before a job is dragged and every column stays in reach.
+             The wall's display leaves it off. */
           <JobsPanel
             jobs={panel.jobs}
             blocks={panel.blocks}
@@ -902,7 +1078,6 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
             pick={pick}
             pickBlock={pickBlock}
             newBlock={() => setBlockForm(true)}
-            onClose={() => setJobsOpen(false)}
           />
         ) : null}
       </div>
@@ -973,7 +1148,22 @@ type RowsProps = {
   shut: ReadonlyMap<string, string>;
   /** a block out on a row opens what it offers, where the viewer may change it */
   offDoor: (row: PersonRow, away: DayAway, day: string) => (() => void) | undefined;
+  /** whether a booking may be picked up and moved: not one that's done, under way or closed */
+  canMove: (blk: DayBlock) => boolean;
+  pickBooking: (group: BoardGroup, blk: DayBlock, day: string) => void;
+  /** a booking's bottom edge let go at a new end */
+  resize: (group: BoardGroup, blk: DayBlock, day: string, end: number) => void;
 };
+
+/** A person's day without the booking that's in the hand: where it came from is free to it. */
+const dayWithout = <D extends { blocks: DayBlock[]; away: DayAway[] }>(d: D, move: Moving | null | undefined): D =>
+  move && d.blocks.some((b) => b.key === move.blk.key) ? { ...d, blocks: d.blocks.filter((b) => b.key !== move.blk.key) } : d;
+
+/** The lengths a booking is offered, and the one it has, where that's its own. */
+const lengthsWith = (minutes: number) => (LENGTHS.some((l) => l.value === String(minutes)) ? LENGTHS : [...LENGTHS, { value: String(minutes), label: lengthWord(minutes) }].sort((a, b) => Number(a.value) - Number(b.value)));
+
+/** The shortest a booking's edge can be pulled to. */
+const SHORTEST = 30;
 
 /** The narrowest a column a person wide is drawn; past that the board scrolls sideways. */
 const COL_MIN = 112;
@@ -988,7 +1178,7 @@ const GUTTER = 56;
    nothing on, a narrow one that says Free ("unbooked staff should still
    show, just have FREE"). A late booking makes the day longer, not the
    hours shorter: the board scrolls. */
-function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor }: RowsProps) {
+function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor, canMove, pickBooking, resize }: RowsProps) {
   const { stripStart: a, stripEnd: b } = board;
   const day = board.days[0];
   const weekend = isWeekend(day);
@@ -1018,6 +1208,43 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, o
     const r = col.getBoundingClientRect();
     const y = Math.min(Math.max(e.clientY - r.top, 0), r.height);
     return Math.max(a, snap(a + (r.height > 0 ? y / r.height : 0) * (b - a)));
+  };
+
+  /* A BOOKING'S BOTTOM EDGE IS PULLED to make it longer or shorter, a quarter
+     of an hour at a time, the card growing under the hand and saying its
+     hours; let go, it's sent as a move is. The press that ends a pull isn't
+     a press on the card. */
+  const [size, setSize] = useState<{ key: string; end: number } | null>(null);
+  const pulled = useRef(false);
+  const startSize = (e: MouseEvent<HTMLElement>, group: BoardGroup, blk: DayBlock) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const col = e.currentTarget.closest<HTMLElement>(".sc-col");
+    if (!col) return;
+    const endAt = (y: number) => {
+      const r = col.getBoundingClientRect();
+      const m = snap(a + (r.height > 0 ? (y - r.top) / r.height : 0) * (b - a));
+      return Math.min(Math.max(m, blk.startMin + SHORTEST), b);
+    };
+    let end = blk.endMin;
+    setSize({ key: blk.key, end });
+    setOpen(null);
+    const move = (ev: globalThis.MouseEvent) => {
+      end = endAt(ev.clientY);
+      setSize({ key: blk.key, end });
+    };
+    const up = () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+      setSize(null);
+      pulled.current = true;
+      window.setTimeout(() => {
+        pulled.current = false;
+      }, 0);
+      if (end !== blk.endMin) resize(group, blk, day, end);
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
   };
 
   const closed = shut.get(day);
@@ -1077,14 +1304,17 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, o
               const hot = !!held && at?.staff === group.key;
               /* a Saturday or Sunday is bookable but outside standard hours: no
                  column says it's free, and only the one under the hand lights */
-              const fit: Fit | null = held && (!weekend || hot) ? fitOf(d, start, end) : null;
-              const dim = !!fit && (fit.kind === "busy" || fit.kind === "away");
+              /* a team's booking moves in time only: no other column takes it */
+              const notHere = !!held?.move && held.move.acts.length > 1 && held.move.from !== group.key;
+              const fit: Fit | null = held && !notHere && (!weekend || hot) ? fitOf(dayWithout(d, held.move), start, end) : null;
+              const dim = notHere || (!!fit && (fit.kind === "busy" || fit.kind === "away"));
               const place = (x: { key: string; startMin: number; endMin: number }): CSSProperties => {
                 const from = Math.max(x.startMin, a);
                 const lane = stack.line.get(x.key) ?? 0;
+                const till = size?.key === x.key ? size.end : x.endMin;
                 return {
                   top: px(from - a) + 1,
-                  height: Math.max(px(Math.min(x.endMin, b) - from) - 3, 24),
+                  height: Math.max(px(Math.min(till, b) - from) - 3, 24),
                   left: `calc(${(lane / stack.lines) * 100}% + 3px)`,
                   width: `calc(${100 / stack.lines}% - 6px)`,
                 };
@@ -1096,6 +1326,13 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, o
                   key={group.key}
                   className={`sc-col${dim ? " sc-dim" : ""}${hot ? " sc-hot" : ""}`}
                   style={{ flexGrow: u, minWidth: u * COL_MIN }}
+                  /* entering says it's a place to drop, as being over it does: a
+                     hand that crosses straight in and lets go still lands */
+                  onDragEnter={(e) => {
+                    if (!held) return;
+                    e.preventDefault();
+                    setAt({ staff: group.key, min: minuteAt(e, e.currentTarget), day });
+                  }}
                   onDragOver={(e) => {
                     if (!held) return;
                     e.preventDefault();
@@ -1116,9 +1353,25 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, o
                   {d.away.map((x) => (
                     <OffCard key={x.key} away={x} who={row.name} when={offWhen(x)} className="sc-bk sc-bkoff" onOpen={offDoor(row, x, day)} style={place(x)} />
                   ))}
-                  {d.blocks.map((blk) => (
-                    <DayBooking key={blk.key} blk={blk} clash={clash.has(blk.key)} open={open === blk.key} onOpen={() => setOpen((o) => (o === blk.key ? null : blk.key))} style={place(blk)} />
-                  ))}
+                  {d.blocks.map((blk) => {
+                    const mine = canMove(blk);
+                    return (
+                      <DayBooking
+                        key={blk.key}
+                        blk={blk}
+                        clash={clash.has(blk.key)}
+                        open={open === blk.key}
+                        onOpen={() => {
+                          if (!pulled.current) setOpen((o) => (o === blk.key ? null : blk.key));
+                        }}
+                        style={place(blk)}
+                        onPick={mine ? () => pickBooking(group, blk, day) : undefined}
+                        moving={held?.move?.blk.key === blk.key}
+                        sizedTo={size?.key === blk.key ? size.end : undefined}
+                        onSize={mine && !held ? (e) => startSize(e, group, blk) : undefined}
+                      />
+                    );
+                  })}
                   {fit && (fit.kind === "free" || fit.kind === "part") ? <div className="sc-fit" style={{ top: px(slot[0] - a) + 1, height: px(slot[1] - slot[0]) - 3 }} /> : null}
                   {opened && !held ? (
                     <BookingPop
@@ -1127,6 +1380,14 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, o
                       side={i >= laid.length / 2 ? "left" : "right"}
                       top={Math.max(0, Math.min(px(Math.max(opened.startMin, a) - a), height - 280))}
                       onClose={() => setOpen(null)}
+                      onMove={
+                        canMove(opened)
+                          ? () => {
+                              setOpen(null);
+                              pickBooking(group, opened, day);
+                            }
+                          : undefined
+                      }
                     />
                   ) : null}
                 </div>
@@ -1157,7 +1418,7 @@ function weekBars(row: PersonRow): { key: string; first: number; last: number; b
    whose whole week is the same share a row, headed as a team is on the
    Day; a day with nothing on says Free, and each day's head counts who's
    free. */
-function WeekRows({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor }: RowsProps) {
+function WeekRows({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, offDoor, canMove, pickBooking }: RowsProps) {
   const days = board.days;
   const col = at && held ? days.indexOf(at.day) : -1;
   const span = held && col >= 0 ? workingDaysFrom(days[col], held.days) : [];
@@ -1179,9 +1440,18 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, 
       <div className="sc-rows">
         {cols.map((group) => {
           const row = group.rows[0];
-          const fit = held && span.length ? daysFit(row, span) : null;
+          const move = held?.move ?? null;
+          /* a team's booking moves in time only: no other row takes it */
+          const notHere = !!move && move.acts.length > 1 && move.from !== group.key;
+          /* a booking that's moving keeps its hours: the day it's over is judged on those */
+          const moveFit = () => {
+            const d = row.days.find((x) => x.day === span[0]);
+            const f = d ? fitOf(dayWithout(d, move), move!.blk.startMin, move!.blk.endMin) : ({ kind: "free" } as Fit);
+            return f.kind === "free" || f.kind === "part" ? { free: [span[0]], not: [] } : { free: [], not: [{ day: span[0], why: "" }] };
+          };
+          const fit = !held || !span.length || notHere ? null : move ? moveFit() : daysFit(row, span);
           const hot = !!held && at?.staff === group.key;
-          const dim = !!fit && fit.free.length === 0;
+          const dim = notHere || (!!fit && fit.free.length === 0);
           /* the jobs that are two at once, day by day */
           const clash = row.days.map((d) => {
             const keys = stackDay(d.blocks).clash;
@@ -1201,6 +1471,11 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, 
                     className={`sc-cell${shut.has(d) ? " sc-cellshut" : ""}`}
                     /* under the bars, not among them: a cell is the day's ground, and where a job is dropped */
                     style={{ left: `${(i / days.length) * 100}%`, width: `${100 / days.length}%` }}
+                    onDragEnter={(e) => {
+                      if (!held) return;
+                      e.preventDefault();
+                      setAt({ staff: group.key, min: WORK_START, day: d });
+                    }}
                     onDragOver={(e) => {
                       if (!held) return;
                       e.preventDefault();
@@ -1224,6 +1499,9 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, nameDoor, shut, 
                     days={w.last - w.first + 1}
                     clash={clash.slice(w.first, w.last + 1).some((c) => c.has(w.blk.jobUuid))}
                     style={{ gridColumn: `${w.first + 1} / ${w.last + 2}` }}
+                    /* one day's booking moves; a job over days is each day's own booking, moved on the Day */
+                    onPick={w.first === w.last && canMove(w.blk) ? () => pickBooking(group, w.blk, days[w.first]) : undefined}
+                    moving={held?.move?.blk.key === w.blk.key}
                   />
                 ))}
                 {row.days.map((d, i) =>
@@ -1467,7 +1745,7 @@ function MonthDayPanel({
   );
 }
 
-/* ── Jobs, over the board ── */
+/* ── Jobs, down the right of the board ── */
 
 type Tab = "book" | "recent" | "all";
 const SHOWN = 40;
@@ -1500,9 +1778,19 @@ function JobFace({ job, state = false }: { job: PanelJob; state?: boolean }) {
 /** What's held, as the card that follows the pointer; under it, who it's over and when. */
 function HeldCard({ held, over, ref }: { held: Held; over: string | null; ref: (el: HTMLDivElement | null) => void }) {
   return (
-    <div className={`sc-heldcard sc-card--${held.job ? held.job.hue : "off"}`} ref={ref} aria-hidden="true">
+    <div className={`sc-heldcard sc-card--${held.job ? held.job.hue : held.move ? hueOf(held.move.blk) : "off"}`} ref={ref} aria-hidden="true">
       {held.job ? (
         <JobFace job={held.job} />
+      ) : held.move ? (
+        <>
+          <span className="sc-band">
+            <b>{held.move.blk.number ?? ""}</b>
+          </span>
+          <span className="sc-bkb">
+            <Fade className="sc-bkc">{held.move.blk.client ?? "A job"}</Fade>
+            <Fade className="sc-bks">{[held.move.blk.kind, held.move.blk.suburb].filter(Boolean).join(", ")}</Fade>
+          </span>
+        </>
       ) : held.block ? (
         <>
           <span className="sc-band">
@@ -1528,7 +1816,6 @@ function JobsPanel({
   pick,
   pickBlock,
   newBlock,
-  onClose,
 }: {
   /** null until the first read lands */
   jobs: PanelJob[] | null;
@@ -1540,13 +1827,13 @@ function JobsPanel({
   pick: (j: PanelJob) => void;
   pickBlock: (b: PileBlock) => void;
   newBlock: () => void;
-  onClose: () => void;
 }) {
   const host = useContext(WindowsContext);
   const [tab, setTab] = useState<Tab>("book");
   const [q, setQ] = useState("");
 
   const all = useMemo(() => jobs ?? [], [jobs]);
+  const waiting = jobs ? jobs.filter((j) => j.toBook).length : null;
   const byUuid = useMemo(() => new Map(all.map((j) => [j.uuid.toLowerCase(), j])), [all]);
   const list = useMemo(() => {
     const words = q.trim();
@@ -1561,21 +1848,19 @@ function JobsPanel({
   }, [tab, q, all, host?.recent, byUuid]);
 
   return (
-    /* it stays in the page while something is held, only out of sight: a
-       drag whose source leaves the page is dropped by the browser */
-    <aside className={`sc-jobsp${held ? " sc-panelaway" : ""}`} aria-label="Jobs" aria-hidden={held ? true : undefined}>
+    <aside className="sc-jobsp" aria-label="Jobs">
       <div className="sc-panelhead">
         <Tray
           ariaLabel="Which jobs"
           options={[
-            { value: "book", label: "To book" },
+            /* how many are waiting for a day, said on their own tab */
+            { value: "book", label: waiting === null ? "To book" : `To book ${waiting}` },
             { value: "recent", label: "Recent" },
             { value: "all", label: "All" },
           ]}
           value={tab}
           onChange={setTab}
         />
-        <IconButton glyph="close" label="Close Jobs" size={32} onClick={onClose} />
       </div>
       <div className="sc-pbody">
         {/* BLOCKS OUT, in their own group at the top of Jobs, above the search,

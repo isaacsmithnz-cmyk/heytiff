@@ -436,6 +436,41 @@ https://claude.ai/artifact/BH6voDn1axdk96JZCCUSTf).
   Hours and leave are read only for the person themself or with
   `timepay_all`, never read and hidden.
 
+#### On the vehicles
+
+His calls on Team › Vehicles and a vehicle's page (29 November 2026: "can
+you tidy up the vehicles page", "both", "give me som dat charts", "nicer
+charts, use feul consumption and milage etc. look at car vertical maybe",
+"colour is needed wisely", "give me some beautiful charts", then "Build it"
+to https://claude.ai/artifact/XN5XV9khkuwVt3pRcsizBn).
+
+- **Team › Vehicles is drawn as People** (`fleet/register.tsx`): the search
+  and Add a vehicle in Team's head, Sort and Show sold vehicles on the views'
+  row, the rows People's, each led by the vehicle's make and model, the year
+  and nickname in grey, one figure for what it's worth (Tiff's value, else
+  the book value), and no menu on a row: the row opens the vehicle, which
+  has its Actions.
+- **A vehicle's page wears a person's dress** (`vehicle-page/`): the job
+  page's grey, the head one white card, Add and Actions at the tabs' end;
+  the Overview two cards on grey heads, At a glance (Details with its Edit,
+  Renewals, Service, Last fuel) and History, everything logged newest first.
+  Every other tab is one white card; a count never stands beside a heading,
+  a column nobody filled is left out, and a row nobody recorded is one line.
+- **The fleet has its charts, colour spent on meaning**
+  (`fleet/fleet-charts.tsx`, `vehicle-page/charts.tsx`). Kilometres are
+  purple and fuel yellow, the word values, wherever they're drawn (yellow's
+  bright value for the spend bars, the one mark too big to need the word);
+  orange is what's worth a look (a fill or a vehicle a tenth over its
+  average, a book value outside Tiff's range, a renewal or service inside
+  the warning window); grey is what they're measured against. Renewals is a
+  disc a renewal in the month it falls due, and **a late one is red**,
+  despite rule 16's "no chart is red", as Billing's overdue claim is: red
+  still only means wrong. Drawn, not decorated, as the app is flat: a curve
+  through the readings, one dot where a line ends, type at its true size,
+  one figure at 20 in each card's head. A chart waits for the records that
+  draw it (two months of fuel, readings a month apart), and until then its
+  card is not drawn.
+
 #### On a job's page
 
 His calls on the job page (25 and 26 October and 3 and 4 November 2026; the first two

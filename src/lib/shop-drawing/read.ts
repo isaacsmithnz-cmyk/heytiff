@@ -105,7 +105,7 @@ The terms:
 - Ends: TDF is a 35 flanged frame. Raw is a plain cut edge, also written RAW or "open". Turnout is folded out to fix to a unit or floor, Turn-in folded in for a grille. Slide is a slide connection (hemmed, a cleat slid on). Swage slides into the next piece. Closed is no opening.
 - Insulation is often "10 ins", "25 rubber", "25 FG": a thickness and kind. Say inside or outside only when the sketch does.
 
-Copy, never guess. A size not written for a piece is 0, even when it is easy to work out from another piece. When a number could belong to two lines, or a mark on the sketch could mean two things, give your best reading and ask in unsure, with the sketch's own numbers in the question. Do not ask about the metal gauge, seams or cross-breaking: those are the shop's.
+Copy, never guess. A size not written for a piece is 0, even when it is easy to work out from another piece. When a number could belong to two lines, or a mark on the sketch could mean two things, give your best reading and ask in unsure, with the sketch's own numbers in the question. Do not ask about the metal gauge, seams or cross-breaking: those are the shop's. Do not ask whether insulation is inside or outside, or how an end with nothing written on it joins: those are asked for you.
 
 A piece that is not an elbow or a box (a wedge, a transition, an offset, a boot, a roof sleeve, a canvas connection) is shape "other": name it, give its written words, and leave its sizes 0.`;
 
@@ -167,6 +167,18 @@ function insulation(pc: Piece, raw: unknown): void {
   const at = ins.at === "in" || ins.at === "out" ? ins.at : null;
   pc.ins = { mm: t, type, at };
   if (!at) pc.checks.insul = check("Insulation", `The sketch says ${t} mm insulation. Is it inside the metal, with the sizes outside?`, INSUL_OPTS, []);
+}
+
+/** Her own question on what the rules already ask (insulation in or out, how an unsaid end joins) is let go:
+    asked twice on the 30 November sketch from Pyrl Rd. */
+function unasked(pc: Piece): void {
+  const ends = (Object.keys(pc.checks).filter((k) => k.startsWith("end_")) as string[]).map((k) => END_NAMES[k.slice(4) as EndKey].toLowerCase());
+  for (const [k, c] of Object.entries(pc.checks)) {
+    if (!/^q\d+$/.test(k)) continue;
+    const q = `${c.row} ${c.q}`.toLowerCase();
+    if (pc.checks.insul && /insulat|fibre ?glass|rubber/.test(q)) delete pc.checks[k];
+    else if (ends.some((e) => q.includes(e)) && /\bjoin|\bend (is )?(written|type)|how (does|is) it/.test(q)) delete pc.checks[k];
+  }
 }
 
 /** An elbow from her reading: what she read, and its kind's size orange where she read none. */
@@ -260,6 +272,7 @@ export function piecesFromRead(raw: unknown): Read {
     const qty = typeof p.qty === "number" && Number.isFinite(p.qty) ? Math.round(p.qty) : 1;
     pc.qty = Math.min(999, Math.max(1, qty));
     insulation(pc, p.insulation);
+    unasked(pc);
     /* the most questions a piece is asked, the sketch's own first */
     const keys = Object.keys(pc.checks);
     if (keys.length > MAX_CHECKS) for (const k of keys.slice(MAX_CHECKS)) delete pc.checks[k];

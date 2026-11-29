@@ -133,6 +133,28 @@ describe("copying, never guessing", () => {
   });
 });
 
+describe("asked once", () => {
+  it("her question on what the rules ask already is let go, the rest kept (Pyrl Rd, 30 November)", () => {
+    const [pc] = ok(
+      answer([
+        piece({
+          shape: "elbow",
+          elbow: { width_mm: 915, length_mm: 730, height_mm: 330, heel_radius_mm: 0, straight_mm: 0 },
+          ends: [{ at: "bottom", end: "TDF", turn_mm: 0 }],
+          insulation: { mm: 25, kind: "Fibreglass", at: "unsaid" },
+          unsure: [
+            { about: "Width", question: "Is the side end 1165 wide?", answers: ["Yes", "No, 915"], sizes: ["W"] },
+            { about: "Side end", question: "The side end (330) has no end written. How does it join?", answers: ["TDF", "Raw"], sizes: [] },
+            { about: "Insulation", question: "25mm Fibreglass is written but not inside or outside. Which is it?", answers: ["Inside", "Outside"], sizes: [] },
+          ],
+        }),
+      ]),
+    ).pieces;
+    expect(Object.values(pc.checks).map((c) => c.row)).toEqual(["Width", "Side end", "Insulation"]);
+    expect(Object.keys(pc.checks)).toEqual(["q1", "end_side", "insul"]);
+  });
+});
+
 describe("what isn't drawn", () => {
   it("a shape the drawing can't make yet is named and left off", () => {
     const r = ok(answer([piece({ shape: "other", other_shape: "Wedge" }), piece({ box: { ...nobox, width_mm: 900, depth_left_mm: 400, height_left_mm: 200 } }), piece({ shape: "other", other_shape: "transition" })]));

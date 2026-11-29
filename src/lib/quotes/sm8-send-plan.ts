@@ -99,14 +99,17 @@ export type ProposalWords = Pick<LinesProposal, "title" | "intro" | "options" | 
    just have a way to write the options out in plain text. provide lowest
    price for as per quote"). ServiceM8 holds plain text and one line a
    price, so a quote with choices goes as its lowest way of picking, named
-   ("As Per Quote, from: 14 kW, bar grilles"), and the quote's description
+   ("As Per Quote, from: 14 kW and bar grilles"), and the quote's description
    writes each choice out under its option's scope, each alternative said
-   against that choice's own in the from price. Once it's accepted, the rows
-   are what the customer picked, and the description says which. */
+   against the one included, as the Proposal does: the vents built in read
+   "included", not "add $4,865" against the cheapest (Isaac, 29 November
+   2026, on 3569). Once it's accepted, the rows are what the customer
+   picked, and the description says which. */
 
 /** The customer's choices, as a send reads them: each one's words, and
-    what each does to its option's price (choices.ts priceChoices). */
-export type SendChoices = { list: readonly ChoiceNames[]; price?: ChoicesPrice | null };
+    what each does to its option's price (choices.ts priceChoices); by
+    option, its price as built, ex GST (sendAsQuotePlan fills it). */
+export type SendChoices = { list: readonly ChoiceNames[]; price?: ChoicesPrice | null; built?: Readonly<Record<number, number>> };
 
 /** Money as ServiceM8's text says it: cents, and the thousands. */
 const money = (cents: number) => {
@@ -122,32 +125,39 @@ const choicesOn = (choices: SendChoices | null | undefined, i: number) => (choic
     an "AC brand" stays as it's written. */
 const midSentence = (name: string) => (/^[A-Z][A-Z]/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1));
 
-/** A way of picking, in its alternatives' names: "14 kW, bar grilles". */
-const pickWords = (list: readonly ChoiceNames[], picks: Readonly<Record<string, number>>) =>
-  list
-    .map((c) => c.alts[picks[c.key] ?? c.inPrice]?.name ?? "")
-    .filter(Boolean)
-    .join(", ");
+/** A way of picking, in its alternatives' names: "14 kW and bar grilles";
+    with three, "14 kW; bar grilles and a Wi-Fi controller". An alternative's
+    own name has commas ("Linear bar grilles, every room"), so they never
+    join them. */
+const pickWords = (list: readonly ChoiceNames[], picks: Readonly<Record<string, number>>) => {
+  const names = list.map((c) => c.alts[picks[c.key] ?? c.inPrice]?.name ?? "").filter(Boolean);
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join("; ")} and ${names[names.length - 1]}`;
+};
 
-/** Option `i`'s choices written out, ex GST, each alternative against that
-    choice's own in the from price, then from what to what; "" with none. */
+/** Option `i`'s choices written out, ex GST, each alternative against the
+    one included, then what it is as built and from what to what; "" with none. */
 export function choicesText(choices: SendChoices | null | undefined, i: number): string {
   const list = choicesOn(choices, i);
   if (list.length === 0) return "";
   const range = choices?.price?.ranges[i];
   const rows = list.flatMap((c) => {
     const d = choices?.price?.diffs[c.key];
-    const base = range?.low[c.key] ?? c.inPrice;
+    const base = c.inPrice;
     const said = (j: number) => {
+      if (j === base) return ": included";
       if (!d || d[j] == null || d[base] == null) return "";
-      if (j === base) return ": in the from price";
       const by = d[j]! - d[base]!;
       return by > 0 ? `: add ${money(by)}` : by < 0 ? `: take off ${money(by)}` : ": the same price";
     };
     return [`${c.name}, pick one:`, ...c.alts.map((a, j) => `- ${a.name}${said(j)}`)];
   });
-  const span =
-    range && range.highCents !== range.lowCents ? `From ${money(range.lowCents)} (${pickWords(list, range.low)}) to ${money(range.highCents)} (${pickWords(list, range.high)}).` : "";
+  const built = choices?.built?.[i];
+  const span = [
+    built != null ? `With what's included: ${money(built)}.` : "",
+    range && range.highCents !== range.lowCents ? `From ${money(range.lowCents)} (${pickWords(list, range.low)}) to ${money(range.highCents)} (${pickWords(list, range.high)}).` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return [["Your choices, ex GST", ...rows].join("\n"), span].filter(Boolean).join("\n\n");
 }
 
@@ -348,6 +358,8 @@ export function sendAsQuotePlan(input: {
   if (left > 0) return { ok: false, why: `${left} still to price: ServiceM8 must get the whole quote.` };
   if (!input.taxRateUuid) return { ok: false, why: "No tax rate to put the lines on: ServiceM8 has none on this business's lines yet." };
   const one = options.length === 1;
+  /* each choice is said against the one included, so the description says what that comes to */
+  const choices = input.choices ? { ...input.choices, built: Object.fromEntries(options.map((o) => [o.index, o.build.exGstCents])) } : input.choices;
   const lines = options.map((o): SendLine => {
     const name = one ? "As Per Quote" : `${optionHeading(draft, o.index)}, as per quote`;
     /* with the customer's choices, its lowest: "As Per Quote, from: 14 kW, bar grilles" */
@@ -359,7 +371,7 @@ export function sendAsQuotePlan(input: {
   return {
     ok: true,
     status: status === "Work Order" ? { from: "Work Order", to: "Quote" } : null,
-    workDone: quoteDescription(draft, options.map((o) => o.index), input.proposal, input.choices),
+    workDone: quoteDescription(draft, options.map((o) => o.index), input.proposal, choices),
     jobDescription: quoteSummary(draft, options.map((o) => o.index), input.proposal, input.choices),
     lines,
     remove: kept(input.existing),

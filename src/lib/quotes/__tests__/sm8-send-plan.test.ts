@@ -328,24 +328,24 @@ describe("a quote with the customer's choices", () => {
   const WRITTEN = [
     "Your choices, ex GST",
     "Unit size, pick one:",
-    "- 14 kW: in the from price",
+    "- 14 kW: included",
     "- 16 kW: add $419.10",
     "Vents, pick one:",
-    "- Bar grilles: in the from price",
-    "- Double slots: add $1,899.50",
-    "- Triple slots: add $2,296.90",
+    "- Bar grilles: take off $1,899.50",
+    "- Double slots: included",
+    "- Triple slots: add $397.40",
     "",
-    "From $26,689.80 (14 kW, Bar grilles) to $29,405.80 (16 kW, Triple slots).",
+    "With what's included: $28,589.30. From $26,689.80 (14 kW and Bar grilles) to $29,405.80 (16 kW and Triple slots).",
   ].join("\n");
 
   it("sends its As Per Quote line at the lowest way of picking, named, at that way's buy", () => {
     const p = sendAsQuotePlan({ ...quote, choices });
     if (!p.ok) throw new Error(p.why);
-    expect(p.lines).toEqual([{ name: "As Per Quote, from: 14 kW, Bar grilles", quantity: 1, unitPriceCents: 2668980, unitCostCents: 1912345 }]);
+    expect(p.lines).toEqual([{ name: "As Per Quote, from: 14 kW and Bar grilles", quantity: 1, unitPriceCents: 2668980, unitCostCents: 1912345 }]);
     expect(p.exGstCents).toBe(2668980);
   });
 
-  it("writes each choice out after the option's scope, each alternative against that choice's own in the from price, in plain words", () => {
+  it("writes each choice out after the option's scope, each alternative against the one included, as the Proposal does, in plain words", () => {
     const p = sendAsQuotePlan({ ...quote, choices });
     if (!p.ok) throw new Error(p.why);
     expect(p.workDone).toBe(`Option 1: Ducted, 5 zones\n- Indoor unit in the roof\n\n${WRITTEN}`);
@@ -368,11 +368,24 @@ describe("a quote with the customer's choices", () => {
     expect(p.workDone).toBe(["Ducted air conditioning for your Kensington home", "Option 1: Ducted, 5 zones", "A three-phase ducted system, 5 zones.", WRITTEN].join("\n\n"));
   });
 
-  it("says one cheaper than the from price's as taking off, and the same as the same", () => {
+  it("says one cheaper than the one included as taking off, and the same as the same", () => {
     const odd = { ...choices, price: { ...choices.price, diffs: { [UNIT]: [0, 0], [VENTS]: [-189950, 0, -200000] } } };
     const text = quoteDescription(ducted, [0], null, odd);
     expect(text).toContain("- 16 kW: the same price");
-    expect(text).toContain("- Triple slots: take off $100.50");
+    expect(text).toContain("- Triple slots: take off $2,000.00");
+    /* read on its own, there's no price as built to say */
+    expect(text).not.toContain("With what's included");
+  });
+
+  it("joins three choices' names so an alternative's own commas stay its own (3569: \"Linear bar grilles, every room, no plastering\")", () => {
+    const WIFI = "wifi-e5f6";
+    const three = {
+      list: [...list.slice(0, 1), { ...list[1]!, alts: [{ name: "Linear bar grilles, every room, no plastering" }, { name: "Double slots" }, { name: "Triple slots" }] }, { key: WIFI, name: "Wi-Fi", option: 0, inPrice: 0, alts: [{ name: "None" }, { name: "Wi-Fi adaptor" }] }],
+      price: { ...choices.price, diffs: { ...choices.price.diffs, [WIFI]: [0, 25000] }, ranges: { 0: { ...choices.price.ranges[0], low: { [UNIT]: 0, [VENTS]: 0, [WIFI]: 0 } } } },
+    };
+    const p = sendAsQuotePlan({ ...quote, choices: three });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.lines[0]!.name).toBe("As Per Quote, from: 14 kW; Linear bar grilles, every room, no plastering and None");
   });
 
   it("with several options, the option with choices goes at its lowest, the other as built", () => {
@@ -380,7 +393,7 @@ describe("a quote with the customer's choices", () => {
     const p = sendAsQuotePlan({ ...quote, draft: two, options: [{ index: 0, build: asBuilt, left: 0 }, { index: 1, build, left: 0 }], choices });
     if (!p.ok) throw new Error(p.why);
     expect(p.lines.map((l) => [l.name, l.unitPriceCents])).toEqual([
-      ["Option 1: Ducted, as per quote, from: 14 kW, Bar grilles", 2668980],
+      ["Option 1: Ducted, as per quote, from: 14 kW and Bar grilles", 2668980],
       ["Option 2: Splits, as per quote", build.exGstCents],
     ]);
     expect(p.exGstCents).toBe(2668980 + build.exGstCents);

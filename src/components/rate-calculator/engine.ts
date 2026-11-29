@@ -42,6 +42,8 @@ export interface StaffMember {
   super_override?: number | null;
   workers_comp_override?: number | null;
   payroll_complete?: boolean;
+  /** where install, service and admin came from: their ServiceM8 job time, or their Team card */
+  split_from?: "servicem8" | "card";
 }
 
 export interface TimesheetEntry {
@@ -709,7 +711,11 @@ export function calculate(data: EngineData): CalcResult {
     const ts = timesheets[s.id] || [];
     const c = staffAnnualCost(s, ts, settings);
     totalWages += c.taxableWages; // payroll-taxable wages: base + super + leave loading (employees only)
-    minWeeks = Math.min(minWeeks, c.weeksSubmitted);
+    /* How much history the measure stands on: the thinnest record of the
+       people who HAVE one. Someone with no timesheets yet is priced on their
+       contracted hours at the measured billable share, and no longer throws
+       everybody else's weeks away (Isaac, 29 November 2026). */
+    if (c.weeksSubmitted > 0) minWeeks = Math.min(minWeeks, c.weeksSubmitted);
 
     instLab  += c.annualCost * (s.install_pct || 0) / 100;
     svcLab   += c.annualCost * (s.service_pct || 0) / 100;

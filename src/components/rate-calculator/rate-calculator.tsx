@@ -1,142 +1,99 @@
 "use client";
 
-/* THE RATE CALCULATOR (v2, 27 October 2026, on his mock). Its five steps
-   down the left, the step in the middle, Your rates on the right as you
-   type; then Your rates and Insights across the width. Every number comes
-   from runEngine; nothing here works one out.
+/* THE RATE CALCULATOR, the original's layout in today's look (Isaac, 29
+   November 2026, "Yes, build it" to https://claude.ai/artifact/QSzeKMEAnqs6v3Mkvvpfeh,
+   after "look at the original calc", "but our theme" and "bit more colour
+   where needed"). The setup path down the left, the step in the middle, Your
+   rates always on the right as anything changes. Every number comes from
+   runEngine; nothing here works one out.
+
+   What's live is read on every load and never saved (state.ts liveState):
+   the team and each person's split, their job time against their paid hours,
+   Fleet's vans and drivers, Pay's super rate. The first-run dialog is gone:
+   it's the path that saved an empty setup over a real one.
 
    The outer <RateCalculator> owns persistence (debounced org-scoped save via
-   server action, localStorage crash buffer); the inner <CalculatorApp> is the
-   calculator itself and is remounted (key) after Start fresh so all view
-   state resets. */
+   server action, a crash buffer kept per business); the inner
+   <CalculatorApp> is remounted (key) after Start fresh so all view state
+   resets. */
 
 import React from "react";
 import "./rate-calculator.css";
-import type { CalcResult, StaffMember } from "./engine";
-import {
-  allStepsDone,
-  daysSinceReviewed,
-  DONE_COMPLETIONS,
-  emptyState,
-  hydrateState,
-  runEngine,
-  timesheetWeeks,
-  type RateCalcState,
-} from "./state";
-import { listed, money, rate0, gstOf } from "./format";
+import type { CalcResult, StaffMember, TimesheetEntry, VehicleRecord } from "./engine";
+import { emptyState, hydrateState, liveState, runEngine, savedPart, type RateCalcState } from "./state";
+import { listed, money, rate0 } from "./format";
 import { parseRate } from "./ui";
 import { Button, LinkButton } from "@/components/parts/button";
-import { Dialog } from "@/components/parts/dialog";
-import { Field, TextInput } from "@/components/parts/field";
-import { StateWord, type Tone } from "@/components/parts/state";
-import { StaffStep, BusinessStep, VehiclesStep, RiskStep, ProfitStep } from "./steps";
-import { YourRates } from "./overview";
-import { InsightsView } from "./insights";
-import { HelpDialog } from "./help-modal";
+import { TextInput } from "@/components/parts/field";
+import { StateWord } from "@/components/parts/state";
+import { TeamStep, OverheadsStep, VansStep, BufferStep, ProfitStep } from "./steps";
 import { SettingsDialog } from "./settings-panel";
-import { ReviewDue } from "./notif-banner";
-
-/** The engine's health, as a state word (rule 17). */
-const HEALTH_TONE: Record<string, Tone> = { danger: "wrong", warning: "look", success: "good", neutral: "info" };
+import type { JobTime } from "@/lib/staff/rate-inputs";
 
 // Lazy-load the server action module so importing this component never drags
 // the auth0 runtime into client bundles/tests (studio.tsx pattern).
 const actions = () => import("@/app/actions/rate-calc");
 
-const BUFFER_KEY = "heytiff.rate-calc.buffer";
-const HELP_DISMISSED_KEY = "rc-help-dismissed";
-
-/* "Don't show again" is a CLIENT-ONLY fact, so what it decides has to diverge
-   from the HTML the server sent. It used to be restored by a mount effect,
-   which needed a `react-hooks/set-state-in-effect` disable — and one disable
-   anywhere makes React Compiler skip the whole component, whatever the rule
-   and however good the reason (see studio/canvas.tsx).
-
-   `useSyncExternalStore` says the same thing in the supported way: not
-   dismissed through hydration, the real answer after, and React re-renders
-   for the swap. A boolean snapshot is stable by value, so nothing has to be
-   cached, and this screen's own write is picked up on its next render. */
-const helpDismissedNow = () => {
-  try {
-    return window.sessionStorage.getItem(HELP_DISMISSED_KEY) === "1";
-  } catch {
-    return false; /* storage unavailable */
-  }
-};
-const helpNotDismissed = () => false;
+/* One crash buffer per business: a shared key let one org's unsaved setup
+   be restored into another's on the same computer. */
+const bufferKey = (orgId: string) => `heytiff.rate-calc.buffer.${orgId}`;
 const noStorageSubscription = () => () => {};
 
 /* THE CRASH BUFFER, READ ONCE — as this mount found it, and never again.
-
-   It cannot be a live read. `persist` REWRITES the buffer on every keystroke
-   (with a fresh `savedAt`) and REMOVES it after a successful save, so a store
-   that followed localStorage would hand back a different value mid-session —
-   and `restored` decides `hasData` and the `key` below, so that would remount
-   the whole calculator under the person using it.
-
-   So the read is latched at the first snapshot, which React asks for once
-   hydration is done — before any edit can have touched the buffer. The latch
-   is dropped on unmount, so a later mount reads the buffer as IT finds it,
-   which is what the old mount effect did. */
-type BufferRead = { state: RateCalcState | null; retired: boolean };
-const NO_BUFFER: BufferRead = { state: null, retired: false };
+   `persist` rewrites it on every keystroke and removes it after a save, so
+   a live read would change `restored`, and with it the `key` below,
+   mid-session. Latched at the first snapshot; dropped on unmount. */
+type BufferRead = { state: RateCalcState | null; key: string };
+const NO_BUFFER: BufferRead = { state: null, key: "" };
 let latchedBuffer: BufferRead | undefined;
 
-const readBuffer = (): BufferRead => {
-  let buf: { state?: unknown } | null = null;
+const readBuffer = (key: string): BufferRead => {
   try {
-    const raw = window.localStorage.getItem(BUFFER_KEY);
-    buf = raw ? (JSON.parse(raw) as { state?: unknown }) : null;
+    const raw = window.localStorage.getItem(key);
+    const buf = raw ? (JSON.parse(raw) as { state?: unknown }) : null;
+    return buf?.state == null ? { state: null, key } : { state: hydrateState(buf.state), key };
   } catch {
-    buf = null;
+    return { state: null, key };
   }
-  if (buf?.state == null) return NO_BUFFER;
-  const state = hydrateState(buf.state);
-  // One-time cleanup: the retired "Blue Sky Air Conditioning" example org
-  // could be left in a stale buffer, and restoring it would write the demo
-  // straight back onto a clean org. Drop such a buffer instead.
-  if (state.businessName === RETIRED_EXAMPLE_ORG) return { state: null, retired: true };
-  return { state, retired: false };
 };
-
-const bufferAtMount = (): BufferRead => {
-  if (latchedBuffer === undefined) latchedBuffer = readBuffer();
+const bufferAtMount = (key: string) => (): BufferRead => {
+  if (latchedBuffer === undefined || latchedBuffer.key !== key) latchedBuffer = readBuffer(key);
   return latchedBuffer;
 };
 const forgetBufferAtMount = () => {
   latchedBuffer = undefined;
 };
 const noBufferOnServer = () => NO_BUFFER;
-/** The example org the calculator used to ship with. Only referenced to
-    recognise and discard leftovers of it — see the crash-buffer restore. */
-const RETIRED_EXAMPLE_ORG = "Blue Sky Air Conditioning";
 
-const STEP_META = [
-  { key: "staff", title: "Staff and wages" },
-  { key: "business", title: "Business costs" },
-  { key: "vehicles", title: "Vehicles" },
-  { key: "risk", title: "HVAC risk" },
-  { key: "profit", title: "Profit target" },
-] as const;
+const STEPS = ["Team and wages", "Overheads", "Vans", "Buffer", "Profit"] as const;
 
-/** What a step comes to, for its line in the path: a figure, never a
-    description, and nothing at all until the step has been started. */
-function stepSummary(key: string, s: RateCalcState, calc: CalcResult): string {
-  switch (key) {
-    case "staff": {
-      const n = s.mode.staff === "Simple" ? (s.simpleLabour.staff_count || s.staff.length) : s.staff.length;
-      return `${n} staff, ${money(calc.instLab + calc.svcLab + calc.adminLab)} a year`;
+/** What a step comes to, for its line in the path: a figure, never a description. */
+function stepSummary(i: number, s: RateCalcState, calc: CalcResult): string {
+  switch (i) {
+    case 0: {
+      const n = calc.staffBreakdown.length;
+      return `${n} ${n === 1 ? "person" : "people"}, ${money(calc.instLab + calc.svcLab + calc.adminLab)} a year`;
     }
-    case "business": return `${money(calc.enteredBiz)} a year`;
-    case "vehicles": {
-      if (s.noVehicles) return "No vehicles";
+    case 1: return `${s.costsSource === "xero" ? "From Xero, " : ""}${money(calc.enteredBiz)} a year`;
+    case 2: {
+      if (s.noVehicles) return "No vans";
       const n = s.vehicles.length;
       const fleet = money(calc.instVehicle + calc.svcVehicle + calc.adminVehicle);
-      return n > 0 ? `${n} vehicle${n === 1 ? "" : "s"}, ${fleet} a year` : `${fleet} a year`;
+      return n > 0 ? `${n} van${n === 1 ? "" : "s"}, ${fleet} a year` : `${fleet} a year`;
     }
-    case "risk": return `Install ${s.risk.warranty + s.risk.defect}%, service ${s.risk.callback + s.risk.diagnostic}%`;
-    case "profit": return `${s.profit.margin}% margin`;
+    case 3: return `Install ${s.risk.warranty + s.risk.defect}%, service ${s.risk.callback + s.risk.diagnostic}%`;
+    case 4: return `${s.profit.margin}% margin`;
     default: return "";
+  }
+}
+
+/** Whether a step has figures in it: a green tick in the path. */
+function stepDone(i: number, s: RateCalcState, calc: CalcResult): boolean {
+  switch (i) {
+    case 0: return calc.hasStaff;
+    case 1: return calc.enteredBiz > 0;
+    case 2: return s.noVehicles || calc.instVehicle + calc.svcVehicle + calc.adminVehicle > 0;
+    default: return true; // the buffer and profit always have a figure
   }
 }
 
@@ -146,196 +103,171 @@ const TICK = (
   </svg>
 );
 
-/* THE PATH. The way back to Quoting, the five steps with what each comes
-   to, then Your rates and Insights, which open once every step is done.
-   The step you are on is outlined in ink (rule 10, as a tab you are on);
-   a step with your figures in it wears a tick in green's word value, and
-   one running on the defaults a grey tick, since grey is for your
-   information (rule 17). No step is ever a black disc (rule 22). */
-function Path({ step, completions, s, calc, allDone, go }: {
-  step: number; completions: string[]; s: RateCalcState; calc: CalcResult; allDone: boolean; go: (n: number) => void;
-}) {
+/* THE PATH: the way back, then the five steps, each with what it comes to.
+   The step you are on is outlined in ink (rule 10), one with figures in it
+   wears a tick in green's word value. No step is ever a black disc (rule 22). */
+function Path({ step, s, calc, go }: { step: number; s: RateCalcState; calc: CalcResult; go: (n: number) => void }) {
   return (
     <nav className="rc-path" aria-label="Rate calculator">
       <LinkButton href="/dashboard/admin/quoting" className="rc-back">Back to Quoting</LinkButton>
       <p className="rc-head">Set up</p>
-      {STEP_META.map((m, i) => {
-        const comp = completions[i];
+      {STEPS.map((title, i) => {
         const cur = i === step;
-        const done = comp === "complete" || comp === "customised";
-        const dflt = comp === "defaults";
-        const cls = ["rc-node", done ? "is-done" : dflt ? "is-dflt" : ""].filter(Boolean).join(" ");
+        const done = stepDone(i, s, calc);
         return (
-          <button key={m.key} type="button" className={cls} aria-current={cur ? "step" : undefined} onClick={() => go(i)}>
-            <span className="rc-mark" aria-hidden="true">{(done || dflt) && !cur ? TICK : i + 1}</span>
-            <span className="rc-node-w">
-              <b>{m.title}</b>
-              {comp !== "not_started" && <span>{stepSummary(m.key, s, calc)}{dflt ? ", the usual" : ""}</span>}
-            </span>
+          <button key={title} type="button" className={`rc-node${done ? " is-done" : ""}`} aria-current={cur ? "step" : undefined} onClick={() => go(i)}>
+            <span className="rc-mark" aria-hidden="true">{done && !cur ? TICK : i + 1}</span>
+            <span className="rc-node-w"><b>{title}</b><span>{stepSummary(i, s, calc)}</span></span>
           </button>
         );
       })}
-      <p className="rc-head">Then</p>
-      {([["Your rates", 5], ["Insights", 6]] as const).map(([name, n]) => (
-        <button key={name} type="button" className="rc-node is-out" aria-current={step === n ? "page" : undefined} disabled={!allDone} onClick={() => go(n)}>
-          <span className="rc-mark" aria-hidden="true" />
-          <span className="rc-node-w">
-            <b>{name}</b>
-            {!allDone && <span>Once the five steps are done</span>}
-          </span>
-        </button>
-      ))}
     </nav>
   );
 }
 
-/** How far what you charge sits from what's recommended, as a state word. */
+/** How far what's charged sits from what's recommended, as a state word. */
 function Gap({ rec, cur }: { rec: number | null; cur: number | null }) {
   if (rec == null || cur == null) return null;
-  const diff = Math.round(rec) - cur;
+  const diff = Math.round(rec) - Math.round(cur);
   if (diff > 0) return <StateWord tone="look">{`$${diff} under`}</StateWord>;
   return <StateWord tone="good">{diff < 0 ? `$${-diff} above` : "On target"}</StateWord>;
 }
 
-function RateBlock({ label, k, rec, be, ready, currentRates, patch }: {
-  label: string; k: "install" | "service"; rec: number | null; be: number | null; ready: boolean;
-  currentRates: RateCalcState["currentRates"]; patch: (p: Partial<RateCalcState>) => void;
-}) {
-  const cur = currentRates[k];
-  const shown = ready && rec != null;
+/* WHERE AN HOUR GOES, in today's colours: wages purple, vans yellow,
+   overheads orange, buffer grey, profit green, one key under both rates. */
+const HOUR_PARTS = [
+  { name: "Wages", hue: "purple" },
+  { name: "Vans", hue: "yellow" },
+  { name: "Overheads", hue: "orange" },
+  { name: "Buffer", hue: "grey" },
+  { name: "Profit", hue: "green" },
+] as const;
+
+function hourParts(calc: CalcResult, side: "install" | "service"): number[] {
+  const lab = side === "install" ? calc.instLab : calc.svcLab;
+  const veh = side === "install" ? calc.instVehicle : calc.svcVehicle;
+  const total = side === "install" ? calc.totalInst : calc.totalSvc;
+  const be = side === "install" ? calc.beInst : calc.beSvc;
+  const rec = side === "install" ? calc.recInst : calc.recSvc;
+  const eff = side === "install" ? calc.effInst : calc.effSvc;
+  if (be == null || rec == null || eff <= 0) return [];
+  const buffer = be * eff - total;
+  return [lab, veh, Math.max(0, total - lab - veh), Math.max(0, buffer), Math.max(0, (rec - be) * eff)];
+}
+
+function HourBar({ parts, label }: { parts: number[]; label: string }) {
+  const sum = parts.reduce((a, b) => a + b, 0);
+  if (sum <= 0) return null;
   return (
-    <div className="rc-rate">
-      <div className="rc-rate-top"><span>{label}</span><b>{shown ? rate0(rec) : "—"}</b></div>
-      {shown && <div className="rc-line"><span>an hour, {gstOf(rec)} with GST</span></div>}
-      <div className="rc-line"><span>Breaks even at</span><b>{ready && be != null ? rate0(be) : "—"}</b></div>
-      <div className="rc-line">
-        <span className="rc-charge">
-          You charge
-          <TextInput
-            size={32}
-            inputMode="decimal"
-            className="rc-num"
-            aria-label={`Current ${label.toLowerCase()} rate`}
-            value={cur == null ? "" : String(cur)}
-            onChange={(e) => patch({ currentRates: { ...currentRates, [k]: parseRate(e.target.value) } })}
-          />
-        </span>
-        {ready && <Gap rec={rec} cur={cur} />}
-      </div>
+    <div className="rc-bar rc-hour" role="img" aria-label={label}>
+      {parts.map((v, i) => (v > 0 ? <span key={HOUR_PARTS[i]!.name} className={`rc-c-${HOUR_PARTS[i]!.hue}`} style={{ width: `${(v / sum) * 100}%` }} /> : null))}
     </div>
   );
 }
 
-/* YOUR RATES, beside every step. A card, since what you charge is typed
-   into it (rule 35). Until the numbers are in it says what's missing and
-   nothing else (rule 40). */
-function RatesCard({ s, calc, uplift, ready, missing, patch }: {
-  s: RateCalcState; calc: CalcResult; uplift: number | null; ready: boolean;
-  missing: string[]; patch: (p: Partial<RateCalcState>) => void;
+const hourLabel = (name: string, parts: number[]) => {
+  const sum = parts.reduce((a, b) => a + b, 0) || 1;
+  return `Where an hour of ${name} goes: ${HOUR_PARTS.map((p, i) => `${p.name} ${Math.round(((parts[i] ?? 0) / sum) * 100)}%`).join(", ")}`;
+};
+
+/* YOUR RATES, beside every step. A card, since what you charge for service
+   is typed into it and the one button that puts these rates on quotes is
+   in it (rule 35). Until the numbers are in it says what's missing. */
+function RatesCard({ s, calc, ready, missing, quotingRate, patch, onUse, using, useError }: {
+  s: RateCalcState; calc: CalcResult; ready: boolean; missing: string[]; quotingRate: number | null;
+  patch: (p: Partial<RateCalcState>) => void; onUse: () => void; using: boolean; useError: string | null;
 }) {
+  const install = quotingRate ?? s.currentRates.install;
+  const service = s.currentRates.service;
+  const iParts = hourParts(calc, "install");
+  const sParts = hourParts(calc, "service");
+  const uplift = ready && calc.recInst != null && calc.recSvc != null && install != null && service != null
+    ? Math.max(0, (calc.recInst - install) * calc.effInst + (calc.recSvc - service) * calc.effSvc) : null;
+  const onTarget = calc.recInst != null && install != null && Math.round(calc.recInst) === Math.round(install);
   return (
     <aside className="rc-card" aria-labelledby="rc-yours">
       <h2 id="rc-yours">Your rates</h2>
       {!ready && <p>To see your rates, enter {listed(missing)}.</p>}
-      <RateBlock label="Install" k="install" rec={calc.recInst} be={calc.beInst} ready={ready} currentRates={s.currentRates} patch={patch} />
-      <RateBlock label="Service" k="service" rec={calc.recSvc} be={calc.beSvc} ready={ready} currentRates={s.currentRates} patch={patch} />
+      <div className="rc-rate">
+        <div className="rc-rate-top"><span>Install</span><b>{ready && calc.recInst != null ? rate0(calc.recInst) : "—"}</b></div>
+        {ready && <HourBar parts={iParts} label={hourLabel("install", iParts)} />}
+        <div className="rc-line"><span>Breaks even at</span><b>{ready && calc.beInst != null ? rate0(calc.beInst) : "—"}</b></div>
+        <div className="rc-line"><span>{install != null ? `Quotes use ${rate0(install)}` : "Quotes have no rate"}</span>{ready && <Gap rec={calc.recInst} cur={install} />}</div>
+      </div>
+      <div className="rc-rate">
+        <div className="rc-rate-top"><span>Service</span><b>{ready && calc.recSvc != null ? rate0(calc.recSvc) : "—"}</b></div>
+        {ready && <HourBar parts={sParts} label={hourLabel("service", sParts)} />}
+        <div className="rc-line"><span>Breaks even at</span><b>{ready && calc.beSvc != null ? rate0(calc.beSvc) : "—"}</b></div>
+        <div className="rc-line">
+          <span className="rc-charge">
+            You charge
+            <TextInput size={32} inputMode="decimal" className="rc-num" aria-label="What you charge for service" value={service == null ? "" : String(service)}
+              onChange={(e) => patch({ currentRates: { ...s.currentRates, service: parseRate(e.target.value) } })} />
+          </span>
+          {ready && <Gap rec={calc.recSvc} cur={service} />}
+        </div>
+      </div>
+      {ready && (
+        <ul className="rc-key rc-hourkey">
+          {HOUR_PARTS.map(p => <li key={p.name}><i className={`rc-c-${p.hue}`} aria-hidden="true" />{p.name}</li>)}
+        </ul>
+      )}
       <dl className="rc-rows">
         <div><dt>A full day on site</dt><dd>{ready && calc.daily != null ? money(calc.daily) : "—"}</dd></div>
         <div><dt>After hours, emergency</dt><dd>{ready ? `${rate0(calc.afterHrs)}, ${rate0(calc.emergency)}` : "—"}</dd></div>
         <div><dt>How sure</dt><dd>{ready ? calc.confidence.label : "—"}</dd></div>
       </dl>
-      {ready && uplift != null && uplift > 0 && <p>Charging these recovers <b>{money(uplift)}</b> a year.</p>}
+      {uplift != null && uplift > 0 && <p>Charging these recovers <b className="rc-good">{money(uplift)}</b> a year.</p>}
+      {ready && calc.recInst != null && !onTarget && (
+        <Button kind="main" size={36} disabled={using} onClick={onUse}>{using ? "Saving to Quoting" : "Use these rates for quotes"}</Button>
+      )}
+      {useError && <StateWord tone="wrong">{useError}</StateWord>}
     </aside>
   );
 }
 
-/* WHAT YOU CHARGE NOW, on the first visit (his mock's "First visit"). The
-   figures the gap words in Your rates are measured from. */
-function FirstRates({ s, patch, onDone }: {
-  s: RateCalcState; patch: (p: Partial<RateCalcState>) => void; onDone: () => void;
-}) {
-  const [inst, setInst] = React.useState(s.currentRates.install != null ? String(s.currentRates.install) : "");
-  const [svc, setSvc] = React.useState(s.currentRates.service != null ? String(s.currentRates.service) : "");
-  const save = () => {
-    patch({ currentRates: { install: parseRate(inst), service: parseRate(svc) } });
-    onDone();
-  };
-  const skip = () => { patch({ currentRates: { install: null, service: null } }); onDone(); };
-  return (
-    <Dialog
-      heading="What do you charge right now?"
-      onClose={skip}
-      width={560}
-      foot={
-        <>
-          <Button onClick={skip}>I don&apos;t know yet</Button>
-          <Button kind="main" onClick={save}>Start</Button>
-        </>
-      }
-    >
-      <div className="rc-two-fields">
-        <Field label="Install, an hour">
-          <TextInput inputMode="decimal" className="rc-num" data-autofocus value={inst} onChange={(e) => setInst(e.target.value.replace(/[^0-9.]/g, ""))} />
-        </Field>
-        <Field label="Service, an hour">
-          <TextInput inputMode="decimal" className="rc-num" value={svc} onChange={(e) => setSvc(e.target.value.replace(/[^0-9.]/g, ""))} />
-        </Field>
-      </div>
-    </Dialog>
-  );
+/* A WAGE THAT CHANGED since these rates went to quotes: the rates on the
+   page already have it, quotes don't yet. */
+function wageChanges(s: RateCalcState): string | null {
+  const was = s.quotedWages;
+  if (!was) return null;
+  const changed = s.staff.filter(p => was[String(p.id)] != null && Math.abs(was[String(p.id)]! - p.hourly_wage) >= 0.01);
+  if (changed.length === 0) return null;
+  const said = changed.slice(0, 3).map(p => `${p.name}'s from ${money(was[String(p.id)])} to ${money(p.hourly_wage)}`);
+  const more = changed.length > 3 ? `, and ${changed.length - 3} more` : "";
+  return `${changed.length === 1 ? "A wage has" : "Wages have"} changed since these rates went to quotes: ${listed(said)}${more}.`;
 }
 
 type SaveState = "idle" | "saving" | "saved" | "local";
 
 const SAVE_WORDS: Record<SaveState, string> = {
-  idle: "saves as you type",
+  idle: "saves as you go",
   saving: "saving",
   saved: "saved",
   local: "saved on this computer, trying again",
 };
 
+const STEP_BODIES = [TeamStep, OverheadsStep, VansStep, BufferStep, ProfitStep];
+
 // ── Calculator app (remounted per data mode) ────────────────────────────
-function CalculatorApp({ initial, hasData, showOnboarding, onPersist, onReset, saveState, xeroConnected, superOwned = false }: {
+function CalculatorApp({ initial, onPersist, onReset, saveState, xeroConnected, superOwned, jobTime, quotingRateCents }: {
   initial: RateCalcState;
-  hasData: boolean;
-  showOnboarding: boolean;
   onPersist: ((next: RateCalcState) => void) | null;
   /** Clear the org's saved setup — see RateCalculator.reset. */
   onReset: () => Promise<boolean>;
   saveState: SaveState;
-  xeroConnected?: boolean;
+  xeroConnected: boolean;
   /** pay_settings holds a super rate — the settings show it read-only. */
-  superOwned?: boolean;
+  superOwned: boolean;
+  jobTime: JobTime | null;
+  quotingRateCents: number | null;
 }) {
-  // Returning users with a complete setup land on Your rates (the review
-  // moment); a first run or an unfinished setup lands on Step 1.
-  const [step, setStep] = React.useState(() => {
-    if (!hasData) return 0;
-    const run = runEngine(initial);
-    return run.ready && allStepsDone(run.steps) ? 5 : 0;
-  }); // 0–4 steps, 5 = your rates, 6 = insights
-  // Onboarding chain (How to use, then what you charge) runs once per fresh
-  // empty setup; reopening How to use must NOT re-trigger the second.
-  // "Don't show this again" is remembered for the session.
-  const helpDismissed = React.useSyncExternalStore(
-    noStorageSubscription,
-    helpDismissedNow,
-    helpNotDismissed
-  );
-  /* Each is null until somebody acts on that dialog; until then the chain says
-     where we are. Dismissed already ⇒ How to use is skipped and what you
-     charge is where a fresh setup lands. */
-  const [helpOpen, setHelpOpen] = React.useState<boolean | null>(null);
-  const [introOpen, setIntroOpen] = React.useState<boolean | null>(null);
-  const [chainDone, setChainDone] = React.useState(false);
-  const showHelp = helpOpen ?? (showOnboarding && !helpDismissed);
-  const showRatesIntro = introOpen ?? (showOnboarding && helpDismissed);
-  /* Still owed the intro — false once it has been handed over, and false from
-     the start when How to use was dismissed before this screen opened. */
-  const chainOwed = showOnboarding && !chainDone && !helpDismissed;
+  const [step, setStep] = React.useState(0);
   const [showSettings, setShowSettings] = React.useState(false);
-  const [showBanner, setShowBanner] = React.useState(true);
   const [s, setS] = React.useState(initial);
+  const [quoting, setQuoting] = React.useState<number | null>(quotingRateCents != null && quotingRateCents > 0 ? quotingRateCents / 100 : null);
+  const [using, setUsing] = React.useState(false);
+  const [useError, setUseError] = React.useState<string | null>(null);
   const patch = (p: Partial<RateCalcState>) => setS(prev => ({ ...prev, ...p }));
   // Persist AFTER render commits — calling the host mid-updater would set
   // parent state while this component renders (React error).
@@ -347,129 +279,92 @@ function CalculatorApp({ initial, hasData, showOnboarding, onPersist, onReset, s
   React.useEffect(() => {
     pushUp();
   }, [s]);
-  const { calc, health, steps, uplift, ready, missing } = runEngine(s);
-  const results = step === 5;
-  const insights = step === 6;
-  const StepBody = [StaffStep, BusinessStep, VehiclesStep, RiskStep, ProfitStep][step] || StaffStep;
-  const completions = [steps.staff.completion, steps.business.completion, steps.vehicles.completion, steps.risk.completion, steps.profit.completion];
-  const allDone = allStepsDone(steps);
+  const { calc, ready, missing } = runEngine(s);
+  const StepBody = STEP_BODIES[step] ?? TeamStep;
+  const changed = wageChanges(s);
 
-  // Continue doubles as acceptance on the defaults steps, and the final
-  // Continue only reaches Your rates when every step is done — otherwise it
-  // walks back to the first unfinished step.
-  const onContinue = () => {
-    if (step === 3 && !s.riskAccepted) patch({ riskAccepted: true });
-    if (step === 4) {
-      if (!s.profitAccepted) patch({ profitAccepted: true });
-      // patch is async — evaluate doneness with profit locally accepted
-      const doneWithProfit = completions
-        .map((c, i) => (i === 4 && c === "not_started") ? "defaults" : c)
-        .every(c => DONE_COMPLETIONS.includes(c));
-      if (doneWithProfit) { setStep(5); return; }
-      const firstIncomplete = completions.findIndex((c, i) => i !== 4 && !DONE_COMPLETIONS.includes(c));
-      setStep(firstIncomplete === -1 ? 5 : firstIncomplete);
-      return;
+  const applyRates = async () => {
+    if (calc.recInst == null) return;
+    const install = Math.round(calc.recInst);
+    const service = calc.recSvc != null ? Math.round(calc.recSvc) : s.currentRates.service;
+    setUsing(true);
+    setUseError(null);
+    // no `finally`: React Compiler can't lower one, and skips the whole component
+    let res: { ok: true } | { ok: false; reason: string };
+    try {
+      res = await (await actions()).putRatesOnQuotes(install);
+    } catch {
+      res = { ok: false, reason: "Quoting's rate couldn't be saved. Try again." };
     }
-    setStep(step + 1);
+    setUsing(false);
+    if (!res.ok) { setUseError(res.reason); return; }
+    setQuoting(install);
+    patch({
+      currentRates: { install, service },
+      quotedWages: Object.fromEntries(s.staff.map(p => [String(p.id), p.hourly_wage])),
+      reviewState: { ...s.reviewState, lastReviewed: new Date().toISOString() },
+    });
   };
-
-  // Simple/Detailed is hidden for the first-run session and returns on later
-  // visits (hasData) — per step, only where Detailed has data it can actually
-  // edit: Staff needs ~3 months of timesheets, Vehicles needs vehicle
-  // records; Business is ungated. Gates decide whether the choice SHOWS only —
-  // a state already saved in Detailed keeps rendering Detailed.
-  const allowToggles = hasData;
-  const toggleGates = [
-    allowToggles && timesheetWeeks(s) >= 12,
-    allowToggles,
-    allowToggles && s.vehicles.length > 0,
-    false, // risk — no Detailed mode
-    false, // profit — no Detailed mode
-  ];
-
-  // Review reminder — derived from the stored timestamp, shown only once the
-  // configured reminder period has actually elapsed.
-  const daysSince = daysSinceReviewed(s.reviewState.lastReviewed);
-  const reviewDue = daysSince != null && daysSince >= (s.settings.review_reminder_months ?? 6) * 30;
-
-  const onHelpClose = (dontShow: boolean) => {
-    setHelpOpen(false);
-    if (dontShow) { try { window.sessionStorage.setItem(HELP_DISMISSED_KEY, "1"); } catch { /* storage unavailable */ } }
-    if (chainOwed) { setChainDone(true); setIntroOpen(true); }
-  };
-
-  const allButProfitDone = completions.slice(0, 4).every(c => DONE_COMPLETIONS.includes(c));
 
   return (
     <div className="rc">
-      {showHelp && <HelpDialog onClose={onHelpClose} />}
-      {showRatesIntro && <FirstRates s={s} patch={patch} onDone={() => setIntroOpen(false)} />}
       {showSettings && <SettingsDialog st={s} patch={patch} onClose={() => setShowSettings(false)} onReset={onReset} superOwned={superOwned} />}
 
-      <Path step={step} completions={completions} s={s} calc={calc} allDone={allDone} go={setStep} />
+      <Path step={step} s={s} calc={calc} go={setStep} />
 
       <div className="rc-body">
         <div className="rc-top">
           <h1>Rate calculator</h1>
-          <StateWord tone={HEALTH_TONE[health.type] ?? "info"}>{health.status}</StateWord>
-          <Button kind="quiet" onClick={() => setHelpOpen(true)}>How to use</Button>
           <Button kind="second" icon="settings" onClick={() => setShowSettings(true)}>Settings</Button>
         </div>
 
-        {showBanner && !results && !insights && reviewDue && (
-          <ReviewDue daysSince={daysSince} message={s.reviewState.message || null} onReview={() => { setShowBanner(false); setStep(0); }} onDismiss={() => setShowBanner(false)} />
-        )}
-
-        {results ? (
-          <YourRates s={s} calc={calc} uplift={uplift} ready={ready} missing={missing} go={setStep} patch={patch} />
-        ) : insights ? (
-          <InsightsView s={s} patch={patch} calc={calc} ready={ready} go={setStep} />
-        ) : (
-          <div className="rc-cols">
-            <section className="rc-step" aria-label={STEP_META[step]?.title}>
-              <StepBody s={s} patch={patch} calc={calc} showToggle={toggleGates[step] ?? false} xeroConnected={xeroConnected} />
-              <div className="rc-foot">
-                <Button disabled={step === 0} onClick={() => setStep(Math.max(0, step - 1))}>Back</Button>
-                <span>Step {step + 1} of 5, {SAVE_WORDS[saveState]}</span>
-                <Button kind="main" onClick={onContinue}>{step === 4 && allButProfitDone ? "See your rates" : "Continue"}</Button>
-              </div>
-            </section>
-            <RatesCard s={s} calc={calc} uplift={uplift} ready={ready} missing={missing} patch={patch} />
+        {changed && (
+          <div className="rc-review">
+            <StateWord tone="look">Wage changed</StateWord>
+            <p>{changed}</p>
           </div>
         )}
+
+        <div className="rc-cols">
+          <section className="rc-step" aria-label={STEPS[step]}>
+            <StepBody s={s} patch={patch} calc={calc} xeroConnected={xeroConnected} jobTime={jobTime} />
+            <div className="rc-foot">
+              {step > 0 ? <Button onClick={() => setStep(step - 1)}>{`Back to ${STEPS[step - 1]!.toLowerCase()}`}</Button> : <span className="rc-foot-gap" />}
+              <span>Step {step + 1} of 5, {SAVE_WORDS[saveState]}</span>
+              {step < 4 ? <Button onClick={() => setStep(step + 1)}>{`Go to ${STEPS[step + 1]!.toLowerCase()}`}</Button> : <span className="rc-foot-gap" />}
+            </div>
+          </section>
+          <RatesCard s={s} calc={calc} ready={ready} missing={missing} quotingRate={quoting} patch={patch} onUse={applyRates} using={using} useError={useError} />
+        </div>
       </div>
     </div>
   );
 }
 
-// ── Root: persistence + example-data mode ───────────────────────────────
-export function RateCalculator({ initialState, initialUpdatedAt, roster = [], xeroConnected = false, orgSuperPct = null }: {
+// ── Root: persistence ───────────────────────────────────────────────────
+export function RateCalculator({ initialState, orgId = "", roster = [], timesheets = {}, fleet = [], jobTime = null, quotingRateCents = null, xeroConnected = false, orgSuperPct = null }: {
   initialState: unknown;
   initialUpdatedAt?: string | null;
-  /** Staff come from the roster (staff_profiles) now — the calculator reads
-      them, never stores them. Wages are managed in Team. */
+  orgId?: string;
+  /** The team, read live: wages from their cards, each split from their job time. */
   roster?: StaffMember[];
-  /** Whether a Xero grant exists, so the Business step can offer its figures
-      as a source. A boolean only — the connection is owner business. */
+  /** Each person's weeks of paid hours, split by their ServiceM8 job time. */
+  timesheets?: Record<string, TimesheetEntry[]>;
+  /** Fleet's vans and who drives them. */
+  fleet?: VehicleRecord[];
+  jobTime?: JobTime | null;
+  /** Quoting's charge-out rate, what quotes use now. */
+  quotingRateCents?: number | null;
+  /** Whether a Xero grant exists. A boolean only — the connection is owner business. */
   xeroConnected?: boolean;
-  /** The org's super rate from pay_settings — its owner since the audit
-      moved it home. Non-null overrides whatever the stored blob carries, so
-      a pricing session can never run on a super figure Time & Pay doesn't
-      hold; null (never set) leaves the calculator's own default editable. */
+  /** The org's super rate from pay_settings; non-null overrides the blob's. */
   orgSuperPct?: number | null;
 }) {
-  void initialUpdatedAt; // reserved for buffer-vs-server reconciliation
-  // "Start fresh" clears the saved row; from that point this page behaves
-  // exactly like a first run — empty state, onboarding, nothing written until
-  // the user edits. A counter rather than a flag so a second reset still
-  // changes the key and remounts the calculator.
+  const key = bufferKey(orgId);
+  // "Start fresh" clears the saved row; a counter so a second reset still remounts.
   const [resetCount, setResetCount] = React.useState(0);
   const hasServerState = initialState != null && resetCount === 0;
-  const buffer = React.useSyncExternalStore(
-    noStorageSubscription,
-    bufferAtMount,
-    noBufferOnServer
-  );
+  const buffer = React.useSyncExternalStore(noStorageSubscription, bufferAtMount(key), noBufferOnServer);
   /* "Start fresh" wipes the buffer; nothing may restore it afterwards. */
   const [bufferDropped, setBufferDropped] = React.useState(false);
   const restored = hasServerState || bufferDropped ? null : buffer.state;
@@ -477,21 +372,11 @@ export function RateCalculator({ initialState, initialUpdatedAt, roster = [], xe
   const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRef = React.useRef<RateCalcState | null>(null);
 
-  /* THE SAVE IS SPLIT FROM WHAT IT SAYS ABOUT ITSELF. This half touches only
-     the outside world — the crash buffer and the debounced write — which is
-     exactly what an effect may do, and the crash restore below calls it
-     directly for that reason. `persist` is this plus the header's "saving your numbers",
-     and it belongs to a keystroke. The two used to be one function with a
-     `setSaveState` in it, so restoring a buffer meant setting state
-     synchronously inside an effect: a `set-state-in-effect` disable, and one
-     disable costs the whole component its compilation. */
   const scheduleSave = React.useCallback((next: RateCalcState) => {
-    // The staff array is roster-sourced now, so it is NEVER persisted — the
-    // stored row slims to the org's settings and it's re-fed from the roster on
-    // every load. (Empty array keeps the save-shape guard happy.)
-    next = { ...next, staff: [] };
+    // What's live (the team, their weeks, the vans) is never saved.
+    next = savedPart(next);
     // Crash buffer first — synchronous, survives tab close mid-debounce.
-    try { window.localStorage.setItem(BUFFER_KEY, JSON.stringify({ state: next, savedAt: Date.now() })); } catch { /* storage full/blocked */ }
+    try { window.localStorage.setItem(key, JSON.stringify({ state: next, savedAt: Date.now() })); } catch { /* storage full/blocked */ }
     pendingRef.current = next;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
@@ -503,26 +388,20 @@ export function RateCalculator({ initialState, initialUpdatedAt, roster = [], xe
         const { saveRateCalcState } = await actions();
         await saveRateCalcState(payload);
         setSaveState("saved");
-        try { window.localStorage.removeItem(BUFFER_KEY); } catch { /* ignore */ }
+        try { window.localStorage.removeItem(key); } catch { /* ignore */ }
       } catch {
         setSaveState("local"); // buffer still holds it; next edit retries
       }
     }, 600);
-  }, []);
+  }, [key]);
 
-  const persist = React.useCallback(
-    (next: RateCalcState) => {
-      setSaveState("saving");
-      scheduleSave(next);
-    },
-    [scheduleSave]
-  );
+  const persist = React.useCallback((next: RateCalcState) => {
+    setSaveState("saving");
+    scheduleSave(next);
+  }, [scheduleSave]);
 
-  // Wipe everything: the pending debounced save (so it can't resurrect what we
-  // just deleted), the crash buffer, the restored buffer state, and the server
-  // row. The row is deleted last — only a real success is allowed to look like
-  // one, and a failure leaves the user's setup where it was on the next load.
-  const reset = React.useCallback(async (): Promise<boolean> => {
+  // Wipe the pending save, the crash buffer, the restored state, then the row.
+  const reset = async (): Promise<boolean> => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     pendingRef.current = null;
     try {
@@ -531,26 +410,19 @@ export function RateCalculator({ initialState, initialUpdatedAt, roster = [], xe
     } catch {
       return false;
     }
-    try { window.localStorage.removeItem(BUFFER_KEY); } catch { /* storage unavailable */ }
+    try { window.localStorage.removeItem(key); } catch { /* storage unavailable */ }
     setBufferDropped(true);
     setSaveState("idle");
     setResetCount(n => n + 1);
     return true;
-  }, []);
+  };
 
-  // The latch belongs to this mount — see bufferAtMount.
   React.useEffect(() => forgetBufferAtMount, []);
 
-  // Crash-buffer restore: only when the org has never saved — a buffer means
-  // a previous session's edits never reached the server.
+  // Crash-buffer restore: only when the org has never saved.
   React.useEffect(() => {
-    if (hasServerState) return;
-    if (buffer.retired) {
-      try { window.localStorage.removeItem(BUFFER_KEY); } catch { /* ignore */ }
-      return;
-    }
-    if (restored) scheduleSave(restored); // push the recovered edits up immediately
-  }, [hasServerState, buffer, restored, scheduleSave]);
+    if (!hasServerState && restored) scheduleSave(restored);
+  }, [hasServerState, restored, scheduleSave]);
 
   // Flush a pending debounced save when navigating away.
   React.useEffect(() => () => {
@@ -559,29 +431,19 @@ export function RateCalculator({ initialState, initialUpdatedAt, roster = [], xe
     if (payload) { actions().then(({ saveRateCalcState }) => saveRateCalcState(payload)).catch(() => { /* buffer holds it */ }); }
   }, []);
 
-  // Staff always come from the roster, whatever the stored/buffered row held —
-  // it's the source of truth for wages now, and it's read-only in the tool.
-  // Same rule for the super rate: pay_settings owns it, so a non-null server
-  // value overrides the blob's copy on every load.
-  const merged = hasServerState ? hydrateState(initialState) : (restored ?? emptyState());
-  const initial = {
-    ...merged,
-    staff: roster,
-    settings:
-      orgSuperPct != null ? { ...merged.settings, super_pct: orgSuperPct } : merged.settings,
-  };
-  const hasData = hasServerState || restored != null;
+  const saved = hasServerState ? hydrateState(initialState) : (restored ?? emptyState());
+  const initial = liveState(saved, { staff: roster, timesheets, vehicles: fleet }, orgSuperPct);
   return (
     <CalculatorApp
       key={`${resetCount}:${hasServerState ? "server" : restored ? "buffer" : "fresh"}`}
       initial={initial}
-      hasData={hasData}
-      showOnboarding={!hasData}
       onPersist={persist}
       onReset={reset}
       saveState={saveState}
       xeroConnected={xeroConnected}
       superOwned={orgSuperPct != null}
+      jobTime={jobTime}
+      quotingRateCents={quotingRateCents}
     />
   );
 }

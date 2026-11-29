@@ -206,6 +206,7 @@ export function buildBaselineState(): RateCalcState {
   const d = JSON.parse(JSON.stringify(BASELINE_DATA)) as typeof BASELINE_DATA;
   return {
     businessName: d.businessName,
+    quotedWages: null,
     staff: d.staff,
     timesheets: d.timesheets,
     vehicles: d.vehicles,

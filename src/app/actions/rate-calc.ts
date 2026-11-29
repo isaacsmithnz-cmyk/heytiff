@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { requireOrg } from "@/lib/permissions-server";
 import { todayInAu } from "@/lib/au-dates";
@@ -53,6 +54,24 @@ export async function saveRateCalcState(state: unknown): Promise<void> {
       { onConflict: "org_id" },
     );
   if (error) throw new Error(error.message);
+}
+
+/* USE THESE RATES FOR QUOTES (Isaac, 29 November 2026, "Yes, build it"):
+   the calculator's install rate becomes Quoting's charge-out rate, the one
+   every quote's labour reads first (lib/quotes/org-day.ts). Only that column
+   is written; the rest of Quoting's settings stay as they are. Whole dollars,
+   as the rates are shown. */
+export async function putRatesOnQuotes(installDollars: number): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const { orgId, userId } = await requireOrg("financials");
+  const dollars = Math.round(Number(installDollars));
+  if (!Number.isFinite(dollars) || dollars <= 0 || dollars > 1000) return { ok: false, reason: "That rate can't be used." };
+  const { error } = await supabaseAdmin
+    .from("quote_settings")
+    .upsert({ org_id: orgId, charge_out_cents: dollars * 100, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "org_id" });
+  if (error) return { ok: false, reason: "Quoting's rate couldn't be saved. Try again." };
+  revalidatePath("/dashboard/admin/quoting");
+  revalidatePath("/dashboard/admin/rate-calculator");
+  return { ok: true };
 }
 
 /* "Start fresh" — the saved row is DELETED rather than overwritten with an

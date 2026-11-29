@@ -98,6 +98,9 @@ export interface XeroCostSnapshot {
 
 export interface RateCalcState {
   businessName: string;
+  /** Each person's wage when these rates went to quotes, so the page can say
+      when one has changed since; null until they have (29 November 2026). */
+  quotedWages: Record<string, number> | null;
   staff: StaffMember[];
   timesheets: Record<string | number, TimesheetEntry[]>;
   vehicles: VehicleRecord[];
@@ -207,6 +210,7 @@ export function emptyState(): RateCalcState {
     businessCosts: [],
     currentRates: { install: null, service: null },
     reviewState: { lastReviewed: null },
+    quotedWages: null,
     settings: { ...DEFAULT_SETTINGS },
     eofy: { ...EMPTY_EOFY },
     risk: { ...DEFAULT_RISK },
@@ -407,6 +411,7 @@ export function hydrateState(raw: unknown): RateCalcState {
     vehicles: Array.isArray(D.vehicles) ? D.vehicles.map(v => ({ ...v, costs: { ...v.costs } })) : base.vehicles,
     businessCosts: Array.isArray(D.businessCosts) ? D.businessCosts.map(c => ({ ...c })) : base.businessCosts,
     currentRates: { ...base.currentRates, ...(D.currentRates ?? {}) },
+    quotedWages: D.quotedWages && typeof D.quotedWages === "object" ? { ...D.quotedWages } : null,
     reviewState: {
       lastReviewed: D.reviewState?.lastReviewed ?? null,
       message: D.reviewState?.message ?? null,
@@ -427,6 +432,38 @@ export function hydrateState(raw: unknown): RateCalcState {
     riskAccepted: D.riskAccepted === true,
     profitAccepted: D.profitAccepted === true,
   };
+}
+
+/** What's read live on every load and never saved: the team with each
+    person's split, the weeks of paid hours split by job time, Fleet's vans. */
+export type LiveInputs = {
+  staff: StaffMember[];
+  timesheets: Record<string, TimesheetEntry[]>;
+  vehicles: VehicleRecord[];
+};
+
+/* THE SAVED SETUP UNDER WHAT'S LIVE (Isaac, 29 November 2026, "Yes, build
+   it" to the original calculator's layout). The page and quotes both read
+   the calculator this way, so they can never price two different businesses.
+   One way in for each figure, so the modes are fixed: the team is priced
+   person by person from their cards and job time, overheads are Xero's or
+   a list typed in, and the fleet is one year's total, Xero's or typed, split
+   by who drives each van in Fleet. The old Simple months stay in the row,
+   unread. */
+export function liveState(saved: RateCalcState, live: LiveInputs, superPct: number | null): RateCalcState {
+  return {
+    ...saved,
+    staff: live.staff,
+    timesheets: live.timesheets,
+    vehicles: live.vehicles,
+    mode: { staff: "Detailed", business: "Detailed", vehicles: "Simple" },
+    settings: superPct != null ? { ...saved.settings, super_pct: superPct } : saved.settings,
+  };
+}
+
+/** What a save keeps: none of what's live. */
+export function savedPart(s: RateCalcState): RateCalcState {
+  return { ...s, staff: [], timesheets: {}, vehicles: [] };
 }
 
 /** Whether the fleet is genuinely reading from Xero: source set, snapshot
@@ -491,7 +528,7 @@ export function fleetSourceMixed(s: RateCalcState): boolean {
 export function fleetCosted(s: RateCalcState): boolean {
   if (activeFleetAnnual(s) !== null) return true;
   return s.mode.vehicles === "Simple"
-    ? (s.simpleVehicle.months || []).some(m => m > 0)
+    ? (s.simpleVehicle.months || []).some(m => m > 0) || (s.simpleVehicle.annual ?? 0) > 0
     : s.vehicles.some(v => (v.simpleTotal ?? 0) > 0 || (v.costs?.fuel_per_week ?? 0) > 0);
 }
 

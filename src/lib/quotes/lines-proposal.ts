@@ -32,6 +32,12 @@ export type LinesProposal = {
   payment: { preset: PaymentPreset; stages: PaymentStage[] };
   /** the business's quote notes put on it, by key (Admin, Templates) */
   notes: string[];
+  /** THE PRICE, BROKEN DOWN (Isaac, 30 November 2026, on 3569: "Client
+      wants a breakdown of quote"): each option's price as rows on the
+      paper and in ServiceM8 (breakdown.ts), off until someone turns it on */
+  breakdown: boolean;
+  /** the words typed over a breakdown's rows, by "<option>:<row key>" */
+  breakdownWords: Record<string, { name: string; detail: string }>;
   updatedAt: string;
   approvedAt: string | null;
   approvedBy: string | null;
@@ -56,6 +62,27 @@ const items = (v: unknown) =>
     .filter(Boolean)
     .slice(0, MAX_ITEMS);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** "0:g:Units", "1:labour", "0:c:vents-94dd" */
+const ROW_WORDS = /^\d{1,2}:(?:labour|g:.{1,60}|c:[a-z0-9_-]{1,40})$/;
+function breakdownWordsOf(raw: unknown): LinesProposal["breakdownWords"] {
+  const out: LinesProposal["breakdownWords"] = {};
+  for (const [k, v] of Object.entries(obj(raw)).slice(0, 120)) {
+    if (!ROW_WORDS.test(k)) continue;
+    const name = text(obj(v).name, 120).replace(/\s+/g, " ");
+    const detail = text(obj(v).detail, MAX_ITEM).replace(/\s+/g, " ");
+    if (name || detail || typeof obj(v).detail === "string") out[k] = { name, detail };
+  }
+  return out;
+}
+
+/** An option's typed words over its breakdown, by row key (breakdown.ts). */
+export const breakdownWordsFor = (p: Pick<LinesProposal, "breakdownWords"> | null | undefined, option: number) =>
+  Object.fromEntries(
+    Object.entries(p?.breakdownWords ?? {})
+      .filter(([k]) => k.startsWith(`${option}:`))
+      .map(([k, v]) => [k.slice(String(option).length + 1), v])
+  );
 
 function stagesOf(raw: unknown, preset: PaymentPreset): PaymentStage[] {
   const list = (Array.isArray(raw) ? raw : [])
@@ -92,6 +119,8 @@ export function proposalOf(raw: unknown): LinesProposal {
     choice: r.choice === "any" ? "any" : "one",
     payment: { preset, stages: stagesOf(pay.stages, preset) },
     notes: (Array.isArray(r.notes) ? r.notes : []).filter((k): k is string => typeof k === "string" && /^[a-z0-9_-]{1,40}$/.test(k)).slice(0, 20),
+    breakdown: r.breakdown === true,
+    breakdownWords: breakdownWordsOf(r.breakdownWords),
     updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : "",
     approvedAt: typeof r.approvedAt === "string" ? r.approvedAt : null,
     approvedBy: typeof r.approvedBy === "string" ? r.approvedBy : null,

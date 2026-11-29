@@ -269,3 +269,49 @@ describe("the customer's choices on an option", () => {
     expect(screen.getByRole("region", { name: "Your choice" })).toBeInTheDocument();
   });
 });
+
+describe("the price broken down, where the switch is on", () => {
+  const UNIT = "unit-size-a1b2";
+  const unitLine = line({ choice: UNIT });
+  const pipe = line({ id: "l3", group: "Pipe, power and controls", name: "Pair coil", kind: "material", code: "PC3858", qty: 10, costCents: 2000 });
+  const build = priceBuildUp([buildLineOf(unitLine), buildLineOf(pipe)], [{ stage: "Install", people: 2, days: 1 }], settings);
+  const built = { name: "Ducted", build, unpriced: [], rows: 2, labourFrom: "you" as const, profit: null };
+  const unitSell = build.groups.find((g) => g.name === "Units")!.sellCents;
+  const choices = [{ key: UNIT, name: "Unit size", option: 0, inPrice: 0, alts: [{ name: "14 kW" }, { name: "16 kW" }] }];
+  const broken: QuotePrice = { ok: true, options: [built], chargeOutCents: 14000, choices: { diffs: { [UNIT]: [0, 40000] }, ranges: {}, without: { [UNIT]: build.exGstCents - unitSell } } };
+  const on = (words: Record<string, { name: string; detail: string }> = {}) =>
+    proposalOf({ options: [{ summary: "", areas: [], included: [] }], breakdown: true, breakdownWords: words });
+
+  it("draws the rows, the choice at its whole prices and the total, in place of Your choices", () => {
+    paper({ lines: [unitLine, pipe], price: broken, optionNames: ["Ducted"], choices, proposal: on() });
+    const mine = screen.getByRole("region", { name: "Option 1's price breakdown" });
+    expect(screen.queryByRole("region", { name: "Option 1's choices" })).toBeNull();
+    const rows = within(mine.querySelector(".lp-bdl") as HTMLElement).getAllByRole("listitem");
+    expect(rows.map((r) => r.querySelector(".lp-bdn")!.textContent)).toEqual(["Pipe, power and controls", "Installation and commissioning"]);
+    const alts = within(within(mine).getByRole("group", { name: "Unit size" }).querySelector("ul")!).getAllByRole("listitem");
+    expect(alts.map((li) => li.querySelector("em")!.textContent)).toEqual([fmtAud(Math.round(unitSell / 100) * 100), fmtAud(Math.round(unitSell / 100) * 100 + 40000)]);
+    expect(within(mine).getByText("Your total, as ticked").nextElementSibling).toHaveTextContent(`${fmtAud(build.exGstCents)} + GST`);
+    /* one option: Customer picks brings it into view */
+    expect(mine).toHaveAttribute("data-block", "choice");
+  });
+
+  it("saves a row's name typed over, keyed by its option and row", () => {
+    const onSave = paper({ lines: [unitLine, pipe], price: broken, optionNames: ["Ducted"], choices, proposal: on() });
+    const name = screen.getByRole("textbox", { name: "The name of the Pipe, power and controls row" });
+    name.textContent = "Pipe and power";
+    fireEvent.blur(name);
+    expect(onSave).toHaveBeenCalledWith({ breakdownWords: { "0:g:Pipe, power and controls": { name: "Pipe and power", detail: "" } } });
+  });
+
+  it("keeps the words typed, and is off as every quote starts", () => {
+    paper({ lines: [unitLine, pipe], price: broken, optionNames: ["Ducted"], choices, proposal: on({ "0:labour": { name: "Install", detail: "Two of us for a day" } }), readOnly: true });
+    expect(screen.getByText("Install")).toBeInTheDocument();
+    expect(screen.getByText("Two of us for a day")).toBeInTheDocument();
+  });
+
+  it("isn't there with the switch off", () => {
+    paper({ lines: [unitLine, pipe], price: broken, optionNames: ["Ducted"], choices });
+    expect(screen.queryByRole("region", { name: /price breakdown/ })).toBeNull();
+    expect(screen.getByRole("region", { name: "Option 1's choices" })).toBeInTheDocument();
+  });
+});

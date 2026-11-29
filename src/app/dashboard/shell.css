@@ -3793,6 +3793,14 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 .fg .lp-chtot { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding-top:8px; border-top:1px solid var(--hd-rule2); font-size:14px; font-weight:700; }
 .fg .lp-chtot b { font-variant-numeric:tabular-nums; }
 .fg .lp-chtot small { font-size:12px; font-weight:500; color:var(--hd-body); }
+.fg .lp-bdl { list-style:none; margin:0 0 8px; padding:0; display:flex; flex-direction:column; }
+.fg .lp-bdl li { display:flex; align-items:flex-start; gap:12px; padding:8px 0; border-top:1px solid var(--hd-rule2); }
+.fg .lp-bdl li > span { flex:1; min-width:0; display:flex; flex-direction:column; }
+.fg .lp-bdl .lp-bdn { font-weight:600; }
+.fg .lp-bdl .lp-bdd { font-size:12px; line-height:16px; color:var(--hd-body); }
+.fg .lp-bdl li > em, .fg .lp-bd .lp-chg li > em { flex:none; font-style:normal; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .lp-bd .lp-chg li.on > em { color:var(--hd-ink); }
+.fg .lp-bd .lp-bdc { margin-bottom:4px; font-size:12px; font-weight:600; color:var(--hd-body); }
 .fg .lp-sec { display:flex; flex-direction:column; gap:8px; }
 .fg .lp-ph { margin:0; font-size:16px; font-weight:700; }
 .fg .lp-ph span { margin-left:8px; font-size:13px; font-weight:500; color:var(--hd-body); }

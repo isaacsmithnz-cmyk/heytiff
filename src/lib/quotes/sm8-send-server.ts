@@ -6,7 +6,11 @@ import { readQuotePrice } from "./quote-price-server";
 import { readQuoteSettings } from "./settings-query";
 import { asPerQuoteItem, sendAsQuotePlan, sendPlan, usualTaxRate, type SendPlan } from "./sm8-send-plan";
 import { readByHand } from "./lines-job-server";
-import { approvalStands } from "./lines-proposal";
+import { approvalStands, breakdownWordsFor, type LinesProposal } from "./lines-proposal";
+import { optionBreakdown } from "./breakdown";
+import type { QuoteLine } from "./lines";
+import type { QuotePrice } from "./quote-price-server";
+import type { ChoiceNames } from "./choices";
 import { approvalTimes } from "./choices";
 import type { Variation } from "./lines-job";
 import { variationLines, variationSendPlan, type VariationSendPlan } from "./sm8-variation-plan";
@@ -39,6 +43,20 @@ async function readAsPerQuote(orgId: string): Promise<string | null> {
     .in("material_uuid", found.map((m) => m.uuid))
     .limit(5000);
   return asPerQuoteItem(found, ((used.data ?? []) as { material_uuid: string | null }[]).map((r) => r.material_uuid));
+}
+
+/** By option, its price broken down, where the proposal's switch is on
+    (breakdown.ts); null when it's off. */
+function breakdownsOf(
+  proposal: LinesProposal | null | undefined,
+  lines: readonly QuoteLine[] | null,
+  price: Extract<QuotePrice, { ok: true }>,
+  choices: readonly ChoiceNames[]
+) {
+  if (!proposal?.breakdown || !lines) return null;
+  return Object.fromEntries(
+    price.options.map((o, option) => [option, optionBreakdown({ option, lines, build: o.build, choices, price: price.choices ?? null, words: breakdownWordsFor(proposal, option) })])
+  );
 }
 
 export async function readSm8SendView(orgId: string, cardId: string, as: SendAs = "accepted"): Promise<SendView> {
@@ -83,6 +101,7 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
       asPerQuote,
       /* an option with the customer's choices goes at its lowest, each choice written out */
       choices: { list: byHand.choices ?? [], price: price.choices ?? null },
+      breakdowns: breakdownsOf(byHand.proposal, quote.lines, price, byHand.choices ?? []),
     });
     return { plan, editDate };
   }
@@ -111,6 +130,7 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
     asPerQuote,
     /* the rows are what the customer ticked; the scope says which */
     choices: byHand?.choices?.length ? { list: byHand.choices } : null,
+    breakdowns: breakdownsOf(proposal, quote.lines, price, byHand?.choices ?? []),
   });
   return { plan, editDate };
 }

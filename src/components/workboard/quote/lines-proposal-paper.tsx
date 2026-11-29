@@ -7,7 +7,8 @@ import type { OrgBrand } from "@/lib/org/brand";
 import { capacityOf } from "@/lib/quotes/brands";
 import type { ChoiceNames } from "@/lib/quotes/choices";
 import { againstFirst, type QuoteLine } from "@/lib/quotes/lines";
-import { proposalOf, stageAmounts, type LinesProposal } from "@/lib/quotes/lines-proposal";
+import { breakdownWordsFor, proposalOf, stageAmounts, type LinesProposal } from "@/lib/quotes/lines-proposal";
+import { choiceRow, optionBreakdown, type Breakdown } from "@/lib/quotes/breakdown";
 import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
 import type { QuotePrice } from "@/lib/quotes/quote-price-server";
 import type { QuoteNote } from "@/lib/templates/settings";
@@ -176,6 +177,9 @@ export function LinesProposalPaper(props: Props) {
         const w = optionWords(i);
         const units = lines.filter((l) => l.optionIndex === i && l.kind === "unit");
         const o = priced[i];
+        /* the price as rows, where the switch is on (breakdown.ts): the
+           choices are in it, each alternative at its whole price */
+        const bd = p.breakdown && o && price && price.ok ? optionBreakdown({ option: i, lines, build: o.build, choices, price: price.choices ?? null, words: breakdownWordsFor(p, i) }) : null;
         return (
           <section key={i} className="lp-opt" aria-label={`Option ${i + 1}`}>
             <header>
@@ -258,7 +262,18 @@ export function LinesProposalPaper(props: Props) {
                 </tbody>
               </table>
             )}
-            {choices.some((c) => c.option === i) && (
+            {bd ? (
+              <BreakdownSection
+                b={bd}
+                option={i}
+                readOnly={ro}
+                spot={spotted(`breakdown-${i}`)}
+                /* the panel's Customer picks brings the choices into view, here in the breakdown */
+                block={bd.choices.length ? (choiceTable ? `choices-${i}` : "choice") : `breakdown-${i}`}
+                onSave={(key, words) => save({ breakdownWords: withRowWords(p.breakdownWords, i, key, words) })}
+              />
+            ) : (
+              choices.some((c) => c.option === i) && (
               /* THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build
                  it" to the Proposal board): each choice a small label over
                  its alternatives, the one in the price ticked and Included,
@@ -294,6 +309,7 @@ export function LinesProposalPaper(props: Props) {
                   </b>
                 </div>
               </section>
+              )
             )}
             <footer className="lp-price">
               <span>{`Option ${i + 1}`}</span>
@@ -502,5 +518,79 @@ function NotesBox({ library, picked, busy, onSave, onCancel }: { library: QuoteN
         </button>
       </div>
     </div>
+  );
+}
+
+/** The breakdown's typed words with one row's changed, by "<option>:<row key>". */
+function withRowWords(all: LinesProposal["breakdownWords"] | undefined, option: number, key: string, words: { name: string; detail: string }) {
+  const out = { ...(all ?? {}) };
+  out[`${option}:${key}`] = words;
+  return out;
+}
+
+/* THE PRICE, BROKEN DOWN (Isaac, 30 November 2026, on 3569: "Client wants a
+   breakdown of quote", then "1" to
+   https://claude.ai/artifact/FigfyefNeEEcHLGPrm1zso): in place of Your
+   choices, where the panel's switch is on. Each row its name, the line under
+   it and its figure, typed over where it sits; then each choice, its
+   alternatives at their whole price, the one in the price ticked; then the
+   total as ticked. The figures are the build's (breakdown.ts). */
+function BreakdownSection({
+  b,
+  option,
+  readOnly,
+  spot,
+  block,
+  onSave,
+}: {
+  b: Breakdown;
+  option: number;
+  readOnly: boolean;
+  spot: string;
+  block: string;
+  onSave: (key: string, words: { name: string; detail: string }) => void;
+}) {
+  return (
+    <section className={`lp-chs lp-bd${spot}`} aria-label={`Option ${option + 1}'s price breakdown`} data-block={block}>
+      <h4 className="lp-oh">Price breakdown</h4>
+      <ul className="lp-bdl">
+        {b.rows.map((r) => (
+          <li key={r.key}>
+            <span>
+              <Typed className="lp-bdn" value={r.name} label={`The name of the ${r.name} row`} readOnly={readOnly} onSave={(name) => onSave(r.key, { name, detail: r.detail })} />
+              <Typed
+                className="lp-bdd"
+                value={r.detail}
+                label={`What's in the ${r.name} row`}
+                empty={readOnly ? undefined : "Not written yet."}
+                readOnly={readOnly}
+                onSave={(detail) => onSave(r.key, { name: r.name, detail })}
+              />
+            </span>
+            <em>{fmtAud(r.cents)}</em>
+          </li>
+        ))}
+      </ul>
+      {b.choices.map((c) => (
+        <div key={c.key} className="lp-chg" role="group" aria-label={c.name}>
+          <Typed className="lp-bdc" value={c.name} label={`The name of the ${c.name} choice`} readOnly={readOnly} onSave={(name) => onSave(choiceRow(c.key), { name, detail: "" })} />
+          <ul>
+            {c.alts.map((a, j) => (
+              <li key={j} className={j === c.inPrice ? "on" : undefined}>
+                <i className={j === c.inPrice ? "lp-tick on" : "lp-tick"} aria-hidden="true" />
+                <span>{a.name}</span>
+                <em>{a.cents != null ? fmtAud(a.cents) : ""}</em>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <div className="lp-chtot">
+        <span>{b.choices.length ? "Your total, as ticked" : "Total"}</span>
+        <b>
+          {fmtAud(b.totalCents)} <small>+ GST</small>
+        </b>
+      </div>
+    </section>
   );
 }

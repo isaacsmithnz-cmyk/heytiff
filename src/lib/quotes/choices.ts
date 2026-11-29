@@ -287,6 +287,10 @@ export type ChoicesPrice = {
       priced; past 256, each choice's own cheapest and dearest were picked,
       and that way priced */
   ranges: Record<number, ChoiceRange>;
+  /** by choice key, its option's ex GST total built with the choice's lines
+      left out: what the choice is worth is the build less this (the price
+      breakdown, breakdown.ts) */
+  without?: Record<string, number>;
 };
 
 export type ChoiceRange = {
@@ -312,6 +316,7 @@ const asLines = (c: QuoteChoice, alt: number, fields: readonly LineFields[]): Qu
 export function priceChoices(lines: readonly QuoteLine[], choices: readonly QuoteChoice[], s: BuildSettings, loadings: Readonly<Record<number, Loading>> = {}): ChoicesPrice {
   const diffs: Record<string, number[]> = {};
   const ranges: ChoicesPrice["ranges"] = {};
+  const withouts: Record<string, number> = {};
   for (const option of [...new Set(choices.map((c) => c.option))]) {
     const here = choices.filter((c) => c.option === option);
     const mine = lines.filter((l) => l.optionIndex === option);
@@ -322,6 +327,7 @@ export function priceChoices(lines: readonly QuoteLine[], choices: readonly Quot
     const built = total(mine);
     for (const c of here) {
       const without = mine.filter((l) => l.choice !== c.key);
+      withouts[c.key] = total(without);
       diffs[c.key] = c.alts.map((_, j) => (j === c.inPrice ? 0 : total([...without, ...altOf(c, j)]) - built));
     }
     const keys = new Set(here.map((c) => c.key));
@@ -354,7 +360,7 @@ export function priceChoices(lines: readonly QuoteLine[], choices: readonly Quot
       ranges[option] = { lowCents: lo.exGstCents, highCents: way(highPicks).exGstCents, every: false, low: byKey(lowPicks), high: byKey(highPicks), lowBuyCents: lo.buyCents };
     }
   }
-  return { diffs, ranges };
+  return { diffs, ranges, without: withouts };
 }
 
 /* ── an approval, through a swap (Isaac, 29 November 2026: the office puts

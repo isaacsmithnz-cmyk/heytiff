@@ -261,7 +261,10 @@ export async function doSkill(
         ...now.form,
         contacts: [...now.form.contacts, { uuid: null, first: first ?? "", last: rest.join(" "), mobile, phone: mobile ? "" : s.phone, email: s.email, type: contactType(s.role) }],
       });
-      return r.ok ? said(`${s.name} is a contact on the job${r.waiting ? ", on its way to ServiceM8" : ""}.`) : said(`${s.name} wasn't added: ${r.error}`);
+      if (!r.ok) return said(`${s.name} wasn't added: ${r.error}`);
+      /* a contact ServiceM8 refused isn't one (29 November 2026: "Tess is a contact on the job" over a 400) */
+      if (!r.saved && !r.waiting) return said(`${s.name} wasn't added: ${r.failed[0] ?? "ServiceM8 refused the change."}`);
+      return said(`${s.name} is a contact on the job${r.waiting ? ", on its way to ServiceM8" : ""}.`);
     }
 
     case "quote_add":
@@ -335,7 +338,7 @@ function contactType(role: string): string {
   if (/owner/.test(r)) return "Property Owner";
   if (/manager|agent/.test(r)) return "Property Manager";
   if (/bill|account/.test(r)) return "BILLING";
-  if (/site|builder|super/.test(r)) return "Site Contact";
+  /* a site contact, a builder or a super is ServiceM8's JOB contact: it has no other */
   return "JOB";
 }
 

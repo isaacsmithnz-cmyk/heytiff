@@ -121,6 +121,7 @@ export function answer(
     page: body.page,
     files: opts.files,
     todayISO: viewer.today,
+    asker: viewer.name ?? null,
     signal: opts.signal,
     history: body.history,
     onUsage: opts.onUsage,

@@ -159,10 +159,10 @@ describe("a customer save goes to ServiceM8", () => {
   });
 
   it("adds a contact under our uuid on the job, and changes a role", async () => {
-    await save({ ...base, contacts: [{ ...base.contacts[0]!, type: "Site Contact" }, { uuid: null, first: "Kim", last: "Lee", mobile: "0400", phone: "", email: "", type: "BILLING" }] });
+    await save({ ...base, contacts: [{ ...base.contacts[0]!, type: "Property Owner" }, { uuid: null, first: "Kim", last: "Lee", mobile: "0400", phone: "", email: "", type: "BILLING" }] });
     await run();
     expect(calls.map((c) => [c.what, c.body?.type])).toEqual([
-      ["update", "Site Contact"],
+      ["update", "Property Owner"],
       ["create", "BILLING"],
     ]);
     expect(calls[1]!.body).toMatchObject({ job_uuid: JOB, first: "Kim" });

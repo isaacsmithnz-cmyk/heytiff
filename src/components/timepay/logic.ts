@@ -235,10 +235,25 @@ export type Derived = {
   missing: number;
   status: "review" | "ready";
   bullets: string[];
+  /** the same reasons as the bullets, each on its day, for a screen that
+      says them beside the day rather than in a list (the phone's Approvals) */
+  checks: DayCheck[];
   issueTitle: string;
   /** null whenever the rate is absent — there is no wage to state. */
   gross: number | null;
 };
+
+/* WHAT THERE IS TO CHECK ON ONE DAY, as figures: every bullet `derive`
+   writes has one of these beside it, so the words can be said again
+   somewhere else (lib/timepay/day-checks) without reading the sentence. */
+export type DayCheck =
+  | { day: number; kind: "ph" | "leave" | "sick"; h: number; certMissing?: boolean }
+  | { day: number; kind: "weekend"; h: number; saturday: boolean }
+  | { day: number; kind: "night"; h: number }
+  /** o15/o2 are the day's own split, given only when no night hours are in it */
+  | { day: number; kind: "over"; h: number; o15?: number; o2?: number }
+  | { day: number; kind: "under"; h: number; of: number }
+  | { day: number; kind: "off" | "missing" };
 
 export type StaffStatus = "review" | "ready" | "approved" | "sent";
 export type DayClass = "std" | "over" | "under" | "leave" | "sick" | "ph" | "empty" | "miss" | "off";
@@ -667,6 +682,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
     off = 0,
     missing = 0;
   const bullets: string[] = [];
+  const checks: DayCheck[] = [];
   const dlab = (i: number) => dayLabel(ctx.week[i]);
   // weekly-overtime mode caps NORMAL hours PER WEEK, so a fortnight or month
   // is bucketed into 7-day chunks from the period start — otherwise 38h + 38h
@@ -691,6 +707,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
       /* Working a public holiday always reaches the approver: it is unusual
          by definition, and it is the most expensive day in the period. */
       if (onHoliday) {
+        checks.push({ day: i, kind: "ph", h: d.h });
         bullets.push(
           dlab(i) +
             " — worked the public holiday (" +
@@ -701,6 +718,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
         );
       } else if (isWeekend(dow)) {
         const dayName = dow === 5 ? "Saturday" : "Sunday";
+        if (sp.o15 || sp.o2) checks.push({ day: i, kind: "weekend", h: d.h, saturday: dow === 5 });
         if (sp.o15 || sp.o2)
           bullets.push(
             dlab(i) +
@@ -720,6 +738,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
            line — the over-standard bullet below would otherwise report them
            as overtime, which is a different thing and a different reason. */
         const night = s.rules.night.on ? nightHours(d.in, d.out, d.h) : 0;
+        if (night > 0) checks.push({ day: i, kind: "night", h: night });
         if (night > 0)
           bullets.push(
             dlab(i) + " — " + fmt(night) + "h of night work (10 PM – 6 AM) at night rates",
@@ -728,6 +747,8 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
            already in o15/o2 and already has its own line — counting it here
            too would report the same hours twice, under the wrong reason. */
         const overStandard = Math.round((sp.o15 + sp.o2 - night) * 100) / 100;
+        if (overStandard > 0)
+          checks.push(night > 0 ? { day: i, kind: "over", h: overStandard } : { day: i, kind: "over", h: overStandard, o15: sp.o15, o2: sp.o2 });
         if (overStandard > 0)
           bullets.push(
             dlab(i) +
@@ -748,6 +769,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
         const expected = expectedDay(ctx, s);
         if (expectsWork(ctx, dow) && d.h < expected) {
           under++;
+          checks.push({ day: i, kind: "under", h: d.h, of: expected });
           bullets.push(dlab(i) + " — under day: " + fmt(d.h) + "h of " + fmt(expected) + "h");
         }
       }
@@ -768,6 +790,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
          whether the day off was allowed. */
       sick += d.h;
       entries++;
+      checks.push({ day: i, kind: "sick", h: d.h, certMissing: (ctx.certMissing ?? []).includes(i) });
       /* THE CERTIFICATE LINE IS ANSWERABLE NOW. It used to read "chase a
          certificate if your workspace needs one" — a prompt with nothing
          behind it, because `certificate` appeared in no other file in the
@@ -784,6 +807,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
     } else if (d.t === "leave") {
       leave += d.h;
       entries++;
+      checks.push({ day: i, kind: "leave", h: d.h });
       bullets.push(dlab(i) + " — annual leave (" + fmt(d.h) + "h), already approved in My leave");
     } else if (d.t === "ph") {
       ph += d.h;
@@ -794,10 +818,12 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
       entries++;
       if (expectsWork(ctx, dow)) {
         off++;
+        checks.push({ day: i, kind: "off" });
         bullets.push(dlab(i) + " — not worked, and not booked as leave");
       }
     } else if (d.t === "empty" && expectsWork(ctx, dow) && isOver(ctx, i)) {
       missing++;
+      checks.push({ day: i, kind: "missing" });
       bullets.push(dlab(i) + " — no entry logged");
     }
   });
@@ -851,6 +877,7 @@ export function derive(staff: StaffWeek, s: Settings, ctx: WeekCtx): Derived {
     missing,
     status,
     bullets,
+    checks,
     issueTitle,
     gross: grossFor(staff, s, { normal, ot, ot2, sick, leave, ph }),
   };

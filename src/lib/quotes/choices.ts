@@ -48,6 +48,12 @@ export type QuoteChoice = {
   /** which alternative is in the price */
   inPrice: number;
   alts: ChoiceAlt[];
+  /** the rows the last swap put in the price while an approval stood, and
+      when: each is still what was approved until it's changed (approvalTimes) */
+  swapped?: { ids: string[]; at: string };
+  /** when an alternative was last added, named or taken off: words the
+      paper and ServiceM8 say, so a change to them is a change to the quote */
+  editedAt?: string;
 };
 
 /** A refusal, said as the page says it; `stale`: someone changed it meanwhile. */
@@ -98,7 +104,19 @@ export function choicesOf(raw: unknown): QuoteChoice[] {
     const unkept = alts.flatMap((a, i) => (a.was == null ? [i] : []));
     const inPrice = asked >= 0 && asked < alts.length ? asked : unkept.length === 1 ? unkept[0]! : -1;
     if (inPrice < 0) continue;
-    out.push({ key, name, option, inPrice, alts: alts.map((a, i) => ({ name: a.name, lines: i === inPrice ? null : (a.lines ?? []) })) });
+    const sw = o.swapped && typeof o.swapped === "object" ? (o.swapped as Record<string, unknown>) : null;
+    const ids = sw && Array.isArray(sw.ids) ? [...new Set(sw.ids.filter((x): x is string => typeof x === "string" && /^[\w-]{1,60}$/.test(x)))].slice(0, MAX_ALT_LINES) : [];
+    const swapped = sw && typeof sw.at === "string" && ids.length ? { ids, at: sw.at } : null;
+    const editedAt = typeof o.editedAt === "string" && o.editedAt ? o.editedAt : null;
+    out.push({
+      key,
+      name,
+      option,
+      inPrice,
+      alts: alts.map((a, i) => ({ name: a.name, lines: i === inPrice ? null : (a.lines ?? []) })),
+      ...(swapped ? { swapped } : {}),
+      ...(editedAt ? { editedAt } : {}),
+    });
   }
   return out;
 }
@@ -151,22 +169,42 @@ export function addAlt(all: readonly QuoteChoice[], key: string, name: string, l
 /** Alternative `alt` put in the price, where `from` was: `from` keeps the
     lines that were the rows (`kept`), and `alt`'s are the rows now. Refused
     when the choice has moved since it was read: another in the price, or
-    the alternative not the one the page named. */
-export function putInPrice(all: readonly QuoteChoice[], key: string, alt: number, from: number, kept: readonly LineFields[], altName?: string): QuoteChoice[] | Refused {
+    the alternative not the one the page named. `swapped`: the rows it put
+    in, while an approval stood (approvalTimes); null, none to carry it. */
+export function putInPrice(
+  all: readonly QuoteChoice[],
+  key: string,
+  alt: number,
+  from: number,
+  kept: readonly LineFields[],
+  altName?: string,
+  swapped: { ids: string[]; at: string } | null = null,
+): QuoteChoice[] | Refused {
   const c = all.find((x) => x.key === key);
   if (!c) return gone;
   if (c.inPrice !== from || alt < 0 || alt >= c.alts.length || alt === from) return moved;
   if (altName != null && !same(c.alts[alt]!.name, altName)) return moved;
   if (kept.length > MAX_ALT_LINES) return { refuse: `An alternative holds ${MAX_ALT_LINES} lines at most.` };
-  return all.map((x) =>
-    x.key !== key
-      ? x
-      : {
-          ...x,
-          inPrice: alt,
-          alts: x.alts.map((a, i) => (i === from ? { ...a, lines: kept.map((f) => ({ ...f, optionIndex: x.option })) } : i === alt ? { ...a, lines: null } : a)),
-        },
-  );
+  return all.map((x) => {
+    if (x.key !== key) return x;
+    const { swapped: _was, ...rest } = x;
+    return {
+      ...rest,
+      inPrice: alt,
+      alts: x.alts.map((a, i) => (i === from ? { ...a, lines: kept.map((f) => ({ ...f, optionIndex: x.option })) } : i === alt ? { ...a, lines: null } : a)),
+      ...(swapped && swapped.ids.length ? { swapped: { ids: [...swapped.ids], at: swapped.at } } : {}),
+    };
+  });
+}
+
+/** A change to what a choice offers (an alternative added, named or taken
+    off), stamped on it: the paper and ServiceM8 say those words, so an
+    approval given before them no longer stands (approvalTimes). One that
+    changed nothing (pressed twice) isn't stamped. */
+export function edited(was: readonly QuoteChoice[], next: QuoteChoice[] | Refused, key: string, now: string): QuoteChoice[] | Refused {
+  if (refused(next)) return next;
+  const before = JSON.stringify(was.find((x) => x.key === key) ?? null);
+  return next.map((x) => (x.key === key && JSON.stringify(x) !== before ? { ...x, editedAt: now } : x));
 }
 
 /** A choice renamed, or one of its alternatives (`alt`). Two alternatives
@@ -223,8 +261,12 @@ export function choicesView(choices: readonly QuoteChoice[], lines: readonly Quo
   }));
 }
 
+/** A choice as its words alone: what it's called, its alternatives' names,
+    and which is in the price. A QuoteChoice is one, and so is the page's. */
+export type ChoiceNames = Pick<QuoteChoice, "key" | "name" | "option" | "inPrice"> & { alts: readonly { name: string }[] };
+
 /** The option as it's built, in its choices' words, in their order: "14 kW, double slots". */
-export const asBuiltWords = (choices: readonly Pick<ChoiceView, "option" | "inPrice" | "alts">[], option: number): string =>
+export const asBuiltWords = (choices: readonly ChoiceNames[], option: number): string =>
   choices
     .filter((c) => c.option === option)
     .map((c) => c.alts[c.inPrice]?.name ?? "")
@@ -238,9 +280,23 @@ export type ChoicesPrice = {
       it stands, in cents; 0 for the one in the price */
   diffs: Record<string, number[]>;
   /** by option, the lowest and highest the quote could come to ex GST over
-      the customer's choices; `every`: each way of picking was priced, not
-      each choice's ends added up */
-  ranges: Record<number, { lowCents: number; highCents: number; every: boolean }>;
+      the customer's choices, and the way of picking each is: by choice key,
+      the alternative it takes (Isaac, 29 November 2026: "provide lowest
+      price for as per quote", which ServiceM8 is sent at, so it names them
+      and is sent at their buy too). `every`: each way of picking was
+      priced; past 256, each choice's own cheapest and dearest were picked,
+      and that way priced */
+  ranges: Record<number, ChoiceRange>;
+};
+
+export type ChoiceRange = {
+  lowCents: number;
+  highCents: number;
+  every: boolean;
+  low: Record<string, number>;
+  high: Record<string, number>;
+  /** what the lowest comes to at buy, ex GST */
+  lowBuyCents: number;
 };
 
 /** An alternative's kept lines as lines the build-up reads. */
@@ -249,8 +305,10 @@ const asLines = (c: QuoteChoice, alt: number, fields: readonly LineFields[]): Qu
 
 /** Every choice's alternatives priced against its option as it stands,
     each by pricing the option again with it swapped in, and each option's
-    lowest and highest over every way of picking (up to 256 of them, else
-    each choice's ends added up). `loadings` by option, as the quote's. */
+    lowest and highest over every way of picking (up to 256 of them; past
+    that, each choice's own cheapest and dearest, put together and priced,
+    so either end is still a total some way of picking comes to). `loadings`
+    by option, as the quote's. */
 export function priceChoices(lines: readonly QuoteLine[], choices: readonly QuoteChoice[], s: BuildSettings, loadings: Readonly<Record<number, Loading>> = {}): ChoicesPrice {
   const diffs: Record<string, number[]> = {};
   const ranges: ChoicesPrice["ranges"] = {};
@@ -258,35 +316,66 @@ export function priceChoices(lines: readonly QuoteLine[], choices: readonly Quot
     const here = choices.filter((c) => c.option === option);
     const mine = lines.filter((l) => l.optionIndex === option);
     const loading = loadings[option] ?? null;
-    const total = (ls: readonly QuoteLine[]) => buildOf(ls, s, loading).exGstCents;
+    const build = (ls: readonly QuoteLine[]) => buildOf(ls, s, loading);
+    const total = (ls: readonly QuoteLine[]) => build(ls).exGstCents;
     const altOf = (c: QuoteChoice, j: number) => (j === c.inPrice ? rowsOf(mine, c) : asLines(c, j, c.alts[j]!.lines ?? []));
     const built = total(mine);
     for (const c of here) {
       const without = mine.filter((l) => l.choice !== c.key);
       diffs[c.key] = c.alts.map((_, j) => (j === c.inPrice ? 0 : total([...without, ...altOf(c, j)]) - built));
     }
+    const keys = new Set(here.map((c) => c.key));
+    const rest = mine.filter((l) => !l.choice || !keys.has(l.choice));
+    /* one way of picking, an alternative for each choice, built up */
+    const way = (picks: readonly number[]) => build([...rest, ...here.flatMap((c, k) => altOf(c, picks[k]!))]);
+    const byKey = (picks: readonly number[]) => Object.fromEntries(here.map((c, k) => [c.key, picks[k]!]));
     const ways = here.reduce((n, c) => n * c.alts.length, 1);
     if (ways <= MAX_COMBINATIONS) {
-      const keys = new Set(here.map((c) => c.key));
-      const rest = mine.filter((l) => !l.choice || !keys.has(l.choice));
-      let low = Infinity;
-      let high = -Infinity;
+      let low = { cents: Infinity, buy: 0, picks: [] as number[] };
+      let high = { cents: -Infinity, picks: [] as number[] };
       for (let w = 0; w < ways; w++) {
         let left = w;
-        const picked = here.flatMap((c) => {
+        const picks = here.map((c) => {
           const j = left % c.alts.length;
           left = Math.floor(left / c.alts.length);
-          return altOf(c, j);
+          return j;
         });
-        const t = total([...rest, ...picked]);
-        low = Math.min(low, t);
-        high = Math.max(high, t);
+        const b = way(picks);
+        if (b.exGstCents < low.cents) low = { cents: b.exGstCents, buy: b.buyCents, picks };
+        if (b.exGstCents > high.cents) high = { cents: b.exGstCents, picks };
       }
-      ranges[option] = { lowCents: low, highCents: high, every: true };
+      ranges[option] = { lowCents: low.cents, highCents: high.cents, every: true, low: byKey(low.picks), high: byKey(high.picks), lowBuyCents: low.buy };
     } else {
-      const sum = (pick: (d: number[]) => number) => here.reduce((n, c) => n + pick(diffs[c.key]!), built);
-      ranges[option] = { lowCents: sum((d) => Math.min(...d)), highCents: sum((d) => Math.max(...d)), every: false };
+      /* each choice's own cheapest and dearest, the first of equals */
+      const end = (better: (a: number, b: number) => boolean) => here.map((c) => diffs[c.key]!.reduce((best, d, j, all) => (better(d, all[best]!) ? j : best), 0));
+      const lowPicks = end((a, b) => a < b);
+      const highPicks = end((a, b) => a > b);
+      const lo = way(lowPicks);
+      ranges[option] = { lowCents: lo.exGstCents, highCents: way(highPicks).exGstCents, every: false, low: byKey(lowPicks), high: byKey(highPicks), lowBuyCents: lo.buyCents };
     }
   }
   return { diffs, ranges };
+}
+
+/* ── an approval, through a swap (Isaac, 29 November 2026: the office puts
+   in the price what the customer ticked, then presses Customer accepted) ── */
+
+/** The times an approval is judged against (approvalStands): every row's
+    last change, and each choice's last change to what it offers. A row a
+    swap put in the price while the approval stood is left out while nobody
+    has changed it since (still its first version, still in that choice):
+    it's one of the alternatives that were approved, so ticking it isn't a
+    change to the quote. The rows it took out are gone, and count for
+    nothing either way. A change to such a row's quantity or price counts as
+    any change does. */
+export function approvalTimes(
+  lines: readonly Pick<QuoteLine, "id" | "version" | "updatedAt" | "choice">[],
+  choices: readonly Pick<QuoteChoice, "key" | "swapped" | "editedAt">[] = [],
+): string[] {
+  const swappedIn = new Map<string, string>();
+  for (const c of choices) for (const id of c.swapped?.ids ?? []) swappedIn.set(id, c.key);
+  return [
+    ...lines.filter((l) => !(l.version === 1 && !!l.choice && swappedIn.get(l.id) === l.choice)).map((l) => l.updatedAt),
+    ...choices.flatMap((c) => (c.editedAt ? [c.editedAt] : [])),
+  ];
 }

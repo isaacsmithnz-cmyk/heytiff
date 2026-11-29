@@ -302,3 +302,102 @@ describe("an option's line on the business's As Per Quote item", () => {
     expect(quoteRows("job-1", p).some((r) => "material_uuid" in r.fields)).toBe(false);
   });
 });
+
+/* THE CUSTOMER'S CHOICES, IN PLAIN WORDS (Isaac, 29 November 2026: "maybe
+   just have a way to write the options out in plain text. provide lowest
+   price for as per quote"), on a quote like 3569's: one ducted build, a
+   unit size and the vents to pick. Its figures are made up. */
+describe("a quote with the customer's choices", () => {
+  const ducted = normaliseDraft({ intro: "Hi", options: [{ name: "Ducted, 5 zones", lines: ["Indoor unit in the roof"], units: [] }] })!;
+  const UNIT = "unit-size-a1b2";
+  const VENTS = "vents-c3d4";
+  const list = [
+    { key: UNIT, name: "Unit size", option: 0, inPrice: 0, alts: [{ name: "14 kW" }, { name: "16 kW" }] },
+    { key: VENTS, name: "Vents", option: 0, inPrice: 1, alts: [{ name: "Bar grilles" }, { name: "Double slots" }, { name: "Triple slots" }] },
+  ];
+  /* as built, 14 kW and double slots: $28,589.30; each other against it */
+  const choices = {
+    list,
+    price: {
+      diffs: { [UNIT]: [0, 41910], [VENTS]: [-189950, 0, 39740] },
+      ranges: { 0: { lowCents: 2668980, highCents: 2940580, every: true, low: { [UNIT]: 0, [VENTS]: 0 }, high: { [UNIT]: 1, [VENTS]: 2 }, lowBuyCents: 1912345 } },
+    },
+  };
+  const asBuilt = { ...build, exGstCents: 2858930 };
+  const quote = { draft: ducted, job: { status: "Quote", invoiced: false }, existing: [], taxRateUuid: "gst", approved: true, options: [{ index: 0, build: asBuilt, left: 0 }] };
+  const WRITTEN = [
+    "Your choices, ex GST",
+    "Unit size, pick one:",
+    "- 14 kW: in the from price",
+    "- 16 kW: add $419.10",
+    "Vents, pick one:",
+    "- Bar grilles: in the from price",
+    "- Double slots: add $1,899.50",
+    "- Triple slots: add $2,296.90",
+    "",
+    "From $26,689.80 (14 kW, Bar grilles) to $29,405.80 (16 kW, Triple slots).",
+  ].join("\n");
+
+  it("sends its As Per Quote line at the lowest way of picking, named, at that way's buy", () => {
+    const p = sendAsQuotePlan({ ...quote, choices });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.lines).toEqual([{ name: "As Per Quote, from: 14 kW, Bar grilles", quantity: 1, unitPriceCents: 2668980, unitCostCents: 1912345 }]);
+    expect(p.exGstCents).toBe(2668980);
+  });
+
+  it("writes each choice out after the option's scope, each alternative against that choice's own in the from price, in plain words", () => {
+    const p = sendAsQuotePlan({ ...quote, choices });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.workDone).toBe(`Option 1: Ducted, 5 zones\n- Indoor unit in the roof\n\n${WRITTEN}`);
+    expect(p.workDone).not.toMatch(/\+|−/);
+    /* and the job's description names them */
+    expect(p.jobDescription).toBe("Option 1: Ducted, 5 zones\nChoices: unit size, vents.");
+  });
+
+  it("names them after the option's summary, and writes them after its scope, with the proposal's words", () => {
+    const proposal: ProposalWords = {
+      title: "Ducted air conditioning for your Kensington home",
+      intro: "",
+      options: [{ summary: "A three-phase ducted system, 5 zones.", areas: [], included: [] }],
+      notIncluded: [],
+      payment: { preset: "domestic_small", stages: [] },
+    };
+    const p = sendAsQuotePlan({ ...quote, choices, proposal });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.jobDescription).toBe("Ducted air conditioning for your Kensington home\n\nA three-phase ducted system, 5 zones. Choices: unit size, vents.");
+    expect(p.workDone).toBe(["Ducted air conditioning for your Kensington home", "Option 1: Ducted, 5 zones", "A three-phase ducted system, 5 zones.", WRITTEN].join("\n\n"));
+  });
+
+  it("says one cheaper than the from price's as taking off, and the same as the same", () => {
+    const odd = { ...choices, price: { ...choices.price, diffs: { [UNIT]: [0, 0], [VENTS]: [-189950, 0, -200000] } } };
+    const text = quoteDescription(ducted, [0], null, odd);
+    expect(text).toContain("- 16 kW: the same price");
+    expect(text).toContain("- Triple slots: take off $100.50");
+  });
+
+  it("with several options, the option with choices goes at its lowest, the other as built", () => {
+    const two = normaliseDraft({ intro: "Hi", options: [{ name: "Ducted", lines: [], units: [] }, { name: "Splits", lines: [], units: [] }] })!;
+    const p = sendAsQuotePlan({ ...quote, draft: two, options: [{ index: 0, build: asBuilt, left: 0 }, { index: 1, build, left: 0 }], choices });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.lines.map((l) => [l.name, l.unitPriceCents])).toEqual([
+      ["Option 1: Ducted, as per quote, from: 14 kW, Bar grilles", 2668980],
+      ["Option 2: Splits, as per quote", build.exGstCents],
+    ]);
+    expect(p.exGstCents).toBe(2668980 + build.exGstCents);
+  });
+
+  it("without choices, sends as it always has", () => {
+    const p = sendAsQuotePlan({ ...quote, choices: { list: [], price: null } });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.lines).toEqual([{ name: "As Per Quote", quantity: 1, unitPriceCents: 2858930, unitCostCents: build.buyCents }]);
+    expect(p.workDone).toBe("Option 1: Ducted, 5 zones\n- Indoor unit in the roof");
+  });
+
+  it("accepted, keeps the rows as the build the customer ticked, and says which after the scope", () => {
+    const picked = [{ ...list[0]!, inPrice: 1 }, { ...list[1]!, inPrice: 0 }];
+    const p = sendPlan({ draft: ducted, showLines: false, job: { status: "Quote", invoiced: false }, existing: [], taxRateUuid: "gst", accepted: [{ index: 0, build: asBuilt, left: 0 }], choices: { list: picked } });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.workDone).toBe("Option 1: Ducted, 5 zones\n- Indoor unit in the roof\n\nAs chosen:\n- Unit size: 16 kW\n- Vents: Bar grilles");
+    expect(p.lines).toEqual([{ name: "Option 1: Ducted, 5 zones, as per quote", quantity: 1, unitPriceCents: 2858930, unitCostCents: build.buyCents }]);
+  });
+});

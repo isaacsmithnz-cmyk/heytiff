@@ -1,15 +1,18 @@
 import type { BuildSettings } from "../buildup";
 import type { QuoteLine } from "../lines";
 import { buildOf } from "../lines-price";
+import { approvalStands } from "../lines-proposal";
 import {
   addAlt,
   addChoice,
+  approvalTimes,
   asBuiltWords,
   choiceKey,
   choicesOf,
   choicesView,
   dropAlt,
   dropChoice,
+  edited,
   keptLine,
   priceChoices,
   putInPrice,
@@ -110,6 +113,14 @@ describe("what a stored draft holds, made safe", () => {
     expect(choicesOf("nonsense")).toEqual([]);
   });
 
+  it("keeps the rows a swap put in and when, and when what it offers last changed", () => {
+    const [c] = choicesOf([{ ...unit, swapped: { ids: ["new-1", "new-1", "bad id!"], at: "2026-11-29T02:00:00Z" }, editedAt: "2026-11-29T01:00:00Z" }]);
+    expect(c!.swapped).toEqual({ ids: ["new-1"], at: "2026-11-29T02:00:00Z" });
+    expect(c!.editedAt).toBe("2026-11-29T01:00:00Z");
+    expect(choicesOf([{ ...unit, swapped: { ids: [], at: "x" } }])[0]).not.toHaveProperty("swapped");
+    expect(choicesOf([unit])[0]).not.toHaveProperty("editedAt");
+  });
+
   it("keeps each alternative's name once in a choice", () => {
     expect(choicesOf([{ ...unit, alts: [unit.alts[0], { name: "14 KW", lines: [] }, unit.alts[1]] }])[0]!.alts.map((a) => a.name)).toEqual(["14 kW", "16 kW"]);
   });
@@ -144,6 +155,25 @@ describe("each change, against the choices as they stand", () => {
     expect(next[0]!.inPrice).toBe(1);
     expect(next[0]!.alts[1]!.lines).toBeNull();
     expect(next[0]!.alts[0]!.lines!.map((l) => l.code)).toEqual(["PUZ-ZM140", "PEA-M140"]);
+    expect(next[0]).not.toHaveProperty("swapped");
+  });
+
+  it("keeps the rows a swap put in while an approval stood, and drops the last swap's when another has none", () => {
+    const at = "2026-11-29T02:00:00Z";
+    const next = putInPrice([unit], unit.key, 1, 0, [fields(outdoor14)], "16 kW", { ids: ["new-1", "new-2"], at }) as QuoteChoice[];
+    expect(next[0]!.swapped).toEqual({ ids: ["new-1", "new-2"], at });
+    const back = putInPrice(next, unit.key, 0, 1, [], "14 kW") as QuoteChoice[];
+    expect(back[0]).not.toHaveProperty("swapped");
+  });
+
+  it("stamps a change to what a choice offers, and leaves a refusal as it is", () => {
+    const now = "2026-11-29T03:00:00Z";
+    const named = edited([unit, vents], renameChoice([unit, vents], vents.key, 1, "Linear bar grilles", "Bar grilles"), vents.key, now) as QuoteChoice[];
+    expect(named[1]!.editedAt).toBe(now);
+    expect(named[0]).not.toHaveProperty("editedAt");
+    expect(edited([vents], dropAlt([vents], vents.key, 0), vents.key, now)).toEqual({ refuse: "The one in the price stays. Put another in the price first." });
+    /* pressed twice, nothing changed: nothing stamped */
+    expect((edited([vents], addAlt([vents], vents.key, "Bar grilles", []), vents.key, now) as QuoteChoice[])[0]).not.toHaveProperty("editedAt");
   });
 
   it("refuses a pick made on an old copy: another in the price since, or the alternative not the one named", () => {
@@ -199,10 +229,22 @@ describe("what each alternative does to the price", () => {
     for (const u of [[outdoor14, indoor14], unit.alts[1]!.lines!.map((f, i) => ({ ...f, id: `u${i}`, version: 1, updatedAt: "", updatedBy: "" }))])
       for (const v of [[slots], ...vents.alts.slice(1).map((a) => a.lines!.map((f, i) => ({ ...f, id: `v${i}`, version: 1, updatedAt: "", updatedBy: "" })))])
         totals.push(buildOf([pipe, labour, ...u, ...v], s).exGstCents);
-    expect(priced.ranges[0]).toEqual({ lowCents: Math.min(...totals), highCents: Math.max(...totals), every: true });
+    expect(priced.ranges[0]).toMatchObject({ lowCents: Math.min(...totals), highCents: Math.max(...totals), every: true });
   });
 
-  it("past 256 ways, adds up each choice's lowest and highest", () => {
+  /* Isaac, 29 November 2026: "provide lowest price for as per quote" */
+  it("names the way of picking each end comes to, and what the lowest comes to at buy", () => {
+    const r = priced.ranges[0]!;
+    /* the 14 kW and the bar grilles are the cheapest; the 16 kW and the triple slots the dearest */
+    expect(r.low).toEqual({ [unit.key]: 0, [vents.key]: 1 });
+    expect(r.high).toEqual({ [unit.key]: 1, [vents.key]: 2 });
+    const bar = { ...slots, id: "b", choice: vents.key, name: "Linear bar grille", costCents: 4500 };
+    const lowest = buildOf([pipe, labour, outdoor14, indoor14, bar], s);
+    expect(r.lowCents).toBe(lowest.exGstCents);
+    expect(r.lowBuyCents).toBe(lowest.buyCents);
+  });
+
+  it("past 256 ways, puts each choice's own cheapest and dearest together, and prices that", () => {
     const wide = Array.from({ length: 4 }, (_, i): QuoteChoice => ({
       key: `c-${i}`,
       name: `C ${i}`,
@@ -212,9 +254,15 @@ describe("what each alternative does to the price", () => {
     }));
     const out = priceChoices(build, wide, s);
     const base = buildOf(build, s).exGstCents;
-    expect(out.ranges[0]!.every).toBe(false);
-    expect(out.ranges[0]!.lowCents).toBe(wide.reduce((m, c) => m + Math.min(...out.diffs[c.key]!), base));
-    expect(out.ranges[0]!.highCents).toBe(wide.reduce((m, c) => m + Math.max(...out.diffs[c.key]!), base));
+    const r = out.ranges[0]!;
+    expect(r.every).toBe(false);
+    /* each choice's cheapest is the one in the price, its dearest the fourth */
+    expect(r.low).toEqual(Object.fromEntries(wide.map((c) => [c.key, 0])));
+    expect(r.high).toEqual(Object.fromEntries(wide.map((c) => [c.key, 4])));
+    expect(r.lowCents).toBe(base);
+    expect(r.lowBuyCents).toBe(buildOf(build, s).buyCents);
+    const dearest = wide.map((c, i) => ({ ...pipe, id: `w${i}`, qty: 4, choice: c.key }));
+    expect(r.highCents).toBe(buildOf([...build, ...dearest], s).exGstCents);
   });
 
   it("prices with the option's loading on its labour, as the quote is", () => {
@@ -236,4 +284,44 @@ it("tells the page each alternative's lines in words, the one in the price its r
   expect(JSON.stringify(v)).not.toMatch(/costCents|400000/);
   expect(asBuiltWords(v, 0)).toBe("14 kW, Double slots");
   expect(asBuiltWords(v, 1)).toBe("");
+});
+
+/* THROUGH A SWAP (Isaac, 29 November 2026): the office puts in the price
+   what the customer ticked, then presses Customer accepted. The approval,
+   and the send that went under it, stand through the swap; a change to a
+   line's quantity or price still takes it off. */
+describe("an approval, through a swap to what the customer ticked", () => {
+  const approved = { approvedAt: "2026-11-29T01:00:00Z", updatedAt: "2026-11-29T00:30:00Z" };
+  const before = [outdoor14, indoor14, slots, pipe, labour].map((l) => ({ ...l, updatedAt: "2026-11-29T00:00:00Z" }));
+  /* the bar grilles put in at 2 pm: a new row, its first version, in the vents choice */
+  const bar = { ...slots, id: "new-9", name: "Linear bar grille", costCents: 4500, version: 1, updatedAt: "2026-11-29T02:00:00Z" };
+  const after = [...before.filter((l) => l.id !== slots.id), bar];
+  const swapped: QuoteChoice = { ...vents, inPrice: 1, alts: [{ name: "Double slots", lines: [fields(slots)] }, { name: "Bar grilles", lines: null }, vents.alts[2]!], swapped: { ids: ["new-9"], at: bar.updatedAt } };
+
+  it("stands through the swap: the row it put in, unchanged, isn't a change, and the rows it took out are gone", () => {
+    expect(approvalStands(approved, approvalTimes(before, [unit, vents]))).toBe(true);
+    expect(approvalStands(approved, approvalTimes(after, [unit, swapped]))).toBe(true);
+    /* the same row put in by hand, on no swap's list, is a change */
+    expect(approvalStands(approved, approvalTimes(after, [unit, { ...swapped, swapped: undefined }]))).toBe(false);
+  });
+
+  it("comes off with a change to that row's quantity or price, as with any line", () => {
+    const more = after.map((l) => (l.id === "new-9" ? { ...l, qty: 10, version: 2, updatedAt: "2026-11-29T03:00:00Z" } : l));
+    expect(approvalStands(approved, approvalTimes(more, [unit, swapped]))).toBe(false);
+    const dearer = after.map((l) => (l.id === "new-9" ? { ...l, sellCents: 9000, version: 2, updatedAt: "2026-11-29T03:00:00Z" } : l));
+    expect(approvalStands(approved, approvalTimes(dearer, [unit, swapped]))).toBe(false);
+    /* and with a change to any other line */
+    const pipeMore = after.map((l) => (l.id === pipe.id ? { ...l, qty: 20, version: 2, updatedAt: "2026-11-29T03:00:00Z" } : l));
+    expect(approvalStands(approved, approvalTimes(pipeMore, [unit, swapped]))).toBe(false);
+  });
+
+  it("only for a row still in that choice", () => {
+    const out = after.map((l) => (l.id === "new-9" ? { ...l, choice: null } : l));
+    expect(approvalStands(approved, approvalTimes(out, [unit, swapped]))).toBe(false);
+  });
+
+  it("comes off with a change to what a choice offers: an alternative added, named or taken off", () => {
+    expect(approvalStands(approved, approvalTimes(before, [unit, { ...vents, editedAt: "2026-11-29T02:30:00Z" }]))).toBe(false);
+    expect(approvalStands(approved, approvalTimes(before, [unit, { ...vents, editedAt: "2026-11-29T00:45:00Z" }]))).toBe(true);
+  });
 });

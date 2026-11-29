@@ -43,7 +43,7 @@ import { approvalStands } from "./lines-proposal";
 import { readQuotePrice } from "./quote-price-server";
 import { versionSnapshot } from "./quote-versions";
 import { dropVersion, keepVersion, readVersions } from "./quote-versions-server";
-import { refused, type QuoteChoice, type Refused } from "./choices";
+import { approvalTimes, refused, type QuoteChoice, type Refused } from "./choices";
 
 /* THE QUOTE, AS THE JOB READS IT, whichever engine prices it (lines-job.ts
    says why): the proposal Tiff's builder wrote, or a switched quote's
@@ -147,7 +147,7 @@ export async function startVariation(orgId: string, cardId: string, what: string
 export async function startVersion(orgId: string, cardId: string, what: string, by: string): Promise<{ ok: true; n: number } | { ok: false; reason: string }> {
   const [b, lines, price, kept] = await Promise.all([readByHand(orgId, cardId), readLines(orgId, cardId), readQuotePrice(orgId, cardId), readVersions(orgId, cardId)]);
   if (b.accepted.length > 0) return { ok: false, reason: "It's accepted: a change is a variation." };
-  if (!b.proposal || !approvalStands(b.proposal, lines.map((l) => l.updatedAt))) return { ok: false, reason: "It isn't approved: change it as it is." };
+  if (!b.proposal || !approvalStands(b.proposal, approvalTimes(lines, b.choices))) return { ok: false, reason: "It isn't approved: change it as it is." };
   if (!price.ok) return { ok: false, reason: "Set Quoting to price it first." };
   const n = (kept[0]?.n ?? 0) + 1;
   const options = versionSnapshot(lines, price.options, new Set(b.variations.map((v) => v.option)));

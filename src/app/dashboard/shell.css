@@ -3461,6 +3461,8 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 /* a variation's yes: a green state word in the button's seat, as rule 17
    has state (the walk of 15 November 2026, T3), with a quiet Undo beside it */
 .fg .qc-taken { min-width:0; min-height:36px; display:flex; align-items:center; justify-content:center; gap:8px; }
+/* under Customer accepted, what it accepts where the option has choices (quote-actions.tsx) */
+.fg .qc-asbuilt { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); text-align:center; }
 /* the conversation: a column no wider than reading wants, her words under
    her name, yours in a light bubble on the right (his "light" bubble,
    2026-10-13), the reply box at its foot; reading at 16 (rule 13) */
@@ -3789,6 +3791,23 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 .fg .lp-price b { margin-left:auto; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
 .fg .lp-price b small { font-size:12px; font-weight:500; color:var(--hd-body); }
 .fg .lp-price em { font-style:normal; font-size:13px; color:var(--hd-body); font-variant-numeric:tabular-nums; }
+/* the customer's choices on an option (Isaac, 29 November 2026: "Yes, build
+   it" to the Proposal board): each choice a small label over its
+   alternatives, a square drawn ticked on the one in the price, never pressed
+   (a price changes only in Breakdown), then the total as ticked */
+.fg .lp-chs { display:flex; flex-direction:column; }
+.fg .lp-chg { padding:8px 0; border-top:1px solid var(--hd-rule2); }
+.fg .lp-chg > b { display:block; margin-bottom:4px; font-size:12px; font-weight:600; color:var(--hd-body); }
+.fg .lp-chg ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+.fg .lp-chg li { display:flex; align-items:flex-start; gap:8px; }
+.fg .lp-chg li > span { flex:1; min-width:0; }
+.fg .lp-chg li > em { flex:none; font-style:normal; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .lp-chg li.on > em { font-weight:500; color:var(--hd-body); }
+.fg .lp-tick { position:relative; flex:none; width:12px; height:12px; margin-top:4px; border:1.5px solid var(--hd-ink); }
+.fg .lp-tick.on::after { content:""; position:absolute; left:3px; top:0; width:3px; height:6px; border-right:1.5px solid var(--hd-ink); border-bottom:1.5px solid var(--hd-ink); transform:rotate(45deg); }
+.fg .lp-chtot { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding-top:8px; border-top:1px solid var(--hd-rule2); font-size:14px; font-weight:700; }
+.fg .lp-chtot b { font-variant-numeric:tabular-nums; }
+.fg .lp-chtot small { font-size:12px; font-weight:500; color:var(--hd-body); }
 .fg .lp-sec { display:flex; flex-direction:column; gap:8px; }
 .fg .lp-ph { margin:0; font-size:16px; font-weight:700; }
 .fg .lp-ph span { margin-left:8px; font-size:13px; font-weight:500; color:var(--hd-body); }

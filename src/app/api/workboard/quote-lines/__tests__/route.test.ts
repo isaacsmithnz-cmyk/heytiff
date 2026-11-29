@@ -20,6 +20,8 @@ const LINE = {
 /* the quote's rows and its choices, as the choice ops leave them */
 let rows: Record<string, unknown>[] = [LINE];
 let kept: unknown[] = [];
+/* the rest of the draft's by-hand record a test sets: an approval, an accepted option */
+let hand: Record<string, unknown> = {};
 const addLine = jest.fn();
 const removeLine = jest.fn();
 const undoChange = jest.fn();
@@ -40,7 +42,7 @@ jest.mock("@/lib/quotes/kits-server", () => ({ addKit: jest.fn() }));
 jest.mock("@/lib/quotes/lookups-server", () => ({ packMakers: async () => [{ key: "daikin", name: "Daikin" }, { key: "fujitsu", name: "Fujitsu" }] }));
 jest.mock("@/lib/quotes/fit-server", () => ({ linesFit: async () => [], coolingOf: async () => ({}) }));
 jest.mock("@/lib/quotes/lines-job-server", () => ({
-  readByHand: async () => ({ accepted: [], names: [], loading: {}, compare: {}, supplier: null, proposal: null, researched: {}, variations: [], ...(kept.length ? { choices: kept } : {}) }),
+  readByHand: async () => ({ accepted: [], names: [], loading: {}, compare: {}, supplier: null, proposal: null, researched: {}, variations: [], ...hand, ...(kept.length ? { choices: kept } : {}) }),
   changeChoices: (...a: unknown[]) => (changeChoices as jest.Mock)(...a),
   approveProposal: (...a: unknown[]) => (approveProposal as jest.Mock)(...a),
   markAccepted: jest.fn(),
@@ -84,6 +86,7 @@ const post = (body: Record<string, unknown>) => POST(new Request("http://x/api/w
 beforeEach(() => {
   rows = [LINE];
   kept = [];
+  hand = {};
   grants.clear();
   changeLine.mockClear();
   approveProposal.mockClear();
@@ -331,5 +334,65 @@ describe("the customer's choices", () => {
     expect(changeLine).toHaveBeenLastCalledWith("org-a", "job-1", "l2", 2, { choice: null }, "u-tech", "Out of the Vents choice");
     expect(rows.map((r) => r.name)).toEqual(["PEA-M125HAA", "Ventmann double slot"]);
     expect((await (await post({ op: "choice-remove", key })).json()).ok).toBe(true);
+  });
+  /* THROUGH A SWAP (Isaac, 29 November 2026): the office puts in the price
+     what the customer ticked, then presses Customer accepted */
+  describe("once it's marked ready, sent or accepted", () => {
+    const APPROVED = { approvedAt: "2026-11-29T01:00:00.000Z", approvedBy: "u-isaac", updatedAt: "2026-11-29T00:30:00.000Z" };
+    const ready = async () => {
+      rows = rows.map((r) => ({ ...r, updatedAt: "2026-11-29T00:00:00.000Z" }));
+      await post({ op: "choice-add", option: 0, name: "Vents", inName: "Double slots", lineIds: ["l2"] });
+      /* tagging is a change: it's marked ready after it */
+      rows = rows.map((r) => ({ ...r, updatedAt: "2026-11-29T00:10:00.000Z" }));
+      kept = [{ ...vents(), alts: [vents().alts[0], { name: "Bar grilles", lines: [{ ...VENTS, name: "Linear bar grille", costCents: 4500 }] }] }];
+      hand = { proposal: { ...APPROVED } };
+      return vents().key;
+    };
+    /* the rows' times as the database would stamp them */
+    const stamped = (at: string, id?: string) => (rows = rows.map((r) => (!id || r.id === id ? { ...r, updatedAt: r.updatedAt || at } : r)));
+
+    it("keeps the rows a swap put in while it stood, so it still stands, and Send to ServiceM8 still goes", async () => {
+      const key = await ready();
+      expect((await (await get()).json()).approved).toBe(true);
+      expect((await (await post({ op: "choice-price", key, alt: 1, altName: "Bar grilles" })).json()).ok).toBe(true);
+      const added = rows.filter((r) => r.name === "Linear bar grille").map((r) => r.id);
+      expect(vents()).toMatchObject({ inPrice: 1, swapped: { ids: added } });
+      stamped("2026-11-29T02:00:00.000Z");
+      expect((await (await get()).json()).approved).toBe(true);
+    });
+
+    it("comes off with a change to the swapped-in row's quantity, as with any line", async () => {
+      const key = await ready();
+      await post({ op: "choice-price", key, alt: 1, altName: "Bar grilles" });
+      stamped("2026-11-29T02:00:00.000Z");
+      const bar = rows.find((r) => r.name === "Linear bar grille")!;
+      await post({ op: "change", id: bar.id, version: 1, patch: { qty: 10 } });
+      rows = rows.map((r) => (r.id === bar.id ? { ...r, updatedAt: "2026-11-29T03:00:00.000Z" } : r));
+      expect((await (await get()).json()).approved).toBe(false);
+    });
+
+    it("keeps nothing for a swap made with no approval standing", async () => {
+      const key = await ready();
+      hand = {};
+      await post({ op: "choice-price", key, alt: 1, altName: "Bar grilles" });
+      expect(vents()).not.toHaveProperty("swapped");
+    });
+
+    it("counts an alternative added, named or taken off as a change: the paper says them", async () => {
+      const key = await ready();
+      await post({ op: "choice-alt", key, name: "Triple slots" });
+      expect(typeof (kept[0] as { editedAt?: string }).editedAt).toBe("string");
+      expect((await (await get()).json()).approved).toBe(false);
+    });
+
+    it("refuses a swap on the option the customer accepted, saying how to change it", async () => {
+      const key = await ready();
+      hand = { proposal: { ...APPROVED }, accepted: [0] };
+      const calls = ops();
+      const a = await (await post({ op: "choice-price", key, alt: 1, altName: "Bar grilles" })).json();
+      expect(a).toMatchObject({ ok: false, reason: "The quote is accepted as built: Double slots. To change what's in the price, Undo Customer accepted first; a change after it's accepted is a variation." });
+      expect(ops()).toBe(calls);
+      expect(vents().inPrice).toBe(0);
+    });
   });
 });

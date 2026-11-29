@@ -4,6 +4,7 @@ import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { readLines } from "@/lib/quotes/lines-server";
 import { readByHand } from "@/lib/quotes/lines-job-server";
 import { approvalStands } from "@/lib/quotes/lines-proposal";
+import { approvalTimes } from "@/lib/quotes/choices";
 import { readVersions } from "@/lib/quotes/quote-versions-server";
 import { hasTalked, readOpenQuestions, readSession } from "@/lib/quotes/session/store-server";
 import { readStoredProposal } from "@/lib/quotes/old-draft-server";
@@ -46,7 +47,7 @@ export async function GET(req: Request) {
     changedAt,
     talked,
     drafted: drafted != null,
-    approved: byHand.proposal ? approvalStands(byHand.proposal, lines.map((l) => l.updatedAt)) : false,
+    approved: byHand.proposal ? approvalStands(byHand.proposal, approvalTimes(lines, byHand.choices)) : false,
     version: (versions[0]?.n ?? 0) + 1,
     sent: byHand.sent ? { at: byHand.sent.at, trial: byHand.sent.trial } : null,
     accepted: byHand.accepted,

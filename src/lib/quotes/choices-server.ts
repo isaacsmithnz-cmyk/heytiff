@@ -5,9 +5,12 @@ import { changeChoices, readByHand } from "./lines-job-server";
 import {
   addAlt,
   addChoice,
+  approvalTimes,
+  asBuiltWords,
   choiceKey,
   dropAlt,
   dropChoice,
+  edited,
   keptLine,
   MAX_ALT_LINES,
   MAX_CHOICE_NAME,
@@ -17,6 +20,7 @@ import {
   type QuoteChoice,
 } from "./choices";
 import type { LineFields, QuoteLine } from "./lines";
+import { approvalStands } from "./lines-proposal";
 
 /* A QUOTE'S CHOICES, CHANGED (choices.ts says what a choice is; Isaac, 29
    November 2026: "Yes, build it"). Each change to the rows goes through the
@@ -120,7 +124,7 @@ export async function choiceOp(orgId: string, jobUuid: string, op: string, body:
       if (!c) return no(GONE, true);
       const name = said(body.name);
       if (!name) return no("An alternative needs a name.");
-      return write((all) => addAlt(all, key, name, rowsOf(lines, c).map(fieldsOf)));
+      return write((all) => edited(all, addAlt(all, key, name, rowsOf(lines, c).map(fieldsOf)), key, new Date().toISOString()));
     }
 
     /* {key, alt, altName?}: alternative `alt` in the price, its lines the rows */
@@ -131,9 +135,23 @@ export async function choiceOp(orgId: string, jobUuid: string, op: string, body:
       if (alt >= c.alts.length || alt < 0 || (altName != null && c.alts[alt]!.name !== altName)) return no(MOVED, true);
       /* pressed twice: it's in the price already */
       if (alt === c.inPrice) return { ok: true, changeIds: [] };
+      /* ACCEPTED, IT STAYS AS IT IS: a change to an accepted option is a
+         variation (startVersion refuses one, Update quote starts one, and
+         its materials and tasks went onto the job as it was accepted), so
+         the customer's pick is changed by taking their yes back first */
+      if (byHand.accepted.includes(c.option)) {
+        const built = asBuiltWords(choices, c.option);
+        const several = lines.some((l) => l.optionIndex !== c.option);
+        return no(`${several ? `Option ${c.option + 1}` : "The quote"} is accepted${built ? ` as built: ${built}` : ""}. To change what's in the price, Undo Customer accepted first; a change after it's accepted is a variation.`);
+      }
+      /* an approval standing now stands through the swap: the rows it puts
+         in are kept on the choice, and count as changes only once changed
+         (approvalTimes). With none standing, there's nothing to keep. */
+      const stood = !!byHand.proposal && approvalStands(byHand.proposal, approvalTimes(lines, choices));
       const from = c.inPrice;
       const old = rowsOf(lines, c);
       const why = `${c.name}: ${c.alts[alt]!.name} in the price`;
+      const added: string[] = [];
       for (const f of c.alts[alt]!.lines ?? []) {
         const r = await addLine(orgId, jobUuid, { ...f, optionIndex: c.option, choice: key }, by, why);
         if (!r.ok) {
@@ -141,6 +159,7 @@ export async function choiceOp(orgId: string, jobUuid: string, op: string, body:
           return no(r.reason, r.stale);
         }
         if (r.changeId != null) done.push(r.changeId);
+        if (r.line) added.push(r.line.id);
       }
       for (const l of old) {
         const r = await removeLine(orgId, jobUuid, l.id, l.version, by, why);
@@ -150,7 +169,8 @@ export async function choiceOp(orgId: string, jobUuid: string, op: string, body:
         }
         if (r.changeId != null) done.push(r.changeId);
       }
-      return write((all) => putInPrice(all, key, alt, from, old.map(fieldsOf), c.alts[alt]!.name));
+      const swapped = stood && added.length ? { ids: added, at: new Date().toISOString() } : null;
+      return write((all) => putInPrice(all, key, alt, from, old.map(fieldsOf), c.alts[alt]!.name, swapped));
     }
 
     /* {key, alt?, altName?, name}: the choice renamed, or one of its alternatives */
@@ -159,7 +179,7 @@ export async function choiceOp(orgId: string, jobUuid: string, op: string, body:
       const name = said(body.name);
       if (!name) return no("A choice and each of its alternatives need a name.");
       const alt = body.alt == null ? null : indexOf(body.alt);
-      return write((all) => renameChoice(all, key, alt, name, nameOf(body.altName)));
+      return write((all) => edited(all, renameChoice(all, key, alt, name, nameOf(body.altName)), key, new Date().toISOString()));
     }
 
     /* {key}: the choice taken off; the build keeps what's in the price */
@@ -175,7 +195,7 @@ export async function choiceOp(orgId: string, jobUuid: string, op: string, body:
     case "choice-alt-remove": {
       if (!c) return { ok: true, changeIds: [] };
       const alt = indexOf(body.alt);
-      return write((all) => dropAlt(all, key, alt, nameOf(body.altName)));
+      return write((all) => edited(all, dropAlt(all, key, alt, nameOf(body.altName)), key, new Date().toISOString()));
     }
   }
   return no("Not something a quote's choices can do.");

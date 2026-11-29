@@ -3,6 +3,7 @@
 import { LinesProposalPaper } from "@/components/workboard/quote/lines-proposal-paper";
 import type { OrgBrand } from "@/lib/org/brand";
 import type { QuoteLine } from "@/lib/quotes/lines";
+import type { ChoiceView } from "@/lib/quotes/choices";
 import type { LinesProposal } from "@/lib/quotes/lines-proposal";
 import type { PaymentPreset, PaymentStage } from "@/lib/quotes/payment";
 import type { QuotePrice } from "@/lib/quotes/quote-price-server";
@@ -16,6 +17,8 @@ export function PrintQuote(props: {
   lines: QuoteLine[];
   coolKw: Record<string, number>;
   price: QuotePrice;
+  /** the customer's choices, by name (choices.ts) */
+  choices: ChoiceView[];
   optionNames: string[];
   noteLibrary: QuoteNote[];
   paymentTerms: Record<PaymentPreset, { label: string; stages: PaymentStage[] }> | null;

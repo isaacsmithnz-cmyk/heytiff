@@ -9,7 +9,7 @@ import { runTurn, STOP_NOTE, STOPPED_CALL, type EventDraft, type SessionState, t
 import { stopsAfterTurn } from "../stopped";
 import { turnTimes } from "../time-left";
 
-const use = (id: string, name: string, input: Record<string, unknown> = {}) => ({ type: "tool_use" as const, id, name, input });
+const toolUse = (id: string, name: string, input: Record<string, unknown> = {}) => ({ type: "tool_use" as const, id, name, input });
 const text = (t: string) => ({ type: "text" as const, text: t });
 
 function deps(model: ModelCall, stop: AbortController, over: Partial<TurnDeps> = {}) {
@@ -54,7 +54,7 @@ const lastWords = (messages: readonly Msg[]) => {
 it("runs no tool after a Stop, answers the ones it didn't run, and ends stopped with what she did kept", async () => {
   const stop = new AbortController();
   const model = scripted([
-    { content: [text("Pricing the parts."), use("a", "add_line"), use("b", "add_line"), use("c", "add_line")], stopReason: "tool_use" },
+    { content: [text("Pricing the parts."), toolUse("a", "add_line"), toolUse("b", "add_line"), toolUse("c", "add_line")], stopReason: "tool_use" },
     { content: [text("Never reached.")], stopReason: "end_turn" },
   ]);
   const { d, saves, ran } = deps(model, stop, {
@@ -85,7 +85,7 @@ it("lets go of the model call in flight on a Stop: stopped, not failed, and no m
   let calls = 0;
   const model: ModelCall = async (_req, signal) => {
     calls++;
-    if (calls === 1) return { content: [use("a", "add_line")], stopReason: "tool_use", model: "m", usage: { input_tokens: 0, output_tokens: 0 } };
+    if (calls === 1) return { content: [toolUse("a", "add_line")], stopReason: "tool_use", model: "m", usage: { input_tokens: 0, output_tokens: 0 } };
     /* the second round is under way when the Stop comes */
     return new Promise((_, reject) => {
       signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));

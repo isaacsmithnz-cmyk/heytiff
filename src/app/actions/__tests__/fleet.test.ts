@@ -263,6 +263,30 @@ describe("logging is intrinsic", () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
+  /* Isaac, 29 November 2026: dockets from weeks ago on a vehicle added today */
+  it("takes a reading on an earlier day below today's, held to the readings around that day", async () => {
+    survivingLogs = [{ odo: 83000, logged_on: "2026-08-01" }, { odo: 84000, logged_on: "2026-08-20" }];
+    const ok = await addLog({ vehicleId: "v-1", kind: "fuel", litres: 50, cost: 100, odo: 83500, purchasedOn: "2026-08-10" });
+    expect(ok).toEqual({ ok: true });
+    expect(update).not.toHaveBeenCalledWith("vehicles", expect.objectContaining({ odometer: 83500 }));
+
+    insert.mockClear();
+    const high = await addLog({ vehicleId: "v-1", kind: "fuel", litres: 50, cost: 100, odo: 84500, purchasedOn: "2026-08-10" });
+    expect(high).toEqual({ ok: false, error: expect.stringMatching(/above the 84,000 km logged after that day/) });
+    const low = await addLog({ vehicleId: "v-1", kind: "fuel", litres: 50, cost: 100, odo: 82000, purchasedOn: "2026-08-10" });
+    expect(low).toEqual({ ok: false, error: expect.stringMatching(/below the 83,000 km logged before that day/) });
+    expect(insert).not.toHaveBeenCalled();
+    survivingLogs = [];
+  });
+
+  it("an earlier day's service doesn't wind back a later one", async () => {
+    vehicleRow = { ...VEHICLE, last_service_on: "2026-08-20" };
+    update.mockClear();
+    await addLog({ vehicleId: "v-1", kind: "service", odo: 83500, cost: 300, purchasedOn: "2026-08-10" });
+    expect(update).not.toHaveBeenCalledWith("vehicles", expect.anything());
+    vehicleRow = VEHICLE;
+  });
+
   it("refuses a vehicle outside the caller's org", async () => {
     vehicleRow = null; // the org-scoped lookup found nothing
     const res = await addLog({ vehicleId: "someone-elses", kind: "issue", note: "x" });

@@ -625,6 +625,36 @@ export function odoRejection(current: number, reading: number | undefined): stri
   return null;
 }
 
+/* A READING ON AN EARLIER DAY (Isaac, 29 November 2026: a BYD added today at
+   2,500 km, then fuel dockets from three weeks and a few days ago, and the
+   only way to save them was a reading above 2,500: "I had to put in to say
+   that the odometer reading was higher than what it currently is, even though
+   I'm backdating some fuel receipts").
+
+   A reading dated before today is held to the readings around ITS day: no
+   lower than one logged before it, no higher than one logged after it. The
+   vehicle's own figure is not one of them, because it carries no date: it may
+   be the one typed in when the vehicle was added this morning. A reading on
+   today (or undated) keeps the rule above. */
+export function odoRejectionOn(
+  reading: number | undefined,
+  on: { day: string; today: string; current: number; logs: readonly { odo?: number | null; day: string }[] },
+): string | null {
+  if (typeof reading !== "number" || !Number.isFinite(reading)) return null;
+  if (on.day >= on.today) return odoRejection(on.current, reading);
+  if (reading < 0) return "An odometer reading can't be negative.";
+  const read = on.logs.filter((l): l is { odo: number; day: string } => typeof l.odo === "number");
+  const before = read.filter((l) => l.day < on.day).map((l) => l.odo);
+  const after = read.filter((l) => l.day > on.day).map((l) => l.odo);
+  const low = before.length ? Math.max(...before) : null;
+  const high = after.length ? Math.min(...after) : null;
+  if (low !== null && reading < low)
+    return `That's below the ${fmtKm(low)} km logged before that day — odometers only go forward.`;
+  if (high !== null && reading > high)
+    return `That's above the ${fmtKm(high)} km logged after that day — odometers only go forward.`;
+  return null;
+}
+
 /** What a log does to its vehicle's odometer/service cycle. Returns the fields
     to patch, or null when the log leaves the vehicle alone (issues, no reading). */
 export function odoEffect(

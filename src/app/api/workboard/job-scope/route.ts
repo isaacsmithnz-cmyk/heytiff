@@ -1,6 +1,6 @@
 import { auth0 } from "@/lib/auth0";
 import { can } from "@/lib/permissions-server";
-import { answerJobAsk, readJobAsks, takeOffQuoteRail, undoJobScope, refreshJobScope, withQuoteState } from "@/lib/workboard/job-scope-server";
+import { answerJobAsk, readJobAsks, readReplies, takeOffQuoteRail, undoJobScope, refreshJobScope, withQuoteState } from "@/lib/workboard/job-scope-server";
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { answerOf, askId, askKey } from "@/lib/jobs/job-asks";
 
@@ -15,7 +15,9 @@ import { answerOf, askId, askKey } from "@/lib/jobs/job-asks";
    does `ask`, an answer saved to one of the job's asks (`answer` null takes
    it back), which the brief's next read takes (lib/jobs/job-asks.ts); or
    `askId`, one asked by Tiff on the quote and answered there in the
-   person's own words, said on the quote by whoever's signed in.
+   person's own words, said on the quote by whoever's signed in; or
+   `replies`, the emails filed since read by Tiff for the asks they answer
+   (Take the answer), one read of what's new, only while an ask is open.
    Every answer says whether the quote has gone to the client (slice 4). */
 
 export const maxDuration = 120;
@@ -33,6 +35,7 @@ export async function POST(req: Request) {
   let ask: { key: string; q: string; who: string; from: string } | null = null;
   let answer: unknown = undefined;
   let onQuote: string | null = null;
+  let replies = false;
   try {
     const body = (await req.json()) as { job?: unknown; undo?: unknown; off?: unknown; into?: unknown; ask?: unknown; answer?: unknown };
     job = typeof body.job === "string" ? body.job.trim().slice(0, 80) : null;
@@ -44,6 +47,7 @@ export async function POST(req: Request) {
     const q = said(a?.q, 400);
     ask = a && q ? { key: said(a.key, 200) || askKey(q), q, who: said(a.who, 60), from: said(a.from, 120) } : null;
     answer = body.answer;
+    replies = (body as { replies?: unknown }).replies === true;
     const id = (body as { askId?: unknown }).askId;
     onQuote = typeof id === "string" && /^ask-[0-9a-z]{1,6}$/.test(id) ? id : null;
   } catch {
@@ -77,6 +81,10 @@ export async function POST(req: Request) {
   }
   if (!process.env.ANTHROPIC_API_KEY) {
     return Response.json({ ok: false, reason: "Tiff is offline: no API key configured." });
+  }
+  if (replies) {
+    const done = await readReplies(orgId, job);
+    return Response.json(done.ok ? { ok: true, scope: await withQuoteState(orgId, job, done.scope) } : done);
   }
   const res = await refreshJobScope(orgId, job);
   return Response.json(res.ok ? { ok: true, scope: await withQuoteState(orgId, job, res.scope) } : res);

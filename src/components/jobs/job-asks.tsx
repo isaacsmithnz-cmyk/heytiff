@@ -10,6 +10,7 @@ import {
   answerLine,
   askedLine,
   askWhere,
+  replyLine,
   sayerFor,
   sayersFor,
   toAskBy,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/jobs/job-asks";
 import type { AskEmailDraft } from "@/app/actions/job-asks";
 import { AskEmail, type AskEmailSend } from "./ask-email";
+import { StateWord } from "@/components/parts/state";
 import { JobSection } from "./job-section";
 
 /* TO ASK, BESIDE THE BRIEF (join 3; Isaac, 29 November 2026: "Yes, build
@@ -34,7 +36,11 @@ import { JobSection } from "./job-section";
    ASKING THEM (slice 3, board 5): under the list, Ask the architect, one
    button for each person with asks open and not yet asked, opens the email
    of them, drafted (ask-email.tsx); sent, each says when it was asked and to
-   whom, and stays open to answer. */
+   whom, and stays open to answer.
+
+   TAKE THE ANSWER (slice 4, board 5b): once a reply's filed on the job and
+   Tiff's read it, the ask it answers says so, and Take the answer opens it
+   with her reading of the reply filled in, by email, to save as Answer would. */
 
 /** Asking by email, where the person may send from the job. */
 export type AskByEmail = {
@@ -67,9 +73,10 @@ export function JobAsks({
   const done = asks.length - left;
   const begin = (a: JobAsk) => {
     setOpen(a.key);
-    setText(a.answer?.text ?? "");
+    const reply = a.answer ? null : (a.reply ?? null);
+    setText(a.answer?.text ?? reply?.text ?? "");
     setSaid(a.answer?.said ?? sayerFor(a.who));
-    setHow(a.answer?.how ?? "call");
+    setHow(a.answer?.how ?? (reply ? "email" : "call"));
   };
   const save = (a: JobAsk) => {
     if (!onAnswer || !text.trim()) return;
@@ -192,6 +199,11 @@ export function JobAsks({
                 {a.asked && (
                   <span className="pt-row-line">{askedLine(a.asked, zone)}</span>
                 )}
+                {a.reply && !a.answer && !editing && (
+                  <span className="pt-row-line jsc-askreply">
+                    <StateWord tone="look">{replyLine(a.reply, zone)}</StateWord>
+                  </span>
+                )}
                 {form}
               </span>
               {!editing && onAnswer && (
@@ -201,7 +213,7 @@ export function JobAsks({
                   onClick={() => begin(a)}
                   disabled={open != null}
                 >
-                  Answer
+                  {a.reply ? "Take the answer" : "Answer"}
                 </Button>
               )}
             </li>

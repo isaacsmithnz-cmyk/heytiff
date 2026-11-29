@@ -43,6 +43,9 @@ export type AskAnswer = {
 };
 /** Asked by email from the job (slice 3): when, to whom, by whom. */
 export type AskAsked = { at: string; to: string; by: string };
+/** A filed email that answers it, as Tiff read it (Take the answer): her
+    reading of the answer, the email, when it came and who it's from. */
+export type AskReply = { text: string; email: string; at: string; from: string };
 /** An ask as it's kept, once something's been done with it: answered, asked, or both. */
 export type KeptAsk = {
   key: string;
@@ -51,6 +54,7 @@ export type KeptAsk = {
   from: string;
   answer?: AskAnswer;
   asked?: AskAsked;
+  reply?: AskReply;
 };
 
 /** Where an ask came from: the supplied scope, the brief, or both. */
@@ -64,6 +68,7 @@ export type JobAsk = {
   source: AskSource;
   answer: AskAnswer | null;
   asked?: AskAsked | null;
+  reply?: AskReply | null;
 };
 
 const STOP = new Set(
@@ -191,7 +196,7 @@ export function asksOf(
   return [
     ...unique.map((a, i) => {
       const k = answerOf.get(i);
-      return { ...a, key: k?.key ?? a.key, answer: k?.answer ?? null, asked: k?.asked ?? null };
+      return { ...a, key: k?.key ?? a.key, answer: k?.answer ?? null, asked: k?.asked ?? null, reply: k?.reply ?? null };
     }),
     ...left
       .filter((_, at) => !placed.has(at))
@@ -203,6 +208,7 @@ export function asksOf(
         source: "brief" as AskSource,
         answer: k.answer ?? null,
         asked: k.asked ?? null,
+        reply: k.reply ?? null,
       })),
   ];
 }
@@ -226,6 +232,14 @@ export function answerOf(raw: unknown): AskAnswer | null {
   return { text: words, said, how, at: text(o.at, 40), by: text(o.by, 80) };
 }
 
+/** A reply Tiff read, as kept, made safe; null when there's none. */
+export function replyOf(raw: unknown): AskReply | null {
+  const o = obj(raw);
+  const words = text(o.text, MAX_ANSWER);
+  const email = text(o.email, 60);
+  return words && email ? { text: words, email, at: text(o.at, 40), from: text(o.from, 80) } : null;
+}
+
 /** When an ask was asked, as kept, made safe; null when it wasn't. */
 export function askedOf(raw: unknown): AskAsked | null {
   const o = obj(raw);
@@ -241,7 +255,8 @@ export function keptOf(raw: unknown): KeptAsk[] {
       const q = text(o.q, 400);
       const answer = answerOf(o.answer);
       const asked = askedOf(o.asked);
-      if (!q || (!answer && !asked)) return null;
+      const reply = replyOf(o.reply);
+      if (!q || (!answer && !asked && !reply)) return null;
       return {
         key: text(o.key, 200) || askKey(q),
         q,
@@ -249,6 +264,7 @@ export function keptOf(raw: unknown): KeptAsk[] {
         from: text(o.from, 120),
         ...(answer ? { answer } : {}),
         ...(asked ? { asked } : {}),
+        ...(reply ? { reply } : {}),
       };
     })
     .filter((k): k is KeptAsk => k !== null)
@@ -260,12 +276,13 @@ type AskRef = Pick<JobAsk, "key" | "q" | "who" | "from">;
 function changed(kept: readonly KeptAsk[], ask: AskRef, change: (k: KeptAsk) => KeptAsk): KeptAsk[] {
   const was = kept.find((k) => k.key === ask.key) ?? { key: ask.key, q: ask.q, who: ask.who, from: ask.from };
   const now = change(was);
-  return [...kept.filter((k) => k.key !== ask.key), ...(now.answer || now.asked ? [now] : [])].slice(-MAX_KEPT);
+  return [...kept.filter((k) => k.key !== ask.key), ...(now.answer || now.asked || now.reply ? [now] : [])].slice(-MAX_KEPT);
 }
 
 /** The kept list with one ask answered (again): an earlier answer to it gives way. */
 export function withAnswer(kept: readonly KeptAsk[], ask: AskRef, answer: AskAnswer): KeptAsk[] {
-  return changed(kept, ask, (k) => ({ ...k, answer }));
+  /* answered, what an email seemed to say is done with */
+  return changed(kept, ask, ({ reply: _taken, ...k }) => ({ ...k, answer }));
 }
 /** The kept list with an answer taken back (Undo); when it was asked, it stays asked. */
 export function withoutAnswer(kept: readonly KeptAsk[], key: string): KeptAsk[] {
@@ -452,4 +469,74 @@ export function peopleOfEmails(
     for (const m of (r.body ?? "").matchAll(/^[\s>]*(?:From|To|Cc)\s*:\s*(.+)$/gim)) for (const p of peopleOnLine(m[1])) add(p, role);
   }
   return out.slice(0, 12);
+}
+
+/* ── TAKE THE ANSWER (slice 4): a reply filed on the job, read by Tiff for
+   the asks it answers. She reads only what's new, only while something's
+   open, and only says what the email says; the person takes it or not ── */
+
+/** The asks a reply could answer: every one still open. */
+export const openAsks = (asks: readonly JobAsk[]): JobAsk[] => asks.filter((a) => !a.answer);
+
+/** "Jo Bloggs's email of Tue 2 Dec answers this". */
+export function replyLine(r: AskReply, zone?: string): string {
+  const day = dayOf(r.at, zone);
+  return r.from ? `${r.from}'s email of ${day} answers this` : `An email of ${day} answers this`;
+}
+
+/** The kept list with what each email answers: an ask already answered is left alone. */
+export function withReplies(kept: readonly KeptAsk[], found: readonly { ask: AskRef; reply: AskReply }[]): KeptAsk[] {
+  return found.reduce<KeptAsk[]>((list, f) => (list.find((k) => k.key === f.ask.key)?.answer ? list : changed(list, f.ask, (k) => ({ ...k, reply: f.reply }))), [...kept]);
+}
+
+export const REPLIES_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["found"],
+  properties: {
+    found: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["ask", "email", "answer"],
+        properties: {
+          ask: { type: "string", description: "The ask's id in square brackets, as listed" },
+          email: { type: "string", description: "The email's id in square brackets, as listed" },
+          answer: { type: "string", description: "What the email says to it, in a sentence or two, in its own words" },
+        },
+      },
+    },
+  },
+} as const;
+
+export const REPLIES_SYSTEM_PROMPT =
+  "You read emails filed on a job for a small Australian air conditioning business, for which of the job's open questions they answer. " +
+  "An email answers a question only where it plainly says the answer: a reply that promises to look into it, asks something back, or only mentions the topic answers nothing. " +
+  "For each question an email answers, give the question's id, the email's id and what the email says to it, in a sentence or two in the email's own words, with its figures as written. " +
+  "Never guess, and never answer from anything but the emails. None found is a fine answer. Never mention this system.";
+
+/** What she's handed: the open asks by id, then each new email by id. */
+export function repliesPrompt(asks: readonly JobAsk[], emails: readonly { id: string; at: string; from: string; subject: string; body: string }[]): string {
+  return [
+    `The job's open questions:\n${asks.map((a) => `- [${askId(a.key)}] ${a.q}${a.who ? ` (for the ${a.who.toLowerCase()})` : ""}`).join("\n")}`,
+    ...emails.map((e) => `## Email [${e.id}], ${e.at.slice(0, 10)}${e.from ? `, from ${e.from}` : ""}\nSubject: ${e.subject}\n${e.body}`),
+  ].join("\n\n");
+}
+
+/** Her answer, made safe: only asks still open, only emails she was handed, one reply per ask. */
+export function repliesOf(raw: unknown, asks: readonly JobAsk[], emails: readonly { id: string; at: string; from: string }[]): { ask: JobAsk; reply: AskReply }[] {
+  const byId = new Map(openAsks(asks).map((a) => [askId(a.key), a]));
+  const mail = new Map(emails.map((e) => [e.id, e]));
+  const seen = new Set<string>();
+  const found = obj(raw).found;
+  return (Array.isArray(found) ? found : []).flatMap((x) => {
+    const o = obj(x);
+    const ask = byId.get(text(o.ask, 12));
+    const email = mail.get(text(o.email, 60));
+    const words = text(o.answer, MAX_ANSWER);
+    if (!ask || !email || !words || seen.has(ask.key)) return [];
+    seen.add(ask.key);
+    return [{ ask, reply: { text: words, email: email.id, at: email.at, from: email.from } }];
+  });
 }

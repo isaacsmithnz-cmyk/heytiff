@@ -17,6 +17,7 @@ import { JoinCard } from "./join-card";
 import type { JoinView } from "@/lib/quotes/design-units";
 import { ReviewWalk } from "./quote-review";
 import { qualificationsOf, reviewStep, type QuoteReview } from "@/lib/quotes/review";
+import { WAIT_FIX } from "@/lib/quotes/review-asks";
 import { LinesProposalPaper } from "./lines-proposal-paper";
 import { proposalOf, type LinesProposal } from "@/lib/quotes/lines-proposal";
 import { PAYMENT_PRESETS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
@@ -941,7 +942,16 @@ export function QuoteLinesFace({
     await act({ op: "review" });
     setChecking(false);
   };
-  const answerFinding = (id: string, pick: number | "keep", reason: string) => void act({ op: "review-answer", id, pick, reason });
+  const answerFinding = (id: string, pick: number | "keep", reason: string) => {
+    /* Wait for it (an ask still open on the job): the check is put away and
+       the quote held back, the ask left open for the next look */
+    const f = view?.review?.findings.find((x) => x.id === id);
+    if (typeof pick === "number" && f?.answers[pick]?.fix === WAIT_FIX) {
+      setIgnored(view?.reviewStamp ?? null);
+      return;
+    }
+    void act({ op: "review-answer", id, pick, reason });
+  };
 
   const sendFixes = async () => {
     const v = await act({ op: "review-fix" });

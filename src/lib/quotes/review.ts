@@ -2,6 +2,7 @@ import type { QuoteLine } from "./lines";
 import type { LinesProposal } from "./lines-proposal";
 import type { Fit } from "./fit";
 import { PAYMENT_PRESETS, type PaymentPreset } from "./payment";
+import { COVERS_RULE, COVERS_SCHEMA, coversOf, type Cover } from "./review-covers";
 
 /* TIFF CHECKS THE QUOTE BEFORE IT CAN BE MARKED READY TO SEND (Isaac, 26
    November 2026: "should there be a review pass before it can be marked
@@ -17,7 +18,8 @@ import { PAYMENT_PRESETS, type PaymentPreset } from "./payment";
    goes on the paper under Qualifications. The fixes go to her as one
    message, and anything changed after the check needs it again. Pure. */
 
-export type ReviewKind = "mismatch" | "look";
+/** "ask": one of the job's asks still open on its To ask (review-asks.ts) */
+export type ReviewKind = "mismatch" | "look" | "ask";
 export type ReviewTab = "proposal" | "breakdown";
 /** a fix: its button's words, and what's done. "op:payment:<preset>" is
     done here; anything else is what Tiff is asked to do */
@@ -52,6 +54,8 @@ export type QuoteReview = {
   findings: ReviewFinding[];
   /** what Tiff's read cost, US$; null where it isn't known */
   usd: number | null;
+  /** the builder's set's requirements, each with what covers it (review-covers.ts); none where it asks for nothing */
+  covers?: Cover[];
 };
 
 export const MAX_FINDINGS = 12;
@@ -88,7 +92,7 @@ export function findingOf(raw: unknown, lineIds?: ReadonlySet<string>): ReviewFi
   const picked = typeof o.picked === "number" && Number.isInteger(o.picked) && o.picked >= 0 && o.picked < answers.length ? o.picked : null;
   return {
     id: text(o.id, 40) || `f${Math.abs(hash(topic + words)).toString(36)}`,
-    kind: o.kind === "mismatch" ? "mismatch" : "look",
+    kind: o.kind === "mismatch" ? "mismatch" : o.kind === "ask" ? "ask" : "look",
     option,
     topic,
     words,
@@ -116,6 +120,7 @@ export function reviewOf(raw: unknown): QuoteReview | null {
     stamp,
     findings: findings.filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true))).slice(0, MAX_FINDINGS + 8),
     usd: typeof o.usd === "number" && Number.isFinite(o.usd) && o.usd >= 0 ? Math.round(o.usd * 10000) / 10000 : null,
+    ...(Array.isArray(o.covers) ? { covers: coversOf(o.covers, 40) } : {}),
   };
 }
 
@@ -199,7 +204,7 @@ export function paymentFixOf(f: ReviewFinding): PaymentPreset | null {
 /** Everything picked to fix that Tiff does, as one message to her. */
 export function fixesMessage(r: QuoteReview): string {
   const asks = r.findings
-    .filter((f) => f.state === "fix" && f.picked !== null && !paymentFixOf(f))
+    .filter((f) => f.state === "fix" && f.picked !== null && !paymentFixOf(f) && !f.answers[f.picked]!.fix.startsWith("op:"))
     .map((f, i) => `${i + 1}) ${f.option === null ? "" : `Option ${f.option + 1}: `}${f.answers[f.picked!]!.fix}`);
   return asks.length ? `From the check before it's marked ready to send, fix these:\n${asks.join("\n")}` : "";
 }
@@ -222,11 +227,12 @@ export function qualificationsOf(_r: QuoteReview | null): string[] {
     every time. I've done 3 rounds now": each check forgot the fixes before). */
 export const MAX_FIXED = 24;
 export function carried(prior: QuoteReview | null, fresh: ReviewFinding[]): ReviewFinding[] {
-  const kept = (prior?.findings ?? []).filter((f) => f.state === "kept");
+  /* the job's asks are the job's, kept in step by review-asks.ts withAsks, not here */
+  const kept = (prior?.findings ?? []).filter((f) => f.state === "kept" && f.kind !== "ask");
   const keptTopics = new Set(kept.map((f) => f.topic.toLowerCase()));
   const now = fresh.filter((f) => !keptTopics.has(f.topic.toLowerCase())).slice(0, MAX_FINDINGS);
   const ids = new Set([...kept, ...now].map((f) => f.id));
-  const fixed = (prior?.findings ?? []).filter((f) => f.state === "sent" && !ids.has(f.id)).slice(-MAX_FIXED);
+  const fixed = (prior?.findings ?? []).filter((f) => f.state === "sent" && f.kind !== "ask" && !ids.has(f.id)).slice(-MAX_FIXED);
   return [...kept, ...fixed, ...now];
 }
 
@@ -301,8 +307,9 @@ export function ruleFindings({ lines, proposal, client, fits }: RuleInput): Revi
 export const REVIEW_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["findings"],
+  required: ["findings", "covers"],
   properties: {
+    covers: COVERS_SCHEMA,
     findings: {
       type: "array",
       items: {
@@ -377,7 +384,7 @@ export function reviewInput(lines: readonly QuoteLine[], proposal: LinesProposal
   return parts.join("\n");
 }
 
-export function reviewPrompt(input: { business: string; client: string | null; site: string | null; kept: readonly ReviewFinding[]; fixed?: readonly ReviewFinding[] }): string {
+export function reviewPrompt(input: { business: string; client: string | null; site: string | null; kept: readonly ReviewFinding[]; fixed?: readonly ReviewFinding[]; asked?: boolean }): string {
   const kept = input.kept.length
     ? `\nAlready decided on this quote, so don't raise these again, under any topic or in other words:\n${input.kept.map((f) => `- ${f.topic}: kept, "${f.reason || "no reason given"}"`).join("\n")}\n`
     : "";
@@ -404,5 +411,5 @@ Rules:
 - "put": what's on the quote now, in a few words ("14, 8, 2.5 and 2 kW"), or "".
 - "tab": "proposal" when it's about the paper's words, "breakdown" when it's about the lines. "block": the paper's block key it's in (for example "summary-0", "work-1", "units-0", "payment", "notIncluded"), or "" on the lines. "lineIds": the ids in square brackets of the lines it's about, or [].
 - "option": the option's index, or -1 for the whole quote.
-- "answers": one to three fixes, the likely one first. "label": a button's words, a verb and a noun, under 40 characters ("Use the maker's figures"). "fix": exactly what to change, as an instruction to yourself on this quote. Never offer to keep it: keeping is always offered.`;
+${input.asked ? `${COVERS_RULE}\n` : '- "covers": [], as nothing is listed under What the builder\'s set asks for.\n'}- "answers": one to three fixes, the likely one first. "label": a button's words, a verb and a noun, under 40 characters ("Use the maker's figures"). "fix": exactly what to change, as an instruction to yourself on this quote. Never offer to keep it: keeping is always offered.`;
 }

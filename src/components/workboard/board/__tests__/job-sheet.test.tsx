@@ -59,6 +59,8 @@ jest.mock("@/lib/documents/file-on-job", () => ({ fileOnJob: jest.fn(async () =>
 /* the Overview's conversation read: nothing beyond the card's own record, unless a test says */
 const readJobConversation = jest.fn(async (): Promise<unknown> => null);
 jest.mock("@/app/actions/job-conversation", () => ({ readJobConversation: () => readJobConversation() }));
+/* Ask the architect (join 3, slice 3): its server action, never reached here */
+jest.mock("@/app/actions/job-asks", () => ({ readAskEmail: jest.fn(async () => null), sendAskEmail: jest.fn() }));
 jest.mock("@/app/actions/workboard", () => ({
   readMirrorJob: (...a: unknown[]) => readMirrorJob(...(a as [])),
   readClaim: (...a: unknown[]) => readClaim(...(a as [])),

@@ -8,12 +8,17 @@ import { Icon } from "@/components/shell/icon";
 import {
   HOW,
   answerLine,
+  askedLine,
   askWhere,
   sayerFor,
   sayersFor,
+  toAskBy,
+  whoWord,
   type AskHow,
   type JobAsk,
 } from "@/lib/jobs/job-asks";
+import type { AskEmailDraft } from "@/app/actions/job-asks";
+import { AskEmail, type AskEmailSend } from "./ask-email";
 import { JobSection } from "./job-section";
 
 /* TO ASK, BESIDE THE BRIEF (join 3; Isaac, 29 November 2026: "Yes, build
@@ -24,20 +29,35 @@ import { JobSection } from "./job-section";
    in your words, who said it and how. Saved, it's a tick, the answer in
    bold, and who said it, how and when, with Change; the toast's Undo takes
    it back. The brief takes it at its next read, and Tiff reads it as she
-   quotes. Orange, as what's waiting on someone is. */
+   quotes. Orange, as what's waiting on someone is.
+
+   ASKING THEM (slice 3, board 5): under the list, Ask the architect, one
+   button for each person with asks open and not yet asked, opens the email
+   of them, drafted (ask-email.tsx); sent, each says when it was asked and to
+   whom, and stays open to answer. */
+
+/** Asking by email, where the person may send from the job. */
+export type AskByEmail = {
+  load: (who: string) => Promise<AskEmailDraft | null>;
+  /** what went wrong, or null once it's sent */
+  send: (who: string, input: AskEmailSend) => Promise<string | null>;
+};
 
 export type AskGiven = { text: string; said: string; how: AskHow };
 
 export function JobAsks({
   asks,
   onAnswer,
+  asking,
   zone,
 }: {
   asks: readonly JobAsk[];
   onAnswer?: (ask: JobAsk, answer: AskGiven) => Promise<boolean>;
+  asking?: AskByEmail;
   zone?: string;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [emailing, setEmailing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const [how, setHow] = useState<AskHow>("call");
@@ -62,6 +82,7 @@ export function JobAsks({
   };
   /* each open ask its number, in the list's order */
   const openKeys = asks.filter((a) => !a.answer).map((a) => a.key);
+  const groups = asking ? toAskBy(asks) : [];
   return (
     <JobSection
       name="To ask"
@@ -168,6 +189,9 @@ export function JobAsks({
                 <span className="pt-row-line">
                   {[a.who, askWhere(a)].filter(Boolean).join(". ")}
                 </span>
+                {a.asked && (
+                  <span className="pt-row-line">{askedLine(a.asked, zone)}</span>
+                )}
                 {form}
               </span>
               {!editing && onAnswer && (
@@ -184,6 +208,27 @@ export function JobAsks({
           );
         })}
       </ul>
+      {groups.length > 0 && (
+        <div className="jsc-askfoot">
+          {groups.map((g) => (
+            <Button key={g.who} size={32} onClick={() => setEmailing(g.who)} disabled={emailing != null}>
+              {`Ask ${whoWord(g.who)} (${g.asks.length})`}
+            </Button>
+          ))}
+        </div>
+      )}
+      {asking && emailing && (
+        <AskEmail
+          heading={`Ask ${whoWord(emailing)}`}
+          load={() => asking.load(emailing)}
+          onSend={async (input) => {
+            const why = await asking.send(emailing, input);
+            if (!why) setEmailing(null);
+            return why;
+          }}
+          onCancel={() => setEmailing(null)}
+        />
+      )}
     </JobSection>
   );
 }

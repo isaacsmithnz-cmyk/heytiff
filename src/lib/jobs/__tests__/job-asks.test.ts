@@ -1,4 +1,11 @@
 import {
+  askDraft,
+  askedLine,
+  peopleOfEmails,
+  toAskBy,
+  withAsked,
+  askId,
+  openWords,
   answerLine,
   answerOf,
   answersWords,
@@ -150,7 +157,7 @@ describe("an answer", () => {
     const one = withAnswer([], ask, answer);
     const two = withAnswer(one, ask, { ...answer, text: "Ducted, all rooms." });
     expect(two).toHaveLength(1);
-    expect(two[0].answer.text).toBe("Ducted, all rooms.");
+    expect(two[0].answer?.text).toBe("Ducted, all rooms.");
     expect(withoutAnswer(two, ask.key)).toEqual([]);
     expect(keptOf(JSON.parse(JSON.stringify(two)))).toEqual(two);
     expect(keptOf([{ q: "", answer }, { q: "x" }])).toEqual([]);
@@ -190,5 +197,66 @@ describe("an answer", () => {
     ]);
     expect(sayerFor("Client")).toBe("Customer");
     expect(sayerFor("")).toBe("Architect");
+  });
+});
+
+describe("on the quote (slice 2)", () => {
+  it("hands Tiff each open ask by its id, and none answered", () => {
+    const asks = asksOf(supplied.slice(1, 2), [], [{ key: "x", q: "Done?", who: "", from: "", answer }]);
+    expect(openWords(asks)).toBe(`- [${askId(asks[0].key)}] ${supplied[1].q} (Architect)`);
+  });
+
+  it("keeps an answer picked on the quote, said as on the quote", () => {
+    const a = answerOf({ ...answer, how: "quote", said: "Isaac Smith" });
+    expect(a && answerLine(a, "Australia/Sydney")).toBe("Isaac Smith, on the quote, Sat 28 Nov");
+  });
+});
+
+describe("asking them by email (slice 3)", () => {
+  const asked = { at: "2026-11-28T22:00:00.000Z", to: "Jo Bloggs", by: "Sam" };
+  const refs = supplied.slice(0, 2).map((q) => ({ key: askKey(q.q), q: q.q, who: q.who, from: "" }));
+
+  it("keeps an ask asked, answered or both, and Undo of an answer leaves it asked", () => {
+    const one = withAsked([], refs, asked);
+    expect(one.map((k) => [k.key, k.asked?.to, k.answer])).toEqual([
+      [refs[0].key, "Jo Bloggs", undefined],
+      [refs[1].key, "Jo Bloggs", undefined],
+    ]);
+    const both = withAnswer(one, refs[0], answer);
+    expect(both.find((k) => k.key === refs[0].key)).toMatchObject({ asked, answer });
+    expect(withoutAnswer(both, refs[0].key).find((k) => k.key === refs[0].key)).toEqual({ ...refs[0], asked });
+    expect(keptOf(JSON.parse(JSON.stringify(both)))).toEqual(both);
+    /* asking moves nothing the brief reads: only an answer does */
+    expect(asksStamp(one)).toBe("");
+  });
+
+  it("says when and to whom, and offers each person's open asks once", () => {
+    const asks = asksOf(supplied, brief, withAsked([], refs.slice(0, 1), asked));
+    expect(asks[0].asked).toEqual(asked);
+    expect(askedLine(asked, "Australia/Sydney")).toBe("Asked Sun 29 Nov, by email, to Jo Bloggs");
+    expect(toAskBy(asks).map((g) => [g.who, g.asks.length])).toEqual([
+      ["Architect", 2],
+      ["Builder", 1],
+    ]);
+  });
+
+  it("drafts one email of them, numbered with their sheets", () => {
+    const d = askDraft({ asks: [{ q: "Which room gets which rate?", from: "A102" }, { q: "Ducted or split?", from: "" }], number: "3570", site: "1 Test Street", sender: "Sam", business: "Test Air" });
+    expect(d.subject).toBe("Job 3570: two questions, 1 Test Street");
+    expect(d.message).toBe("Hi,\n\nPricing job 3570 at 1 Test Street, we have two questions:\n\n1. Which room gets which rate? (A102)\n\n2. Ducted or split?\n\nThanks,\nSam\nTest Air");
+  });
+
+  it("finds the people on the job's filed emails, newest first, never the business's own", () => {
+    const rows = [
+      { at: "2026-11-10T00:00:00Z", forwarder: "sam@testair.com.au", body: "---------- Forwarded message ---------\nFrom: Jo Bloggs <jo@archi.test>\nTo: sam@testair.com.au\nCc: \"Lee, Pat\" <pat@build.test>, kim@testair.com.au", contact: { first: "Jo", last: "Bloggs", email: "jo@archi.test" } },
+      { at: "2026-11-20T00:00:00Z", forwarder: "sam@testair.com.au", body: "> From: site@build.test", contact: null },
+    ];
+    expect(peopleOfEmails(rows, ["sam@testair.com.au"], "Australia/Sydney")).toEqual([
+      { name: null, email: "site@build.test", role: "On the email of Fri 20 Nov" },
+      { name: "Jo Bloggs", email: "jo@archi.test", role: "On the email of Tue 10 Nov" },
+      { name: "Lee, Pat", email: "pat@build.test", role: "On the email of Tue 10 Nov" },
+    ]);
+    /* a forward from webmail leaves webmail people in */
+    expect(peopleOfEmails([{ at: "2026-11-10T00:00:00Z", forwarder: "sam@gmail.com", body: "From: arch@gmail.com", contact: null }], ["sam@gmail.com"]).map((p) => p.email)).toEqual(["arch@gmail.com"]);
   });
 });

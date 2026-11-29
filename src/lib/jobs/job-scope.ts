@@ -37,6 +37,7 @@
 import { suppliedWords, wholeSentences, type SuppliedScope } from "./supplied-scope";
 import type { StoryEntry } from "@/lib/workboard/job-story";
 import type { JobAsk } from "./job-asks";
+import type { Cover } from "@/lib/quotes/review-covers";
 
 /** One system, area by area: "First floor, front: ducted, a zone per room". */
 export type ScopeSystem = {
@@ -107,6 +108,8 @@ export type JobScopeRead = JobScope & {
   asks?: JobAsk[];
   /** An answer's been saved that the brief hasn't read yet. */
   asksDue?: boolean;
+  /** The supplied fine print as the quote's last check traced it, and when (Asked for, review-covers.ts). */
+  checked?: { at: string; covers: Cover[] } | null;
 };
 
 export type ScopeQuoted = { on: string; version: number };

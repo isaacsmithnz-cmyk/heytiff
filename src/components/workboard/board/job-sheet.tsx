@@ -102,7 +102,8 @@ import { useHydrated } from "@/lib/use-hydrated";
 import { JobPageHead } from "@/components/jobs/job-page-head";
 import { JobOverview } from "@/components/jobs/job-overview";
 import { JobScopeTab } from "@/components/jobs/job-scope-tab";
-import type { AskGiven } from "@/components/jobs/job-asks";
+import type { AskByEmail, AskGiven } from "@/components/jobs/job-asks";
+import { readAskEmail, sendAskEmail } from "@/app/actions/job-asks";
 import type { JobAsk } from "@/lib/jobs/job-asks";
 import { useFitHeight } from "@/components/jobs/use-fit-height";
 import type { EquipmentRow } from "@/lib/stock/stock";
@@ -1132,6 +1133,21 @@ export function JobSheet({
     setErr(res.reason ?? "That didn't save. Try again.");
     return false;
   };
+  /* ASK THE ARCHITECT (join 3, slice 3): one email of a person's open asks,
+     sent only on Send; a manager's, as emailing the job's documents is */
+  const askByEmail: AskByEmail | undefined =
+    manage && cardId
+      ? {
+          load: (who) => readAskEmail(cardId, who).catch(() => null),
+          send: async (who, input) => {
+            const res = await sendAskEmail({ jobId: cardId, who, ...input }).catch(() => ({ ok: false as const, error: "The email didn't send. Try again in a minute." }));
+            if (!res.ok) return res.error;
+            if (alive.current && res.scope) setRecord((cur) => (cur ? { ...cur, scope: res.scope } : cur));
+            onToast(`Sent to ${input.to.join(", ")}`);
+            return null;
+          },
+        }
+      : undefined;
   const answerAsk = async (ask: JobAsk, given: AskGiven): Promise<boolean> => {
     const ok = await keepAnswer(ask, given);
     /* Undo puts back what it said before: the earlier answer, or none */
@@ -2751,6 +2767,7 @@ export function JobSheet({
                 onUndo={undoScope}
                 onLeave={leaveScope}
                 onAnswer={cardId ? answerAsk : undefined}
+                asking={askByEmail}
                 zone={detail?.timezone ?? undefined}
                 onUpdate={
                   cardId

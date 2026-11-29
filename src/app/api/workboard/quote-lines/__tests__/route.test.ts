@@ -65,6 +65,9 @@ jest.mock("@/lib/quotes/review-server", () => ({
   applyReviewFixes: (...a: unknown[]) => (applyReviewFixes as jest.Mock)(...a),
 }));
 
+/* the job's asks (join 3, slice 2): none open unless a test says */
+jest.mock("@/lib/workboard/job-scope-server", () => ({ readJobAsks: async () => [] }));
+
 import { GET, POST } from "../route";
 
 const get = () => GET(new Request("http://x/api/workboard/quote-lines?job=job-1"));

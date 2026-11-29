@@ -503,6 +503,7 @@ export function TiffPanel({
     answers: (Array.isArray(e.body.answers) ? e.body.answers : []) as Answer[],
     deltas: questions[e.id]?.deltas ?? [],
     done: doneOf(e.id),
+    ...(typeof e.body.jobAsk === "string" && e.body.jobAsk ? { jobAsk: e.body.jobAsk } : {}),
   }));
   /* the design's questions first: what's on the quote follows from them */
   const joinKey = new Map(joins.map((j) => [joinAskId(j.id), j.id]));
@@ -518,6 +519,13 @@ export function TiffPanel({
     /* the question goes with your words so she knows which they're to, as the phone sends them */
     const sent = await send(false, `${a.question} ${label}`);
     if (!sent) return;
+    /* one of the job's asks: your words are its answer on the job too (join 3) */
+    if (a.jobAsk && !a.done)
+      void fetch("/api/workboard/job-scope", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ job, askId: a.jobAsk, answer: { text: label } }),
+      }).catch(() => {});
     setMine((m) => ({ ...m, [a.id]: { label, typed: typedHere } }));
     setDrafts((d) => ({ ...d, [a.id]: "" }));
     setChanging(null);

@@ -33,6 +33,8 @@ jest.mock("@/app/actions/job-plans", () => ({ readPlansOnJob: jest.fn(async () =
 jest.mock("@/lib/documents/file-on-job", () => ({ fileOnJob: jest.fn(async () => ({ ok: false, error: "no upload in this test" })) }));
 /* the Activity feed's Add to my notes */
 jest.mock("@/app/actions/my-notes", () => ({ addMyNote: jest.fn(async () => ({ ok: true, id: "my-1" })), deleteMyNote: jest.fn(async () => ({ ok: true })) }));
+/* Ask the architect (join 3, slice 3): its server action, never reached here */
+jest.mock("@/app/actions/job-asks", () => ({ readAskEmail: jest.fn(async () => null), sendAskEmail: jest.fn() }));
 jest.mock("@/app/actions/workboard", () => ({
   readMirrorJob: (...a: unknown[]) => readMirrorJob(...(a as [])),
   readJobRecord: (...a: unknown[]) => readJobRecord(...(a as [])),

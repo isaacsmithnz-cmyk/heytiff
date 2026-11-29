@@ -62,7 +62,16 @@ export type AnswerChange =
 /** An answer's `goOn`: picking it leaves her work to do — a price to look
     up, a part to rebuild — so tapping it starts her turn (Isaac's production
     test, 2026-10-12: "Research them on the web" sat until he typed). */
-export type Question = { question: string; why: string; topic?: string; put?: string; fills?: Fills; answers: { label: string; changes: AnswerChange[]; goOn?: true }[] };
+export type Question = {
+  question: string;
+  why: string;
+  topic?: string;
+  put?: string;
+  fills?: Fills;
+  /** one of the job's asks still open on its To ask, by its id (lib/jobs/job-asks.ts askId): its answer is the job's too */
+  jobAsk?: string;
+  answers: { label: string; changes: AnswerChange[]; goOn?: true }[];
+};
 
 /** A number question's line: the number they type sets its quantity, at
     once with no call to her (answers.ts typedFill). `times`: how many of it
@@ -191,7 +200,8 @@ export function questionOf(raw: unknown): Question | Err {
     })
     .filter((a): a is Question["answers"][number] => a != null);
   const fills = fillsOf(r.fills);
-  return { question, why: str(r.why, 300), topic: str(r.topic, 80), put: str(r.put, 80), ...(fills && answers.length === 0 ? { fills } : {}), answers };
+  const jobAsk = /^ask-[0-9a-z]{1,6}$/.test(str(r.job_ask ?? r.jobAsk, 12)) ? str(r.job_ask ?? r.jobAsk, 12) : "";
+  return { question, why: str(r.why, 300), topic: str(r.topic, 80), put: str(r.put, 80), ...(fills && answers.length === 0 ? { fills } : {}), ...(jobAsk ? { jobAsk } : {}), answers };
 }
 
 function fillsOf(raw: unknown): Fills | null {
@@ -684,6 +694,7 @@ export const SESSION_TOOLS: ToolDef[] = [
         why: { type: "string", description: "What it changes on the quote." },
         topic: { type: "string", description: "A few words for what's asked, as the list shows it once answered: \"Pipe run, indoor to outdoor\"." },
         put: { type: "string", description: "What the quote has for it now, in a few words: \"10 m\". Leave out when nothing's on it yet. On a question about the crew or the hours, it's written from the labour lines for you." },
+        job_ask: { type: "string", description: "When it's one of the job's own asks Read the job lists under Still to ask, its id in square brackets (\"ask-3f2a9c\"): the answer goes on the job's To ask too. Leave out for your own question." },
         fills: {
           type: "object",
           description: "On a question answered with one number, with no answers to tap: the line that number sets. Leave out when the number would change more than one line, or set something other than a quantity.",

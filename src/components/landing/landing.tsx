@@ -1,19 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Chevron, Wordmark } from "@/components/logo";
-import { startStage, type Pose } from "./stage";
+import { startStage } from "./stage";
 
-/* THE FRONT PAGE, for anyone signed out (Isaac, 26 November 2026). After
-   five rounds of mocks he picked the first loud one: "your first loud one
-   was still best", https://claude.ai/artifact/BRVbBq25HzeQk7r46LQaAb. On the
-   ink, Tiff's mark in black chrome in front of a giant HeyTiff, then four
-   parts as you scroll, each a giant word behind the mark and one of the
-   app's own screens in front of it. Two things joined on his word: the
-   boomerang flies the app's own flight ("With app's flight"), and the quote
-   rises from behind a lit horizon ("the horizon one you made was cool too.
-   maybe incorporate", https://claude.ai/artifact/NJJJfbRxAfj1JqSMKx2eww).
+/* THE FRONT PAGE, for anyone signed out. The mock is
+   https://claude.ai/artifact/3EULxmUxfohgv68CXZE8fj (Isaac, 29 November
+   2026), the loud page of 26 November laid out again:
+
+   - THE FIRST SCREEN IS ONE OBJECT ON ONE WORD. On plain black, the mark
+     stands on the crest of a lit horizon, HeyTiff runs across the bottom,
+     whole, and the few words sit at the top ("Just layout don't copy while
+     thing. Use horizon too", "just plain background for now"). One Sign in,
+     at the top right, on every screen ("just one sign In button needed",
+     "sign in top right").
+   - SEVEN PARTS THROUGH A WORKING DAY, each a time, a giant word, and one of
+     the app's screens with made-up work: the real screens where there are
+     ones to show, and Plans in, Checked and Wrap up drawn in the app's style
+     ("add some more features to the page", "make the features bigger").
+     Checked is Tiff's check on the quote's paperwork, never a photo check.
+   - THE FLIGHT is the stage's (./stage): the boomerang waits in her hand
+     until you scroll, then flies one lap of her flight through the parts
+     with the camera on it, and lands home on the last screen.
 
    NO CREATE ACCOUNT. New businesses join by invitation for now ("lock
    create account for now"). Sign-up itself stays open at Auth0: an
@@ -22,39 +32,31 @@ import { startStage, type Pose } from "./stage";
 
    This page sits outside the app's frame and is named as such in
    docs/design.md, under Named exemptions: its type is display type, its
-   ground is the ink, and its mark moves. Every figure on it is made up.
+   ground is the ink, its horizon is lit, and its mark moves. Every name and
+   figure on it is made up.
 
-   THREE LAYERS. The giant words sit under the canvas, so the mark passes in
-   front of them; the screens and the words you read sit over it. Each scene
-   pins one screen while its stretch of the page scrolls past, and sets --p:
-   -1 coming in, 0 in the middle, 1 leaving. */
+   THE MARK IS AT THE BACK. Every word is in front of it ("Any text, it
+   should always be behind it" meant the mark stands behind nothing; it
+   stands in front of the giant words and behind the words you read). Each
+   scene pins its screen while its stretch of the page scrolls past, and
+   sets --p: -1 coming in, 0 in the middle, 1 leaving. */
 
-const SCENES = 6;
-
-const POSES: { wide: Pose[]; narrow: Pose[] } = {
-  wide: [
-    { x: 0, y: 0.09, ry: -0.22, rx: 0.08, s: 1.25 },
-    { x: 0.33, y: 0.27, ry: -0.6, rx: 0.1, s: 0.5 },
-    { x: -0.22, y: 0, ry: 0.75, rx: -0.1, s: 0.95 },
-    { x: 0.22, y: 0, ry: -0.5, rx: 0.25, s: 0.95 },
-    { x: -0.22, y: 0, ry: 0.9, rx: -0.05, s: 0.95 },
-    { x: 0, y: 0.1, ry: Math.PI * 2, rx: 0, s: 1.06 },
-  ],
-  narrow: [
-    { x: 0, y: 0.09, ry: -0.22, rx: 0.08, s: 0.69 },
-    { x: 0.24, y: 0.34, ry: -0.6, rx: 0.1, s: 0.28 },
-    { x: 0, y: 0.13, ry: 0.6, rx: -0.1, s: 0.38 },
-    { x: 0, y: 0.13, ry: -0.5, rx: 0.2, s: 0.38 },
-    { x: 0, y: 0.13, ry: 0.7, rx: 0, s: 0.38 },
-    { x: 0, y: 0.1, ry: Math.PI * 2, rx: 0, s: 0.6 },
-  ],
-};
+/* the phone's layout runs at this width and under */
+const NARROW = 760;
+/* the first screen's horizon crests this far down, wide and narrow */
+const CREST = { wide: 0.6, narrow: 0.7 };
+const FIRST_HEIGHT = 1.7;
+/* each scene's open side for the boomerang (the words on the other), and its hour on the chrome, as palette tokens */
+const SIDES = [0, 1, -1, 1, -1, 1, -1, 1, 0] as const;
+const HOURS = [null, "--yellow", "--blue", "--pink-card", "--orange", "--green", "--orange-card", "--purple-w", null] as const;
 
 const GUTTER: CSSProperties = {
   paddingLeft: "max(24px, env(safe-area-inset-left, 0px))",
   paddingRight: "max(24px, env(safe-area-inset-right, 0px))",
 };
 const DISPLAY: CSSProperties = { letterSpacing: "-0.055em", lineHeight: 0.85 };
+/* words read over the stage carry a dark shadow, so they hold over the lit chrome */
+const OVER_LIGHT: CSSProperties = { textShadow: "0 1px 2px rgba(0,0,0,.6), 0 2px 16px rgba(0,0,0,.7)" };
 
 export function Landing() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -71,7 +73,13 @@ export function Landing() {
       const vh = window.innerHeight, y = window.scrollY;
       for (const el of list) {
         const r = el.getBoundingClientRect(), c = r.top + r.height / 2;
-        el.style.setProperty("--p", reduced ? "0" : clamp((vh / 2 - c) / (r.height / 2 + vh / 2), -1, 1).toFixed(4));
+        const p = clamp((vh / 2 - c) / (r.height / 2 + vh / 2), -1, 1);
+        el.style.setProperty("--p", reduced ? "0" : p.toFixed(4));
+        /* the last screen's design rises from behind the horizon as it arrives */
+        if (el === list[list.length - 1]) {
+          const t = clamp((p + 0.8) / 0.6, 0, 1);
+          el.style.setProperty("--t", reduced ? "1" : (1 - Math.pow(1 - t, 3)).toFixed(4));
+        }
       }
       let i = 0;
       while (i < list.length - 1 && y >= list[i + 1].offsetTop) i++;
@@ -84,7 +92,16 @@ export function Landing() {
 
     let stop: (() => void) | null = null, gone = false;
     if (canvas.current && typeof WebGLRenderingContext !== "undefined") {
-      startStage(canvas.current, { scene: () => at.current, poses: POSES, working: [0.55, SCENES - 1.4], reduced })
+      const css = getComputedStyle(document.documentElement);
+      startStage(canvas.current, {
+        scene: () => at.current,
+        sides: SIDES,
+        lights: HOURS.map((t) => (t ? css.getPropertyValue(t).trim() || null : null)),
+        crest: CREST,
+        firstHeight: FIRST_HEIGHT,
+        narrowAt: NARROW,
+        reduced,
+      })
         .then((s) => {
           if (gone) s?.();
           else if (s) stop = s;
@@ -109,79 +126,100 @@ export function Landing() {
           <Chevron size={26} decorative />
           <Wordmark inkColor="var(--white)" />
         </Link>
-        <SignIn quiet />
+        <SignIn />
       </header>
 
       <main>
-        {/* THE MARK, in front of the word */}
-        <section data-scene={0} className="relative" style={{ height: "170vh" }}>
-          <Under>
+        {/* THE FIRST SCREEN: the mark on the horizon's crest, HeyTiff across the bottom */}
+        <section data-scene={0} className="relative" style={{ height: `${FIRST_HEIGHT * 100}vh` }}>
+          <div className="sticky top-0 z-0 h-screen overflow-hidden [height:100svh] [--crest:60vh] max-[760px]:[--crest:70vh]">
+            <Horizon top="var(--crest)" />
             <p
               aria-hidden="true"
-              className="absolute inset-x-0 top-1/2 m-0 whitespace-nowrap text-center font-bold"
-              style={{ ...DISPLAY, fontSize: "clamp(88px, 23vw, 400px)", transform: "translateY(calc(-50% - 9vh)) scale(calc(1 + var(--p, 0) * .25))" }}
+              className="absolute inset-x-0 m-0 whitespace-nowrap text-center font-bold"
+              style={{ bottom: "max(12px, 1.5vh)", letterSpacing: "-0.06em", lineHeight: 1.24, fontSize: "min(calc((100vw - 48px) / 3.16 * .8), 30vh)" }}
             >
               HeyTiff
             </p>
             {flat ? (
-              <span className="absolute left-1/2 top-[calc(50%-9vh)] w-[min(44vw,300px)] -translate-x-1/2 -translate-y-1/2 text-[var(--white)]">
-                <Chevron size={300} className="h-auto w-full" decorative />
+              <span className="absolute left-1/2 w-[min(36vw,220px)] -translate-x-1/2 -translate-y-full text-[var(--white)]" style={{ top: "var(--crest)" }}>
+                <Chevron size={220} className="h-auto w-full" decorative />
               </span>
             ) : null}
-          </Under>
-          <Over className="flex flex-col items-center justify-end gap-4 text-center" style={{ paddingBottom: "max(10vh, 48px)" }}>
-            <h1 className="m-0 max-w-[440px] text-balance text-base font-semibold md:text-xl">The office for a trade business, with Tiff to run it.</h1>
-            <SignIn />
-            <Invitation />
-          </Over>
+          </div>
+          <div className="sticky top-0 z-[2] -mt-[100vh] h-screen overflow-hidden [height:100svh] [margin-top:-100svh]" style={GUTTER}>
+            <div className="absolute left-1/2 top-[calc(64px+4vh)] flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-4 text-center max-[760px]:top-[calc(64px+2vh)]" style={{ opacity: "calc(1 - max(var(--p, 0), 0) * 2.5)" }}>
+              <h1 className="m-0 text-balance text-xl font-semibold max-[760px]:text-base">The office for a trade business, with Tiff to run it.</h1>
+              <span className="hidden max-[760px]:block">
+                <Invitation />
+              </span>
+            </div>
+            <p className="absolute m-0 text-[13px] font-semibold leading-[18px] text-white/60 max-[760px]:hidden" style={{ top: "calc(64px + 4vh)", left: "max(24px, env(safe-area-inset-left, 0px))", opacity: "calc(1 - max(var(--p, 0), 0) * 2.5)" }}>
+              <b className="block font-semibold text-[var(--white)]">Invitation only</b>
+              New businesses join
+              <br />
+              by invitation for now.
+            </p>
+          </div>
         </section>
 
-        {/* QUOTE IT: the quote rises from behind a lit horizon */}
-        <section data-scene={1} className="relative" style={{ height: "220vh" }}>
-          <Under>
-            <p aria-hidden="true" className="absolute m-0 whitespace-nowrap font-bold" style={{ ...DISPLAY, ...GUTTER, top: "11vh", left: 0, fontSize: "clamp(64px, 13vw, 220px)", transform: "translateX(calc(var(--p, 0) * -24vw))" }}>
-              Quote it.
-            </p>
-          </Under>
-          <Over>
-            <h2 className="m-0 max-w-[520px] text-balance text-base font-semibold md:text-xl" style={{ paddingTop: "calc(11vh + clamp(64px, 13vw, 220px) * .85 + 16px)" }}>
-              Tell Tiff the job. <span className="text-white/60">She prices it from your own book, asks what she can’t tell, and writes the proposal.</span>
-            </h2>
-            <div className="absolute left-1/2 w-[min(920px,92vw)] -translate-x-1/2 [perspective:1400px]" style={{ top: "48svh" }}>
+        <Part i={1} word="Clock on." when="9:00 am" lede={<>Time lands on the job. <span className="text-white/60">Booked against actual, as your team arrives and leaves.</span></>}>
+          <Handset>
+            <Image loading="eager" src="/landing/today.jpg" width={600} height={763} alt="Today on the HeyTiff phone app: the clock, and the day's jobs booked against what actually happened" className="block h-auto w-full rounded-t-[32px]" />
+          </Handset>
+        </Part>
+        <Part i={2} right wide word="Book it." when="11:30 am" lede={<>Every job in one place. <span className="text-white/60">Its site, stage, visits and everything said about it.</span></>}>
+          <Screen wide={{ src: "/landing/job.jpg", w: 1600, h: 840 }} narrow={{ src: "/landing/job-n.jpg", w: 900, h: 745 }} alt="A job in HeyTiff: its stage, the next visit and the activity feed" />
+        </Part>
+        <Part i={3} word="Plans in." when="1:15 pm" lede={<>Send her the plans. <span className="text-white/60">She reads the rooms and their sizes off the drawings.</span></>}>
+          <Plan />
+        </Part>
+        <Part i={4} right wide word="Quote it." when="2:30 pm" lede={<>Tell Tiff the job. <span className="text-white/60">She prices it from your own book and writes the proposal.</span></>}>
+          <Screen wide={{ src: "/landing/quote.jpg", w: 1600, h: 840 }} narrow={{ src: "/landing/quote-n.jpg", w: 900, h: 635 }} alt="A quote in HeyTiff: Tiff's working beside the total, $34,030 ex GST, with units, materials, labour and profit" />
+        </Part>
+        <Part i={5} word="Checked." when="3:10 pm" lede={<>Tiff checks the quote before it goes. <span className="text-white/60">What’s promised on the paper is priced, and every figure matches.</span></>}>
+          <Checked />
+        </Part>
+        <Part i={6} right word="Wrap up." when="5:30 pm" lede={<>Wrap up the day. <span className="text-white/60">Hours, materials and notes in one go, and the team’s time to approve.</span></>}>
+          <WrapUp />
+        </Part>
+        <Part i={7} wide word="Covered." when="7:40 pm" lede={<>Your team and your vans, covered. <span className="text-white/60">Everyone’s details and hours, and every van’s kilometres to its next service.</span></>}>
+          <div className="relative">
+            <Win>
+              <Image loading="eager" src="/landing/staff.jpg" width={1332} height={698} alt="A team member's page in HeyTiff: contact, emergency contact and employment beside the week's hours and activity" className="block h-auto w-full" />
+            </Win>
+            <div className="relative ml-auto mt-[-30%] w-[72%]">
+              <Win>
+                <Image loading="eager" src="/landing/vehicle.jpg" width={1332} height={698} alt="A van's Service tab in HeyTiff: the next service at 215,044 km and the odometer over the last 12 months" className="block h-auto w-full" />
+              </Win>
+            </div>
+          </div>
+        </Part>
+
+        {/* THE LAST SCREEN: the boomerang lands home, and a design rises from behind the horizon */}
+        <section data-scene={8} className="relative" style={{ height: "130vh" }}>
+          <div className="sticky top-0 z-0 h-screen overflow-hidden [height:100svh]" />
+          <div
+            className="sticky top-0 z-[2] -mt-[100vh] flex h-screen flex-col items-center gap-3.5 overflow-hidden pt-[27vh] text-center [--rw:min(640px,88vw,70vh)] [height:100svh] [margin-top:-100svh] max-[760px]:pt-[29vh] max-[760px]:[--rw:94vw] [--rise:48vh] max-[760px]:[--rise:56vh]"
+            style={GUTTER}
+          >
+            <div className="relative z-[3] flex flex-col items-center gap-3.5">
+              <h2 className="m-0 font-bold" style={{ fontSize: "clamp(36px, 6vw, 72px)", lineHeight: 1, letterSpacing: "-0.045em" }}>
+                Tiff’s on.
+              </h2>
+              <SignIn big />
+              <Invitation />
+            </div>
+            <div className="absolute left-1/2 z-[1] w-[var(--rw)] -translate-x-1/2 [perspective:1600px]" style={{ top: "var(--rise)" }}>
               <div
-                className="origin-bottom rounded-2xl shadow-[0_0_0_1px_rgba(255,255,255,.18),0_-10px_60px_rgba(220,224,232,.18)]"
-                style={{ transform: "rotateX(calc(16deg + clamp(0, var(--p, 0) * -2, 1) * 18deg)) translateY(calc(clamp(0, var(--p, 0) * -2, 1) * 60%))" }}
+                className="origin-bottom overflow-hidden rounded-xl bg-[var(--white)] shadow-[0_0_0_1px_rgba(255,255,255,.18),0_-10px_60px_rgba(220,224,232,.18)]"
+                style={{ transform: "rotateX(calc(30deg - 22deg * var(--t, 1))) translateY(calc((1 - var(--t, 1)) * 70%))" }}
               >
-                <QuoteScreen />
+                <Image loading="eager" src="/landing/design.jpg" width={1100} height={680} alt="A house designed in 3D in HeyTiff's Studio, with its units labelled" className="block h-auto w-full" />
               </div>
             </div>
-            <div
-              aria-hidden="true"
-              className="absolute left-1/2 aspect-square w-[240vw] -translate-x-1/2 rounded-full bg-[var(--ink)] shadow-[0_-1px_0_1px_rgba(255,255,255,.95),0_-6px_18px_rgba(255,255,255,.55),0_-40px_120px_rgba(214,218,228,.35),0_-120px_240px_rgba(160,168,184,.18)]"
-              style={{ top: "calc(48svh + 230px)" }}
-            />
-          </Over>
-        </section>
-
-        <Part i={2} word="Book it." right lede={<>Every job and the week ahead. <span className="text-white/60">Who is where, each day.</span></>}>
-          <Week />
-        </Part>
-        <Part i={3} word="Clock on." lede={<>Time lands on the job. <span className="text-white/60">Hours go on as your team arrives and leaves.</span></>}>
-          <Phone />
-        </Part>
-        <Part i={4} word="Covered." right lede={<>Your team’s papers, kept current. <span className="text-white/60">What’s running out is said before it does.</span></>}>
-          <Papers />
-        </Part>
-
-        <section data-scene={5} className="relative" style={{ height: "130vh" }}>
-          <Under>{null}</Under>
-          <Over className="flex flex-col items-center justify-end gap-4 text-center" style={{ paddingBottom: "max(14vh, 64px)" }}>
-            <h2 className="m-0 font-bold" style={{ fontSize: "clamp(40px, 8vw, 96px)", lineHeight: 1, letterSpacing: "-0.045em" }}>
-              Tiff’s on.
-            </h2>
-            <SignIn />
-            <Invitation />
-          </Over>
+            <Horizon top="calc(var(--rise) + var(--rw) * .53)" z="z-[2]" />
+          </div>
         </section>
       </main>
 
@@ -201,22 +239,23 @@ export function Landing() {
 
 /* ---- the layers ---- */
 
-function Under({ children }: { children: ReactNode }) {
-  return <div className="sticky top-0 z-0 h-screen overflow-hidden [height:100svh]">{children}</div>;
-}
-
-function Over({ children, className = "", style }: { children: ReactNode; className?: string; style?: CSSProperties }) {
+/* THE HORIZON: a dark world whose edge is lit, the one light on the page (law 22 keeps the frame's own light gone, not this) */
+function Horizon({ top, z = "" }: { top: string; z?: string }) {
   return (
-    <div className={`sticky top-0 z-[2] -mt-[100vh] h-screen overflow-hidden [height:100svh] [margin-top:-100svh] ${className}`} style={{ ...GUTTER, ...style }}>
-      {children}
+    <div
+      aria-hidden="true"
+      className={`absolute left-1/2 size-[max(240vw,2600px)] -translate-x-1/2 rounded-full bg-[var(--ink)] shadow-[0_-1px_0_1px_rgba(255,255,255,.95),0_-6px_18px_rgba(255,255,255,.55),0_-40px_120px_rgba(214,218,228,.35),0_-120px_240px_rgba(160,168,184,.18)] ${z}`}
+      style={{ top }}
+    >
+      <div className="absolute inset-0 rounded-full bg-[radial-gradient(60%_6%_at_50%_0%,rgba(255,255,255,.22),transparent_70%)]" />
     </div>
   );
 }
 
-function Part({ i, word, lede, right = false, children }: { i: number; word: string; lede: ReactNode; right?: boolean; children: ReactNode }) {
+function Part({ i, word, when, lede, right = false, wide = false, children }: { i: number; word: string; when: string; lede: ReactNode; right?: boolean; wide?: boolean; children: ReactNode }) {
   return (
     <section data-scene={i} className="relative" style={{ height: "200vh" }}>
-      <Under>
+      <div className="sticky top-0 z-0 h-screen overflow-hidden [height:100svh]">
         <p
           aria-hidden="true"
           className={`absolute m-0 whitespace-nowrap font-bold max-[760px]:!bottom-auto max-[760px]:!left-0 max-[760px]:!right-auto max-[760px]:top-[16vh] ${right ? "right-0" : "left-0"}`}
@@ -224,24 +263,28 @@ function Part({ i, word, lede, right = false, children }: { i: number; word: str
         >
           {word}
         </p>
-      </Under>
-      <Over className={`flex items-center max-[760px]:items-end max-[760px]:justify-center max-[760px]:pb-6 ${right ? "justify-end" : ""}`}>
-        <div className="flex w-full max-w-[440px] flex-col gap-4" style={{ transform: "translateY(calc(var(--p, 0) * -10vh))" }}>
-          <h2 className="m-0 text-balance text-base font-semibold md:text-xl">{lede}</h2>
+      </div>
+      <div
+        className={`sticky top-0 z-[2] -mt-[100vh] flex h-screen items-start overflow-hidden pt-[calc(64px+5vh)] [height:100svh] [margin-top:-100svh] max-[760px]:items-end max-[760px]:justify-center max-[760px]:pb-[max(6vh,24px)] max-[760px]:pt-0 ${right ? "justify-end" : ""}`}
+        style={GUTTER}
+      >
+        <div className={`flex flex-col gap-4 ${wide ? "w-[min(900px,60vw)] max-[760px]:w-full" : "w-[min(560px,100%)]"}`} style={{ transform: "translateY(calc(var(--p, 0) * -10vh))" }}>
+          <p className="m-0 -mb-2 text-base font-semibold tabular-nums text-white/60" style={{ textShadow: "0 1px 8px rgba(0,0,0,.8)" }}>
+            {when}
+          </p>
+          <h2 className="m-0 text-balance text-[28px] font-semibold leading-9 max-[760px]:text-xl" style={OVER_LIGHT}>
+            {lede}
+          </h2>
           {children}
         </div>
-      </Over>
+      </div>
     </section>
   );
 }
 
-function SignIn({ quiet = false }: { quiet?: boolean }) {
-  return quiet ? (
-    <a href="/auth/login" className="flex h-9 items-center rounded-[10px] px-4 text-sm font-semibold text-[var(--white)] transition-[background-color] duration-[120ms] hover:bg-white/10">
-      Sign in
-    </a>
-  ) : (
-    <a href="/auth/login" className="flex h-11 items-center rounded-[10px] bg-[var(--blue)] px-6 text-sm font-semibold text-[var(--white)]">
+function SignIn({ big = false }: { big?: boolean }) {
+  return (
+    <a href="/auth/login" className={`flex items-center rounded-[10px] bg-[var(--blue)] text-sm font-semibold text-[var(--white)] ${big ? "h-11 px-6" : "h-9 px-4"}`}>
       Sign in
     </a>
   );
@@ -259,169 +302,139 @@ function FootLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/* ---- the app's own screens, drawn with made-up work ---- */
+/* ---- the app's own screens, with made-up work ---- */
 
-const CARD = "overflow-hidden rounded-2xl bg-[var(--white)] text-[var(--ink)] shadow-[0_12px_32px_rgba(5,5,5,.16)]";
-const ROW = "flex min-h-11 items-center justify-between gap-3 border-t border-[var(--line)] px-4 text-sm";
-const Dot = ({ c }: { c: string }) => <span className="mr-2 inline-block size-2 shrink-0 rounded-full" style={{ background: c }} />;
-const Glyph = () => (
-  <svg width="16" height="16" viewBox="0 0 100 100" aria-hidden="true" className="mt-px shrink-0">
-    <path d="M22 24 L40 24 L62 50 L40 76 L22 76 L44 50 Z" fill="var(--ink)" stroke="var(--ink)" strokeWidth="7" />
-    <path d="M54 24 L72 24 L90 46" fill="none" stroke="var(--grey)" strokeWidth="7" />
-  </svg>
-);
+const CARD = "rounded-2xl bg-[var(--white)] text-base text-[var(--ink)] shadow-[0_12px_32px_rgba(5,5,5,.16)] max-[760px]:text-[15px]";
 
-function QuoteScreen() {
+function Win({ children }: { children: ReactNode }) {
+  return <figure className="m-0 overflow-hidden rounded-xl bg-[var(--white)] shadow-[0_0_0_1px_rgba(255,255,255,.16),0_24px_64px_rgba(0,0,0,.55)]">{children}</figure>;
+}
+
+function Screen({ wide, narrow, alt }: { wide: { src: string; w: number; h: number }; narrow: { src: string; w: number; h: number }; alt: string }) {
   return (
-    <div className={`${CARD} shadow-none`}>
-      <div className="flex items-center gap-3 border-b border-[var(--line)] px-4 py-3">
-        <span className="inline-flex h-7 min-w-11 items-center justify-center rounded-md bg-[var(--orange-card)] px-1.5 text-[13px] font-bold text-[var(--white)]">2860</span>
-        <span className="flex min-w-0 flex-col">
-          <b className="text-sm font-semibold">Priya Shah</b>
-          <span className="text-xs text-[var(--q)]">Ducted, 4 bed, Box Hill</span>
-        </span>
-        <span className="ml-auto flex items-center text-[13px] font-semibold text-[var(--orange-w)]">
-          <Dot c="var(--orange)" />2 to answer
-        </span>
-      </div>
-      <div className="flex gap-4 border-b border-[var(--line)] px-4">
-        <span className="py-2.5 text-[13px] font-semibold text-[var(--orange-w)] shadow-[inset_0_-2px_0_var(--ink)]">Build</span>
-        <span className="py-2.5 text-[13px] font-semibold text-[var(--q)]">Breakdown</span>
-        <span className="py-2.5 text-[13px] font-semibold text-[var(--q)]">Proposal</span>
-      </div>
-      <div className="grid grid-cols-1 gap-3 bg-[var(--soft)] p-3 md:grid-cols-[minmax(0,1fr)_250px]">
-        <div className="hidden min-w-0 flex-col gap-2.5 rounded-xl bg-[var(--white)] p-3 md:flex">
-          <div className="max-w-[88%] self-end rounded-[14px] bg-[var(--bubble-them)] px-3 py-2 text-[13px] leading-[18px]">
-            Ducted for the whole house off the builder’s plans, 5 outlets, zoned upstairs and down.
-          </div>
-          <div className="flex gap-2 text-[13px] leading-[18px]">
-            <Glyph />
-            <span>I read 142 m² over two floors and sized a 14 kW system. Two things I can’t tell from the plans:</span>
-          </div>
-          <div className="flex flex-col gap-1.5 rounded-xl p-2.5 shadow-[inset_0_0_0_1px_var(--edge)]">
-            <b className="text-[13px] font-semibold">Is there 400 mm of roof space over the garage?</b>
-            <span className="text-xs text-[var(--q)]">On the quote now: unit in the garage roof</span>
-            <span className="flex h-9 items-center justify-between rounded-[10px] bg-[var(--blue)] px-3 text-[13px] font-semibold text-[var(--white)]">
-              <span>Yes, room for the unit</span>
-              <span className="font-medium tabular-nums">$0</span>
-            </span>
-            <span className="flex h-9 items-center justify-between rounded-[10px] px-3 text-[13px] font-semibold shadow-[inset_0_0_0_1px_var(--edge)]">
-              <span>No, under the house</span>
-              <span className="font-medium tabular-nums">+$640</span>
-            </span>
-          </div>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2">
-          <div className="rounded-xl bg-[var(--white)] p-3">
-            <div className="flex items-baseline justify-between">
-              <b className="text-[13px] font-semibold">Total ex GST</b>
-              <span className="text-2xl font-bold tabular-nums">$18,940</span>
-            </div>
-            <div className="text-right text-xs text-[var(--q)] tabular-nums">$20,834 inc GST</div>
-            {[
-              ["Units", "$7,980", ""],
-              ["Materials", "$4,310", ""],
-              ["Labour", "$3,420", "38 h"],
-              ["Profit", "$3,230", "22%"],
-            ].map(([k, v, sub]) => (
-              <div key={k} className="flex justify-between border-t border-[var(--line)] py-1.5 text-[13px]">
-                <span>
-                  {k} {sub ? <span className="font-medium text-[var(--q)]">{sub}</span> : null}
-                </span>
-                <span className={`tabular-nums ${k === "Profit" ? "font-semibold text-[var(--green-w)]" : ""}`}>{v}</span>
-              </div>
-            ))}
-          </div>
-          <span className="flex h-11 items-center justify-center rounded-[10px] bg-[var(--blue)] text-sm font-semibold text-[var(--white)]">Answer 2 questions</span>
-        </div>
-      </div>
-    </div>
+    <Win>
+      <Image loading="eager" src={wide.src} width={wide.w} height={wide.h} alt={alt} className="block h-auto w-full max-[760px]:hidden" />
+      <Image loading="eager" src={narrow.src} width={narrow.w} height={narrow.h} alt="" aria-hidden="true" className="hidden h-auto w-full max-[760px]:block" />
+    </Win>
   );
 }
 
-const BOOKINGS: Array<{ n: string; who: string; at: string; when: string; c: string; i: number }> = [
-  { n: "2841", who: "Lena Ortiz", at: "Kellyville", when: "7:30", c: "var(--green-w)", i: 0 },
-  { n: "2841", who: "Lena Ortiz", at: "Kellyville", when: "7:30", c: "var(--green-w)", i: 1 },
-  { n: "2856", who: "Northgate", at: "Castle Hill", when: "8:00", c: "var(--purple-w)", i: 2 },
-  { n: "2860", who: "Priya Shah", at: "Box Hill", when: "Quote 9:00", c: "var(--orange-card)", i: 1 },
-  { n: "2849", who: "Ridge St", at: "Rouse Hill", when: "7:00", c: "var(--pink-card)", i: 2 },
-  { n: "2849", who: "Ridge St", at: "Rouse Hill", when: "7:00", c: "var(--pink-card)", i: 3 },
-];
-
-function Week() {
+/* the phone in its frame, faded at the foot, as the Today screen is cropped */
+function Handset({ children, whole = false }: { children: ReactNode; whole?: boolean }) {
   return (
-    <div className={`${CARD} grid grid-cols-3 gap-2 p-3`}>
-      {["Mon 30", "Tue 1", "Wed 2"].map((d) => (
-        <span key={d} className="text-xs font-medium text-[var(--q)]">{d}</span>
-      ))}
-      {BOOKINGS.map((b, k) => (
-        <div
-          key={k}
-          className="flex min-w-0 gap-1.5 rounded-[10px] bg-[var(--white)] p-1.5"
-          style={{ boxShadow: `inset 0 0 0 1px ${b.c}`, transform: `translateY(calc(clamp(0, var(--p, 0) * -1.6 - .1, 1) * ${b.i * 36 + 48}px))` }}
-        >
-          <span className="self-start rounded-md px-1 py-0.5 text-xs font-bold tabular-nums text-[var(--white)]" style={{ background: b.c }}>{b.n}</span>
-          <span className="min-w-0 text-xs">
-            <b className="block font-semibold">{b.who}</b>
-            <span className="block text-[var(--q)]">{b.at}</span>
-            <span className="block text-[var(--q)]">{b.when}</span>
-          </span>
-        </div>
-      ))}
-    </div>
+    <figure
+      className={`m-0 w-[min(340px,100%)] rounded-[40px] bg-[#141518] px-2 pt-2 shadow-[0_0_0_1px_rgba(255,255,255,.14),0_24px_64px_rgba(0,0,0,.55)] max-[760px]:w-[min(250px,64vw)] ${whole ? "pb-2" : "[mask-image:linear-gradient(#000_78%,transparent)]"}`}
+    >
+      {children}
+    </figure>
   );
 }
 
-function Phone() {
+/* PLANS IN: the ground floor as the Studio draws it, ink on paper, each room read with its size */
+function Plan() {
+  const rooms: Array<[string, string, number, number]> = [
+    ["Living", "6.2 × 4.8 m", 140, 92],
+    ["Kitchen", "4.1 × 3.2 m", 340, 92],
+    ["Bath", "2.4 × 2.1", 460, 66],
+    ["Bed 1", "3.9 × 3.6 m", 110, 222],
+    ["Bed 2", "3.4 × 3.1 m", 280, 222],
+    ["Laundry", "2.6 × 2.0", 430, 212],
+  ];
   return (
-    <div className="flex w-full max-w-[280px] flex-col gap-3 rounded-[40px] bg-[var(--white)] p-3 text-[var(--ink)] shadow-[0_12px_32px_rgba(5,5,5,.16)] max-[760px]:max-w-none">
-      <div className="flex justify-between rounded-t-[26px] bg-[var(--ink)] px-4 py-3 text-[13px] font-semibold text-[var(--white)]">
-        <span>Today</span>
-        <span>Tue 1 Dec</span>
+    <figure className={`${CARD} m-0 px-4 pb-3 pt-4`}>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <b className="font-semibold">Ground floor</b>
+        <span className="text-sm font-medium text-[var(--q)]">Read from A-101, Ashgrove, Lot 12</span>
       </div>
-      <div className="flex h-11 items-center justify-between rounded-[10px] bg-[var(--green-w)] px-4 font-semibold tabular-nums text-[var(--white)]">
-        <span>Clock off</span>
-        <span>7:26</span>
-      </div>
-      <div className="flex flex-col gap-0.5 px-1">
-        <b className="text-base font-semibold">2849 Ridge St Homes</b>
-        <span className="text-[13px] text-[var(--q)]">Rough-in, Rouse Hill</span>
-      </div>
-      <div className="flex flex-col px-1 pb-2 text-sm tabular-nums">
-        {[
-          ["Arrived", "7:04", false],
-          ["Left", "12:40", false],
-          ["On 2849", "5.6 h", true],
-        ].map(([k, v, b]) => (
-          <div key={k as string} className={`flex justify-between gap-3 border-t border-[var(--line)] py-2 ${b ? "font-semibold" : ""}`}>
-            <span>{k}</span>
-            <span>{v}</span>
+      <svg viewBox="0 0 520 300" role="img" aria-label="A ground floor plan with six rooms and their sizes" className="block h-auto w-full overflow-visible">
+        <g stroke="var(--q)" strokeWidth="1">
+          <line x1="20" y1="8" x2="500" y2="8" />
+          <line x1="20" y1="3" x2="20" y2="13" />
+          <line x1="500" y1="3" x2="500" y2="13" />
+        </g>
+        <text x="260" y="0" textAnchor="middle" fontSize="12" fill="var(--q)">11.8 m</text>
+        <rect x="20" y="20" width="480" height="260" fill="none" stroke="var(--ink)" strokeWidth="6" />
+        <path d="M260 20V90M260 118V170M20 170H90M118 170H260H330M358 170H500M200 170V280M360 170V280M420 20V64M420 92V120H500M360 120H420" fill="none" stroke="var(--ink)" strokeWidth="3" />
+        <path d="M260 90a28 28 0 0 1 0 28M90 170a28 28 0 0 0 28 0M330 170a28 28 0 0 0 28 0M420 64a28 28 0 0 1 0 28" fill="none" stroke="var(--q)" strokeWidth="1.5" />
+        {rooms.map(([name, sz, x, y]) => (
+          <g key={name}>
+            <text x={x} y={y} textAnchor="middle" fontSize="15" fontWeight="600" fill="var(--ink)">{name}</text>
+            <text x={x} y={y + 18} textAnchor="middle" fontSize="12" fontWeight="500" fill="var(--blue)">{sz}</text>
+          </g>
+        ))}
+      </svg>
+    </figure>
+  );
+}
+
+/* CHECKED: the proposal with Tiff's two marks on it, and what she says */
+function Checked() {
+  /* the last two lines stay off a phone, so the paper fits under its words */
+  const lines: Array<[string, string, boolean, boolean]> = [
+    ["Living, ducted unit, 7.1 kW", "8.0 kW priced", true, false],
+    ["Bed 1, ceiling cassette", "$2,940.00", false, false],
+    ["Bed 2, ceiling cassette", "Not priced", true, false],
+    ["Studio, wall split", "$1,860.00", false, true],
+    ["Exhaust fans, 3", "$870.00", false, true],
+  ];
+  return (
+    <div className={`${CARD} overflow-hidden`}>
+      <div className="px-4 pt-4">
+        <div className="mb-2 flex items-baseline justify-between gap-3">
+          <b className="font-semibold">Proposal</b>
+          <span className="text-sm font-medium text-[var(--q)]">Ashgrove, Lot 12</span>
+        </div>
+        {lines.map(([what, figure, flag, wideOnly]) => (
+          <div key={what} className={`flex justify-between gap-3 border-t border-[var(--line)] py-2.5 ${flag ? "pl-3 shadow-[inset_3px_0_0_var(--orange)]" : ""} ${wideOnly ? "max-[760px]:hidden" : ""}`}>
+            <span>{what}</span>
+            <span className={`tabular-nums ${flag ? "font-semibold text-[var(--orange-w)]" : ""}`}>{figure}</span>
           </div>
         ))}
       </div>
+      <div className="mt-1 flex items-start gap-3 bg-[#141518] px-4 py-3.5">
+        <Chevron size={24} className="mt-0.5 shrink-0 text-[var(--white)]" decorative />
+        <p className="m-0 text-[15px] leading-[22px] text-white/60">
+          <b className="font-semibold text-[var(--white)]">Two to fix before it goes.</b> Bed 2’s cassette is on the paper but not priced, and the living unit says 7.1 kW where 8.0 kW is priced. The other 24 lines match.
+        </p>
+      </div>
     </div>
   );
 }
 
-function Papers() {
-  const rows: Array<[string, string, string, string, string]> = [
-    ["Sam Reid", "Refrigerant licence", "Current", "var(--green)", "var(--green-w)"],
-    ["Jo Mills", "Heights", "12 days", "var(--orange)", "var(--orange-w)"],
-    ["Van 2", "Registration", "Current", "var(--green)", "var(--green-w)"],
+/* WRAP UP: the phone's end of the day, each person's hours as a bar */
+function WrapUp() {
+  const team: Array<[string, string, number]> = [
+    ["Sam Reid", "8h 12m", 82],
+    ["Jo Mills", "7h 58m", 80],
   ];
   return (
-    <div className={`${CARD} flex flex-col`}>
-      {rows.map(([who, what, state, dot, word], k) => (
-        <div key={who} className={`${ROW} ${k === 0 ? "border-t-0" : ""}`}>
-          <span>
-            <b className="font-semibold">{who}</b> <span className="text-[13px] font-medium text-[var(--q)]">{what}</span>
-          </span>
-          <span className="flex items-center whitespace-nowrap font-semibold" style={{ color: word }}>
-            <Dot c={dot} />
-            {state}
-          </span>
+    <Handset whole>
+      <div className="flex flex-col gap-2.5 rounded-[32px] bg-[var(--white)] px-4 pb-4 pt-5 text-[var(--ink)] max-[760px]:gap-2 max-[760px]:px-3.5 max-[760px]:pt-4">
+        <div className="flex flex-col">
+          <span className="text-sm font-medium text-[var(--q)]">Friday</span>
+          <b className="text-[22px] leading-7">Wrap up</b>
         </div>
-      ))}
-    </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="whitespace-nowrap text-[32px] font-bold leading-10 tabular-nums max-[760px]:text-[26px] max-[760px]:leading-8">16h 10m</span>
+          <span className="text-sm font-medium text-[var(--q)]">2 on, Ashgrove</span>
+        </div>
+        {team.map(([who, hours, share]) => (
+          <div key={who}>
+            <span className="flex justify-between text-sm">
+              <b className="font-semibold">{who}</b>
+              <span className="tabular-nums">{hours}</span>
+            </span>
+            <i className="mt-1 block h-2 rounded bg-[var(--green-w)]" style={{ width: `${share}%` }} />
+          </div>
+        ))}
+        <span className="mt-1 text-xs font-semibold text-[var(--q)] max-[760px]:hidden">Materials</span>
+        <div className="flex flex-wrap gap-1.5 max-[760px]:hidden">
+          {["20 m pair coil", "Isolator", "3 m duct"].map((m) => (
+            <span key={m} className="rounded-full bg-[var(--bubble-them)] px-2.5 py-1 text-[13px] leading-[18px]">{m}</span>
+          ))}
+        </div>
+        <span className="mt-1 flex h-11 items-center justify-center rounded-[10px] bg-[var(--blue)] font-semibold text-[var(--white)]">Approve hours</span>
+      </div>
+    </Handset>
   );
 }

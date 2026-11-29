@@ -11,8 +11,8 @@ import { ConfirmDialog } from "@/components/parts/dialog";
 import { Field, TextInput } from "@/components/parts/field";
 import { Fade } from "@/components/parts/fade";
 import { Menu, type MenuItem } from "@/components/parts/menu";
+import type { WorksAs } from "@/lib/schedule/who-works";
 import { Dot, StateWord } from "@/components/parts/state";
-import { Switch } from "@/components/parts/tick";
 import { SectionTabs, type TabItem } from "@/components/parts/tabs";
 import { TimeField } from "@/components/parts/time-field";
 import { WindowsContext } from "@/components/records/records-context";
@@ -129,8 +129,9 @@ export type PersonPageData = {
   /** null on your own page: notes are written about someone */
   notes: { notes: string | null } | null;
   week: WeekFacts;
-  /** the Schedule's crew row, read with `workboard`; null when not linked */
-  crew: { staffUuid: string; included: boolean; dailyMinutes: number } | null;
+  /** the Schedule's crew row, read with `workboard`; null when not linked.
+      `works` is what their Status and Employment type make them there. */
+  crew: { staffUuid: string; included: boolean; dailyMinutes: number; works: WorksAs } | null;
   canManageCrew: boolean;
   linkedToSm8: boolean;
   /** the reader has `workboard`, so the crew row is theirs to read */
@@ -212,7 +213,6 @@ function NormalWeek({
   const [days, setDays] = useState<number[]>(week.days);
   const [busy, startSave] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [counted, setCounted] = useState(crew?.included ?? false);
   const [daily, setDaily] = useState(crew?.dailyMinutes ?? 480);
 
   const save = (s: string | null, e: string | null, d: number[] | null) => {
@@ -225,18 +225,16 @@ function NormalWeek({
     });
   };
 
-  /* A switch saves itself (rule 32). Only this person's row is written; the
-     action takes the crew editor's own shape and gate. */
+  /* The hours a day save themselves (rule 32). Only this person's row is
+     written; the action takes the crew editor's own shape and gate. */
   const saveCrew = (included: boolean, dailyMinutes: number) => {
     if (!crew) return;
-    const was = { included: counted, dailyMinutes: daily };
-    setCounted(included);
+    const was = { dailyMinutes: daily };
     setDaily(dailyMinutes);
     setError(null);
     startSave(async () => {
       const res = await setScheduleCapacity([{ staffUuid: crew.staffUuid, included, dailyMinutes }]);
       if (res.ok) return router.refresh();
-      setCounted(was.included);
       setDaily(was.dailyMinutes);
       setError(res.error);
     });
@@ -313,15 +311,21 @@ function NormalWeek({
           </p>
         </>
       )}
+      {/* WHETHER THEY COUNT IS WHAT THEY ARE (Isaac, 29 November 2026: "fix it
+          so one setting fixes all, including timesheets"): Status and
+          Employment type, under Details, say it for the Schedule as they do
+          for the timesheet; here it's said, with the hours a day they count for */}
       {showCrew &&
         (crew ? (
+          crew.works.kind !== "team" ? (
+            <p className="tm2-sub">
+              {crew.works.kind === "gone"
+                ? "Inactive: not on the Schedule or counted toward a day, and no timesheet."
+                : "Only on the Schedule on a day they're booked, and not counted toward a day: a casual or a subcontractor isn't expected."}
+            </p>
+          ) : (
           <div className="tm2-crew">
-            <Switch
-              checked={counted}
-              disabled={!canManageCrew || busy}
-              onChange={(on) => saveCrew(on, daily)}
-              label="Counts toward the schedule"
-            />
+            <span className="tm2-sub">{crew.works.days.length === 0 ? "On the Schedule only on a day they're booked: no set days." : "On the Schedule and counted toward the day, on their working days"}</span>
             {canManageCrew ? (
               <Chooser
                 aria-label={`Hours a day ${name} counts for`}
@@ -329,13 +333,14 @@ function NormalWeek({
                 size={32}
                 options={dailyOptions}
                 value={String(daily)}
-                disabled={busy || !counted}
-                onChange={(v) => saveCrew(counted, Number(v))}
+                disabled={busy}
+                onChange={(v) => saveCrew(true, Number(v))}
               />
             ) : (
               <span className="tm2-sub">{hrs(daily / 60)} hours a day</span>
             )}
           </div>
+          )
         ) : (
           !linked && <p className="tm2-sub">Not linked to anyone in ServiceM8, so the Schedule can&apos;t count them yet.</p>
         ))}

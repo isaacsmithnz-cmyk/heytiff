@@ -20,7 +20,8 @@ import {
   type DayBlock,
   type PersonRow,
 } from "../board";
-import { readScheduleParams, withEveryone } from "../schedule-page-query";
+import { notWorking, readScheduleParams, withEveryone } from "../schedule-page-query";
+import { worksAs } from "../who-works";
 import type { SchedulePayload } from "@/lib/workboard/schedule-query";
 
 jest.mock("@/lib/auth0", () => ({ auth0: { getSession: jest.fn() } }));
@@ -32,6 +33,7 @@ jest.mock("@/lib/workboard/query", () => ({ getSm8Timezone: jest.fn() }));
 jest.mock("@/lib/workboard/capacity-query", () => ({ loadCapacityWindow: jest.fn() }));
 jest.mock("@/lib/team/regular-days-off-query", () => ({ readRegularDaysOff: jest.fn(), sm8StaffByProfile: jest.fn() }));
 jest.mock("@/lib/calendar/query", () => ({ calendarEventsInSpan: jest.fn(), noticeEventsInSpan: jest.fn() }));
+jest.mock("@/lib/schedule/who-works-query", () => ({ readWhoWorks: jest.fn(), readCountedSwitch: jest.fn() }));
 
 const blk = (startMin: number, endMin: number, over: Partial<DayBlock> = {}): DayBlock => ({
   key: `${startMin}`,
@@ -301,3 +303,26 @@ describe("people whose board is the same share a column or a row (the calendar, 
     expect(firstNames(["Ava Fake", "Ben Fake"])).toBe("Ava and Ben");
   });
 });
+
+/* a part-timer's day off in the week says so, never Free (Isaac, 29 November 2026: "there are staff here that are in active or contractors/part time") */
+describe("notWorking", () => {
+  const who = new Map([
+    ["part", worksAs({ employment_type: "Part-time", work_days: [0, 1] }, [0, 1, 2, 3, 4])],
+    ["full", worksAs({ employment_type: "Full-time" }, [0, 1, 2, 3, 4])],
+  ]);
+  const people = [{ uuid: "PART" }, { uuid: "full" }, { uuid: "unlinked" }];
+  const day = (dayISO: string, booked: string[] = []): SchedulePayload =>
+    ({ dayISO, activities: booked.map((u) => ({ uuid: `a-${u}`, jobUuid: "j", staffUuid: u, start: `${dayISO} 07:00:00`, end: `${dayISO} 09:00:00`, wasScheduled: 1 })), staff: [], jobs: [], onSite: [], addresses: {} }) as unknown as SchedulePayload;
+
+  it("marks a team member's day that isn't one of theirs as a whole day Not working", () => {
+    expect(notWorking(day("2026-11-30"), people, who)).toEqual([]);
+    expect(notWorking(day("2026-12-02"), people, who)).toEqual([
+      { uuid: "notworking-part-2026-12-02", staffUuid: "PART", name: "Not working", start: "2026-12-02 00:00:00", end: "2026-12-03 00:00:00" },
+    ]);
+  });
+
+  it("not where they're booked that day, and never someone with no page", () => {
+    expect(notWorking(day("2026-12-02", ["part"]), people, who)).toEqual([]);
+  });
+});
+

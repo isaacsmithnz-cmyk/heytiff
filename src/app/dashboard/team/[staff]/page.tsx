@@ -21,6 +21,7 @@ import { signPhotoUrl } from "@/lib/staff/photo";
 import { getPaySettings, shiftDefaultsFor } from "@/lib/timepay/query";
 import { derivedDayHours, normalHours, rosteredWeekHours } from "@/components/timepay/logic";
 import { classifyEmployment } from "@/lib/staff/employment";
+import { worksAs } from "@/lib/schedule/who-works";
 import { balancesFor } from "@/lib/timepay/leave-query";
 import { balanceView, type BalanceKind } from "@/lib/timepay/leave";
 import { sm8StaffLinkMap } from "@/lib/integrations/links";
@@ -148,9 +149,11 @@ export default async function StaffPersonPage({
 
   /* The Schedule's crew row: ServiceM8's uuid for this person, through their link. */
   const sm8Uuid = [...links.entries()].find(([, profileId]) => profileId === staffId)?.[0] ?? null;
-  const crew = workboard && sm8Uuid ? { ...(await capacityRowFor(orgId, sm8Uuid)), staffUuid: sm8Uuid } : null;
-
   const own = { hours: defaults.hours.get(staffId), workDays: defaults.workDays.get(staffId) };
+  /* whether they count is their Status and Employment type, with their
+     Normal week's days (lib/schedule/who-works): one setting, here */
+  const works = worksAs({ status: profile.status as string | null | undefined, employment_type: profile.employment_type as string | null | undefined, work_days: own.workDays ?? null }, settings.workDays);
+  const crew = workboard && sm8Uuid ? { ...(await capacityRowFor(orgId, sm8Uuid)), staffUuid: sm8Uuid, works } : null;
   const hours = normalHours(settings, own.hours);
   const employment = classifyEmployment(profile.employment_type as string | null | undefined);
 

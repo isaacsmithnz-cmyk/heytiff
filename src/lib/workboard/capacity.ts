@@ -45,6 +45,9 @@ export type CapacityAllocation = {
   included: boolean;
   /** What this person typically does in a working day. */
   dailyMinutes: number;
+  /** Their working days, Monday 0, where their page says (lib/schedule/
+      who-works): a part-timer counts only on theirs. Absent, every working day. */
+  days?: number[];
 };
 
 /** What one day of the month says. */
@@ -121,8 +124,10 @@ export function capacityForDay(
   offMinutes?: (staffUuid: string) => number,
 ): number {
   if (!isWorkingDayISO(dayISO)) return 0;
+  const dow = dowOfISO(dayISO);
   return allocation.reduce((s, a) => {
     if (!a.included) return s;
+    if (a.days && !a.days.includes(dow)) return s;
     const day = Math.max(0, a.dailyMinutes);
     return s + day - Math.min(day, Math.max(0, offMinutes?.(a.staffUuid) ?? 0));
   }, 0);

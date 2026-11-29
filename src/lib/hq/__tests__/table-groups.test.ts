@@ -61,9 +61,9 @@ describe("TABLE_GROUPS — registry drift guard", () => {
     expect([...grouped].sort()).toEqual([...sectionFields(section)].sort());
   });
 
-  it("matches the known section totals (indoor 22 / outdoor 28 / pairs 6)", () => {
+  it("matches the known section totals (indoor 22 / outdoor 30 / pairs 6)", () => {
     expect(sectionFields("indoor_units")).toHaveLength(22);
-    expect(sectionFields("outdoor_units")).toHaveLength(28); // +mca_a, +breaker_a, +min_cable_mm2
+    expect(sectionFields("outdoor_units")).toHaveLength(30); // +mca_a, +breaker_a, +min_cable_mm2, +sound_cool_dba, +sound_heat_dba
     expect(sectionFields("pair_tables")).toHaveLength(6);
     // sanity: derived from the same registry the editor validates against
     expect(EDITABLE_FIELDS.some((f) => f.type === "tags")).toBe(true);

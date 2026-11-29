@@ -644,9 +644,17 @@ export interface OutdoorUnit {
   width_mm?: number;
   depth_mm?: number;
   height_mm?: number;
-  /** SPL dBA — same convention as IndoorUnit: single published figure → high only */
+  /** SPL dBA across fan speeds (Lo, Hi), or a quiet mode and rated — what
+      the book says; a single figure → high only, as IndoorUnit */
   sound_low_dba?: number;
   sound_high_dba?: number;
+  /** SPL dBA by mode, where the book gives the outdoor unit's sound in
+      cooling and in heating (Mitsubishi Electric's ducted brochure, "Out"
+      under Cooling and under Heating). Never put in sound_low/high: a
+      cooling and heating pair is not a Lo and Hi fan (Isaac, 29 November
+      2026, on 3569: the PUZ-ZM140's 50 and 52 were said as fan speeds) */
+  sound_cool_dba?: number;
+  sound_heat_dba?: number;
   weight_kg?: number;
   provenance: Provenance;
 }

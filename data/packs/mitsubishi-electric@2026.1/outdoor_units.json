@@ -275,8 +275,8 @@
     "depth_mm": 285,
     "height_mm": 714,
     "weight_kg": 41,
-    "sound_low_dba": 48,
-    "sound_high_dba": 49,
+    "sound_cool_dba": 48,
+    "sound_heat_dba": 49,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -303,8 +303,8 @@
     "depth_mm": 330,
     "height_mm": 880,
     "weight_kg": 54,
-    "sound_low_dba": 49,
-    "sound_high_dba": 51,
+    "sound_cool_dba": 49,
+    "sound_heat_dba": 51,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -331,8 +331,8 @@
     "depth_mm": 330,
     "height_mm": 880,
     "weight_kg": 55,
-    "sound_low_dba": 49,
-    "sound_high_dba": 51,
+    "sound_cool_dba": 49,
+    "sound_heat_dba": 51,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -361,8 +361,8 @@
     "depth_mm": 330,
     "height_mm": 981,
     "weight_kg": 76,
-    "sound_low_dba": 52,
-    "sound_high_dba": 54,
+    "sound_cool_dba": 52,
+    "sound_heat_dba": 54,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -390,8 +390,8 @@
     "depth_mm": 330,
     "height_mm": 981,
     "weight_kg": 84,
-    "sound_low_dba": 54,
-    "sound_high_dba": 56,
+    "sound_cool_dba": 54,
+    "sound_heat_dba": 56,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -419,8 +419,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 99,
-    "sound_low_dba": 53,
-    "sound_high_dba": 54,
+    "sound_cool_dba": 53,
+    "sound_heat_dba": 54,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -448,8 +448,8 @@
     "depth_mm": 330,
     "height_mm": 943,
     "weight_kg": 70,
-    "sound_low_dba": 47,
-    "sound_high_dba": 51,
+    "sound_cool_dba": 47,
+    "sound_heat_dba": 51,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -477,8 +477,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 114,
-    "sound_low_dba": 49,
-    "sound_high_dba": 51,
+    "sound_cool_dba": 49,
+    "sound_heat_dba": 51,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -506,8 +506,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 114,
-    "sound_low_dba": 50,
-    "sound_high_dba": 52,
+    "sound_cool_dba": 50,
+    "sound_heat_dba": 52,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -535,8 +535,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 114,
-    "sound_low_dba": 50,
-    "sound_high_dba": 52,
+    "sound_cool_dba": 50,
+    "sound_heat_dba": 52,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -564,8 +564,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 116,
-    "sound_low_dba": 49,
-    "sound_high_dba": 51,
+    "sound_cool_dba": 49,
+    "sound_heat_dba": 51,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -593,8 +593,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 116,
-    "sound_low_dba": 50,
-    "sound_high_dba": 52,
+    "sound_cool_dba": 50,
+    "sound_heat_dba": 52,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -622,8 +622,8 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 116,
-    "sound_low_dba": 50,
-    "sound_high_dba": 52,
+    "sound_cool_dba": 50,
+    "sound_heat_dba": 52,
     "provenance": {
       "kind": "extracted",
       "source": "M-P Series (Mr Slim) Data Book; sound/power: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au), pp. 24-26",
@@ -650,11 +650,13 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 115,
+    "sound_cool_dba": 58,
+    "sound_heat_dba": 59,
     "provenance": {
       "kind": "extracted",
-      "source": "M-P Series (Mr Slim) Data Book",
+      "source": "M-P Series (Mr Slim) Data Book; sound: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au)",
       "edition": "M-P0922 (2024)",
-      "page": "A-89, A-227; LC Flyer 2023 p.4"
+      "page": "A-89, A-227; LC Flyer 2023 p.4; AU Ducted Brochure 2024 p.28 (sound, Out under Cooling and Heating)"
     },
     "max_amps_a": 29.36,
     "power_supply": "230 V, Single-phase, 50 Hz"
@@ -677,11 +679,13 @@
     "depth_mm": 330,
     "height_mm": 1338,
     "weight_kg": 116,
+    "sound_cool_dba": 58,
+    "sound_heat_dba": 59,
     "provenance": {
       "kind": "extracted",
-      "source": "M-P Series (Mr Slim) Data Book",
+      "source": "M-P Series (Mr Slim) Data Book; sound: Ducted Air Conditioning Brochure 2024 (mitsubishielectric.com.au)",
       "edition": "M-P0922 (2024)",
-      "page": "A-90, A-227; LC Flyer 2023 p.4"
+      "page": "A-90, A-227; LC Flyer 2023 p.4; AU Ducted Brochure 2024 p.28 (sound, Out under Cooling and Heating)"
     },
     "max_amps_a": 10.56,
     "power_supply": "400 V, Three-phase, 50 Hz"

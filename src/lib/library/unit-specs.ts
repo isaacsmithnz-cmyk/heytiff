@@ -62,6 +62,9 @@ const FORM: Record<string, string> = {
 const kw = (n: number) => `${Math.round(n * 10) / 10} kW`;
 const mm = (n: number) => `${Math.round(n * 100) / 100}`;
 const phaseWord = (p: string | undefined) => (p === "3" ? "Three phase" : p === "1" ? "Single phase" : null);
+/** an outdoor unit's sound in cooling and in heating: "50 dBA cooling, 52 dBA heating" */
+const modeSoundWord = (cool?: number, heat?: number) =>
+  cool != null && heat != null ? `${cool} dBA cooling, ${heat} dBA heating` : heat != null ? `${heat} dBA heating` : cool != null ? `${cool} dBA cooling` : null;
 const soundWord = (lo?: number, hi?: number) => (lo != null && hi != null && lo !== hi ? `${lo} to ${hi} dBA` : hi != null ? `${hi} dBA` : lo != null ? `${lo} dBA` : null);
 const sourceWord = (p: { source: string; edition?: string; page?: string } | undefined) =>
   p && p.source && p.source !== "legacy-ductr" ? [p.source, p.edition, p.page ? `p. ${p.page}` : null].filter(Boolean).join(", ") : null;
@@ -85,7 +88,7 @@ function outdoor(u: OutdoorUnit, brand: string): UnitSpec {
     indoorUnits: u.max_idus != null ? `Up to ${u.max_idus}${ratio}` : u.ports != null ? `${u.ports} ports` : null,
     size: `${u.width_mm} x ${u.depth_mm} x ${u.height_mm} mm`,
     weight: u.weight_kg != null ? `${u.weight_kg} kg` : null,
-    sound: soundWord(u.sound_low_dba, u.sound_high_dba),
+    sound: modeSoundWord(u.sound_cool_dba, u.sound_heat_dba) ?? soundWord(u.sound_low_dba, u.sound_high_dba),
     refrigerant: u.precharged_kg != null ? `${u.refrigerant}, ${u.precharged_kg} kg in it` : u.refrigerant,
     source: sourceWord(u.provenance),
   };

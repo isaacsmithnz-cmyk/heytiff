@@ -106,6 +106,8 @@ The largest section. One row per model.
 | VRF only: `ratio_max_pct_by_heads: [{ min_heads, max_pct }]` | O | a lower top once the system has `min_heads` heads or more (the lowest tier reached wins). MHI KX Micro (R32 VRF brochure Mar 2026, folio 25: "When connecting 9 units or more … 5HP : 110% or less, 6HP : 100% or less") → FDC140 `[{ min_heads: 9, max_pct: 110 }]`, FDCA155 `[{ min_heads: 9, max_pct: 100 }]`. Over it is red, saying the head count. The load ceiling (the most an outdoor can ever carry) stays `ratio_max_pct`: fewer, bigger heads still reach it. Absent = no effect |
 | `pipe_table_ref` | **R** for multi/VRF | → §6 — *this is the cross-reference the sizing engine follows* |
 | `width_mm`, `depth_mm`, `height_mm`, `weight_kg` | **R**/O | Footprint R |
+| `sound_low_dba`, `sound_high_dba` | O | Across fan speeds (Lo, Hi), or quiet mode and rated (Actron Air) — as the book says. One figure → `sound_high_dba` only |
+| `sound_cool_dba`, `sound_heat_dba` | O | By mode, where the book gives the outdoor's sound in cooling and in heating (Mitsubishi Electric's ducted brochure: "Out" under Cooling and under Heating). Never in `sound_low/high`: a cooling and heating pair is not a Lo and Hi fan |
 | `provenance` | **R** | |
 
 ### 4. `pair_tables` (split 1:1)

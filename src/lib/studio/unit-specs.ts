@@ -35,6 +35,14 @@ export function formatSoundRange(low?: number, high?: number): string {
   return v != null ? `${v} dBA` : "—";
 }
 
+/** An outdoor unit's sound by mode: "50 cool, 52 heat dBA" · one → "52 dBA" ·
+    null with neither, so the fan-speed figures stand */
+export function formatModeSound(cool?: number, heat?: number): string | null {
+  if (cool != null && heat != null) return cool === heat ? `${cool} dBA` : `${cool} cool, ${heat} heat dBA`;
+  const v = heat ?? cool;
+  return v != null ? `${v} dBA` : null;
+}
+
 export interface UnitSpec {
   id: string;
   /** which unit the value describes — indoor, outdoor, or the pairing */
@@ -209,8 +217,10 @@ export const UNIT_SPECS: UnitSpec[] = [
     header: "Sound (out)",
     label: "Sound",
     unit: "dBA",
-    cell: (_o, p) => !p ? "—" : formatSoundRange(p.odu.sound_low_dba, p.odu.sound_high_dba),
-    numeric: (_o, p) => !p ? null : p.odu.sound_high_dba ?? p.odu.sound_low_dba ?? null,
+    cell: (_o, p) => !p ? "—" : formatModeSound(p.odu.sound_cool_dba, p.odu.sound_heat_dba) ?? formatSoundRange(p.odu.sound_low_dba, p.odu.sound_high_dba),
+    /* the louder of its modes, else its fan's high */
+    numeric: (_o, p) =>
+      !p ? null : p.odu.sound_cool_dba != null || p.odu.sound_heat_dba != null ? Math.max(p.odu.sound_cool_dba ?? 0, p.odu.sound_heat_dba ?? 0) : p.odu.sound_high_dba ?? p.odu.sound_low_dba ?? null,
     better: "lower",
     defaultOn: false,
   },

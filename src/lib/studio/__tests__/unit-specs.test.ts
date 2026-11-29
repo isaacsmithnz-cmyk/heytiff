@@ -7,6 +7,7 @@ import {
   DEFAULT_COLUMN_IDS,
   SPEC_GROUP_LABELS,
   formatSoundRange,
+  formatModeSound,
   specsInGroup,
   loadColumnIds,
   saveColumnIds,
@@ -103,5 +104,14 @@ describe("formatSoundRange", () => {
   });
   it("renders an em dash when nothing is published", () => {
     expect(formatSoundRange(undefined, undefined)).toBe("—");
+  });
+});
+
+describe("formatModeSound", () => {
+  it("says an outdoor's cooling and heating, one figure plain, and nothing with neither", () => {
+    expect(formatModeSound(50, 52)).toBe("50 cool, 52 heat dBA");
+    expect(formatModeSound(52, 52)).toBe("52 dBA");
+    expect(formatModeSound(undefined, 59)).toBe("59 dBA");
+    expect(formatModeSound()).toBeNull();
   });
 });

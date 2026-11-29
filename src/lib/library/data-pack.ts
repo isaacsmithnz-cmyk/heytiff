@@ -92,6 +92,12 @@ function openingOf(o: OpeningSpec | undefined): string | null {
   return `${o.w_mm} x ${o.h_mm}`;
 }
 
+/** an outdoor unit's sound in cooling and in heating; null with neither */
+function modeSoundOf(cool?: number, heat?: number): string | null {
+  if (cool != null && heat != null) return `${cool} dB(A) cooling, ${heat} dB(A) heating`;
+  return heat != null ? `${heat} dB(A) heating` : cool != null ? `${cool} dB(A) cooling` : null;
+}
+
 function soundOf(lo?: number, hi?: number): string | null {
   if (lo != null && hi != null && lo !== hi) return `${lo} to ${hi} dB(A)`;
   const one = hi ?? lo;
@@ -208,7 +214,7 @@ export function packUnits(packs: readonly DataPack[]): PackUnit[] {
         size: sizeOf(u.width_mm, u.depth_mm, u.height_mm),
         weightKg: u.weight_kg ?? null,
         pipes: pipesOf(u.conn_liquid_mm, u.conn_gas_mm),
-        sound: soundOf(u.sound_low_dba, u.sound_high_dba),
+        sound: modeSoundOf(u.sound_cool_dba, u.sound_heat_dba) ?? soundOf(u.sound_low_dba, u.sound_high_dba),
         refrigerant: u.refrigerant,
         heads: u.ports != null ? `${u.ports} ports` : u.max_idus != null ? `Up to ${u.max_idus}` : null,
         breakerA: u.breaker_a ?? null,

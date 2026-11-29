@@ -297,7 +297,10 @@ function buildOduRow(
   const readiness = outdoorReadiness(effPack, effOdu);
   const blocking = blockingGaps("outdoor_units", readiness);
   const eff = effOdu as unknown as Record<string, unknown>;
-  const gaps = [...blocking.values(), ...niceGaps("outdoor_units", eff, ODU_NICE, blocking)];
+  /* a book that gives its sound by mode has given its sound */
+  const byMode = effOdu.sound_cool_dba != null || effOdu.sound_heat_dba != null;
+  const nice = byMode ? ODU_NICE.filter((f) => f !== "sound_low_dba" && f !== "sound_high_dba") : ODU_NICE;
+  const gaps = [...blocking.values(), ...niceGaps("outdoor_units", eff, nice, blocking)];
   return {
     section: "outdoor_units",
     rowKey: rowKey("outdoor_units", effOdu),

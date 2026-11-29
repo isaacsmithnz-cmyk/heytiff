@@ -246,6 +246,8 @@ export type UnitSpecs = {
   sizeMm: [number, number, number] | null;
   weightKg: number | null;
   soundDba: { low: number | null; high: number | null };
+  /** an outdoor unit's sound in cooling and in heating, where its book gives it so */
+  soundModeDba?: { cool: number | null; heat: number | null };
   phase: string | null;
   /** the most it draws, and the circuit it needs, amps */
   maxAmps: number | null;
@@ -352,6 +354,7 @@ function specsIn(pack: DataPack, brand: string, model: string): UnitLookup {
         sizeMm: w != null && d != null && h != null ? [w, d, h] : null,
         weightKg: n(out.weight_kg),
         soundDba: { low: n(out.sound_low_dba), high: n(out.sound_high_dba) },
+        ...(out.sound_cool_dba != null || out.sound_heat_dba != null ? { soundModeDba: { cool: n(out.sound_cool_dba), heat: n(out.sound_heat_dba) } } : {}),
         phase: out.phase ?? null,
         maxAmps: n(out.max_amps_a),
         mcaAmps: n(out.mca_a),

@@ -101,6 +101,7 @@ it(
           );
           for await (const e of m.answer(viewer, body, {
             tools,
+            ...(process.env.TIFF_EVALS_MODEL ? { model: process.env.TIFF_EVALS_MODEL as never } : {}),
             onUsage: (model, usage) => {
               spent += m.costOf(model, usage) ?? 0;
             },

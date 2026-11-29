@@ -118,7 +118,7 @@ describe("capability filtering — asking must not reach past the screens", () =
     await POST(req({ question: "how do I clear an E6?" }));
     const names = (loopInput().tools as { name: string }[]).map((t) => t.name);
     // the data books and the library read, and a move to a screen or a document; no job or staff tools
-    expect(names).toEqual(["data_pack", "kb_search", "open_screen", "open_document"]);
+    expect(names).toEqual(["data_pack", "multi_fit", "kb_search", "open_screen", "open_document"]);
   });
 });
 

@@ -19,7 +19,12 @@ import { matchUnits, squash } from "./unit-specs";
    is taken as one of the brand's VRF heads of that rating (City Multi rates
    each size: a 3.6 is a 32), which is all a kW-rated outdoor counts. A
    multi-split's combination table is by head model, so kW alone there is
-   said, never guessed. */
+   said, never guessed.
+
+   A kW the book has no head for ("four 3.5 kW heads on a PUMY 125", where
+   City Multi goes 2.8 then 3.6) isn't a dead end (Isaac, 30 November 2026:
+   "She should suggest alternative"): the sizes either side of it are run
+   on the same outdoor, so she can offer them, each with its own answer. */
 
 export type FitHead = { model?: string; kw?: number; count?: number };
 
@@ -41,6 +46,9 @@ export type MultiFit =
       heads: string[];
       note?: string;
       source: string | null;
+      /** when a kW isn't a size in the book: the nearest sizes either side,
+          each checked on this outdoor, to offer instead */
+      alternatives?: { instead: string; fits: boolean | null; connected: string | null; findings: string[] }[];
     };
 
 const kw = (n: number) => `${Math.round(n * 10) / 10} kW`;
@@ -74,7 +82,43 @@ function headOf(pack: DataPack, odu: OutdoorUnit, h: FitHead): { unit: IndoorUni
   return { unit: null, how: "a head with no model or kW" };
 }
 
+/** The VRF sizes nearest a kW the book has no head for: the one just under
+    and the one just over. */
+function nearestSizes(pack: DataPack, want: number): number[] {
+  const sizes = [...new Set(pack.indoor_units.filter((u) => isVrfHead(pack, u)).map((u) => u.capacity_cool_kw))].sort((a, b) => a - b);
+  const under = sizes.filter((k) => k < want).pop();
+  const over = sizes.find((k) => k > want);
+  return [under, over].filter((k): k is number => typeof k === "number");
+}
+
 export function multiFit(packs: readonly DataPack[], outdoorSaid: string, heads: readonly FitHead[]): MultiFit {
+  const r = fitOnce(packs, outdoorSaid, heads);
+  if ("found" in r || r.kind !== "vrf") return r;
+  const at = outdoorOf(packs, outdoorSaid)!;
+  const unsized = heads.filter((h) => !(h.model && h.model.trim()) && typeof h.kw === "number" && h.kw > 0 && headOf(at.pack, at.odu, h).unit === null);
+  if (!unsized.length) return r;
+  /* one alternative per side: every unsized kW moved to its size under, then over */
+  const alternatives: NonNullable<Extract<MultiFit, { outdoor: string }>["alternatives"]> = [];
+  for (const side of [0, 1] as const) {
+    const moved = heads.map((h) => {
+      if (!unsized.includes(h)) return h;
+      const near = nearestSizes(at.pack, h.kw!);
+      const k = near.length === 2 ? near[side] : near[0];
+      return k === undefined ? h : { ...h, kw: k };
+    });
+    const said = moved
+      .filter((h, i) => h !== heads[i])
+      .map((h) => `${Math.max(1, Math.round(Number(h.count) || 1))} x ${kw(h.kw!)}`)
+      .join(" and ");
+    if (!said || alternatives.some((a) => a.instead === said)) continue;
+    const alt = fitOnce(packs, outdoorSaid, moved);
+    if ("found" in alt) continue;
+    alternatives.push({ instead: said, fits: alt.fits, connected: alt.connected, findings: alt.findings });
+  }
+  return alternatives.length ? { ...r, alternatives } : r;
+}
+
+function fitOnce(packs: readonly DataPack[], outdoorSaid: string, heads: readonly FitHead[]): MultiFit {
   const at = outdoorOf(packs, outdoorSaid);
   if (!at) return { found: `No outdoor in the data books matches ${outdoorSaid.trim() || "that"}.` };
   const { pack, odu } = at;

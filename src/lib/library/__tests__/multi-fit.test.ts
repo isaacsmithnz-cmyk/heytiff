@@ -48,6 +48,23 @@ describe("will these heads go on that outdoor", () => {
     expect(r.fits).toBeNull();
   });
 
+  it("offers the sizes either side of a kW the book has no head for, each checked", () => {
+    const r = multiFit(packs, "PUMY 125", [{ kw: 3.5, count: 4 }]);
+    if ("found" in r) throw new Error(r.found);
+    expect(r.fits).toBeNull();
+    expect(r.heads[0]).toMatch(/no VRF head in the book is rated that/);
+    expect(r.alternatives).toEqual([
+      { instead: "4 x 2.8 kW", fits: true, connected: "11.2 kW, 80% of 14 kW", findings: [] },
+      { instead: "4 x 3.6 kW", fits: true, connected: "14.4 kW, 103% of 14 kW", findings: [] },
+    ]);
+  });
+
+  it("offers nothing when every kW is a size", () => {
+    const r = multiFit(packs, "PUMY 140", [{ kw: 3.6, count: 3 }]);
+    if ("found" in r) throw new Error(r.found);
+    expect(r.alternatives).toBeUndefined();
+  });
+
   it("says when the outdoor isn't in the books", () => {
     expect(multiFit(packs, "ZZZ 999", [])).toEqual({ found: "No outdoor in the data books matches ZZZ 999." });
   });

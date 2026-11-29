@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -255,7 +256,7 @@ async function readJobPhotosInner(
      for the batch, not once per photo. */
   const snapshot = await jobSnapshot(orgId, job);
 
-  const client = new Anthropic();
+  const client = meteredClient("photo-reading");
   let read = 0;
   /* Stored-nothing failures. A batch that reads and cannot write must SAY so
      rather than looking like a batch with nothing to do. */

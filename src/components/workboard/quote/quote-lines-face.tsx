@@ -34,7 +34,9 @@ import type { JobMediaItem } from "@/lib/workboard/job-media";
 import type { Sm8Quote } from "./sm8-quote-of";
 import { QuoteLineItems, RemoveLine, groupKey, sellEachOf } from "./quote-line-items";
 import { optionsWords, twinsOf } from "@/lib/quotes/line-twins";
-import { AddedRows, InServiceM8, OptionPick, QuoteRail, QuoteTotal, WhereUpTo, signed } from "./quote-rail";
+import { AddedRows, ChoiceRange, InServiceM8, OptionPick, QuoteRail, QuoteTotal, WhereUpTo, signed } from "./quote-rail";
+import { AltDialog, ChoiceDialog, ChoicesCard, type ChoiceAsk } from "./quote-choices";
+import { asBuiltWords, type ChoiceView } from "@/lib/quotes/choices";
 import { changingWords, pastQuote as goneToClient, priceThemWords, withoutAdded, type JobScopeRead, type ScopeAdded, type ScopeQuoted } from "@/lib/jobs/job-scope";
 import { FormatBar, type BarPhoto } from "./format-bar";
 import { panelFoot, QuoteActions, Share, type Moved } from "./quote-actions";
@@ -78,7 +80,7 @@ export type QuoteStage = {
   good?: boolean;
   undo?: (() => void) | null;
   /** what moved off the panel's one-button foot, for the head's Actions */
-  actions?: { key: string; label: string }[];
+  actions?: { key: string; label: string; hint?: string }[];
   act?: (key: string) => void;
 };
 
@@ -139,6 +141,9 @@ export type LinesView = {
   onJob?: { added: number; removed: number } | null;
   /** each option's labour by the business's own task hours (task-hours.ts) */
   tasks?: ({ hours: number; words: string; quoted: number } | null)[];
+  /** the customer's choices, by name and in words (choices.ts); what each
+      does to the price comes with the price */
+  choices?: ChoiceView[];
 };
 
 /** The job's brief, brought up to date or changed (route job-scope). */
@@ -547,6 +552,69 @@ export function QuoteLinesFace({
     });
   };
 
+  /* THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build it"): one
+     build, and pick-one groups of its lines that plus or minus the price.
+     The row open, the dialog that makes or changes one (null: a new one),
+     and the alternative being named */
+  const [choiceOpen, setChoiceOpen] = useState<string | null>(null);
+  const [choiceAsk, setChoiceAsk] = useState<{ key: string | null } | null>(null);
+  const [altAsk, setAltAsk] = useState<string | null>(null);
+  const allChoices = view?.choices ?? [];
+  const choicesHere = allChoices.filter((c) => c.option === at);
+  /* an alternative put in the price, its lines swapped in; Undo puts back the one that was */
+  const pickAlt = async (c: ChoiceView, alt: number) => {
+    const from = c.inPrice;
+    const v = await act({ op: "choice-price", key: c.key, alt, altName: c.alts[alt]!.name });
+    if (!v?.ok) return;
+    onToast?.(`${c.name}: ${c.alts[alt]!.name} in the price`, () => {
+      void act({ op: "choice-price", key: c.key, alt: from, altName: c.alts[from]!.name });
+    });
+  };
+  const addChoice = async (ask: ChoiceAsk) => {
+    const v = await act({ op: "choice-add", option: at, name: ask.name, inName: ask.inName, lineIds: ask.lineIds });
+    if (!v?.ok) return;
+    setChoiceAsk(null);
+    const made = (v.choices ?? []).find((c) => c.option === at && c.name.toLowerCase() === ask.name.toLowerCase());
+    if (made) setChoiceOpen(made.key);
+    onToast?.(`${ask.name} added`, made ? () => void act({ op: "choice-remove", key: made.key }) : undefined);
+  };
+  /* a choice changed: its name, then each alternative's, then its lines,
+     then what's taken off, last first so the rest keep their places; each
+     names the alternative as the page shows it, so an old copy is refused */
+  const changeChoice = async (c: ChoiceView, ask: ChoiceAsk) => {
+    const steps: Record<string, unknown>[] = [];
+    if (ask.name !== c.name) steps.push({ op: "choice-name", key: c.key, name: ask.name });
+    if (ask.inName !== c.alts[c.inPrice]!.name) steps.push({ op: "choice-name", key: c.key, alt: c.inPrice, altName: c.alts[c.inPrice]!.name, name: ask.inName });
+    for (const o of ask.others) if (o.name != null && o.name !== o.was) steps.push({ op: "choice-name", key: c.key, alt: o.alt, altName: o.was, name: o.name });
+    const had = all.filter((l) => l.optionIndex === c.option && l.choice === c.key).map((l) => l.id);
+    if (had.length !== ask.lineIds.length || had.some((id) => !ask.lineIds.includes(id))) steps.push({ op: "choice-lines", key: c.key, lineIds: ask.lineIds });
+    for (const o of [...ask.others].sort((x, y) => y.alt - x.alt)) if (o.name == null) steps.push({ op: "choice-alt-remove", key: c.key, alt: o.alt, altName: o.was });
+    for (const step of steps) {
+      const v = await act(step);
+      if (!v?.ok) return;
+    }
+    setChoiceAsk(null);
+    if (steps.length > 0) onToast?.(`${ask.name} saved`);
+  };
+  const removeChoice = async (c: ChoiceView) => {
+    const v = await act({ op: "choice-remove", key: c.key });
+    if (!v?.ok) return;
+    setChoiceAsk(null);
+    setChoiceOpen(null);
+    onToast?.(`${c.name} taken off. The build keeps what was in the price`);
+  };
+  const addAlt = async (c: ChoiceView, name: string) => {
+    const v = await act({ op: "choice-alt", key: c.key, name });
+    if (!v?.ok) return;
+    setAltAsk(null);
+    const now = (v.choices ?? []).find((x) => x.key === c.key);
+    const at2 = now ? now.alts.findIndex((a) => a.name === name) : -1;
+    onToast?.(`${name} added to ${c.name}`, now && at2 >= 0 ? () => void act({ op: "choice-alt-remove", key: c.key, alt: at2, altName: name }) : undefined);
+  };
+  /* undefined: no dialog; null: a new choice; a choice gone meanwhile shuts it */
+  const choiceAsked = !choiceAsk ? undefined : choiceAsk.key == null ? null : allChoices.find((c) => c.key === choiceAsk.key);
+  const naming = altAsk ? (allChoices.find((c) => c.key === altAsk) ?? null) : null;
+
   /* Swap from To confirm: the line items up, its group open, its pick list */
   const [swapAsk, setSwapAsk] = useState<{ id: string; n: number } | null>(null);
   const swapOnLine = (l: QuoteLine) => {
@@ -779,6 +847,10 @@ export function QuoteLinesFace({
     };
   });
 
+  /* the option as it's built, in its choices' words: "As built: 14 kW, double slots" */
+  const asBuilt = variation ? "" : asBuiltWords(choicesHere, at);
+  const range = money && !variation && !paper && choicesHere.length > 0 && price && price.ok ? price.choices?.ranges[at] : undefined;
+
   /* the card's figures, for the option open */
   const contingencyHours = (b: { contingency: { hours: number } | null } | undefined) => b?.contingency?.hours ?? 0;
   /* one white card the panel's width; on the Proposal, the total alone */
@@ -786,7 +858,16 @@ export function QuoteLinesFace({
     <QuoteTotal
       price={price}
       option={priced ?? undefined}
-      optionLabel={options > 1 ? <OptionPick rows={optionRows} onPick={setAt} pick={paper || !linesUp} /> : null}
+      optionLabel={
+        options > 1 ? (
+          <>
+            <OptionPick rows={optionRows} onPick={setAt} pick={paper || !linesUp} />
+            {asBuilt && <span>{`, as built: ${asBuilt}`}</span>}
+          </>
+        ) : asBuilt ? (
+          `As built: ${asBuilt}`
+        ) : null
+      }
       left={left}
       hours={hoursIn(all, at, contingencyHours(o?.build))}
       variation={variation && baseOpt ? { n: variation.n, of: baseOpt, hours: hoursIn(all, base, contingencyHours(baseOpt.build)) } : null}
@@ -830,6 +911,21 @@ export function QuoteLinesFace({
       designSent={!!join?.sent}
       designMoney={join?.changes?.lines ?? null}
       spot={walking && walking.tab === "breakdown" ? walking.lineIds : []}
+      choices={
+        money && !variation ? (
+          <ChoicesCard
+            choices={choicesHere}
+            diffs={price && price.ok ? (price.choices?.diffs ?? null) : null}
+            busy={busy}
+            open={choiceOpen}
+            onOpen={setChoiceOpen}
+            onPick={(c, alt) => void pickAlt(c, alt)}
+            onAdd={() => (setNote(null), setChoiceAsk({ key: null }))}
+            onAddAlt={(c) => (setNote(null), setAltAsk(c.key))}
+            onChange={(c) => (setNote(null), setChoiceAsk({ key: c.key }))}
+          />
+        ) : null
+      }
     />
   );
 
@@ -853,7 +949,8 @@ export function QuoteLinesFace({
       <section className="qx-sec" aria-label="The proposal's choices">
         <h2 className="qx-head">The proposal</h2>
         <div className="qx-card qx-rows">
-          {paperRow("choice", "Customer picks", words.choice === "any" ? "Any they want" : "One option")}
+          {/* one option with its own choices: those are what the customer picks, and the row brings them into view */}
+          {paperRow("choice", "Customer picks", options === 1 && allChoices.some((c) => c.option === 0) ? "Their choices" : words.choice === "any" ? "Any they want" : "One option")}
           {/* THE KIND OF JOB, ONE OF THREE (Isaac, 29 November 2026: "payment
               terms comes up a lot. should this be a switch to select at
               proposal stage?", then "Yes, build it" to
@@ -934,6 +1031,8 @@ export function QuoteLinesFace({
         }).moved
       : [];
   const movedLabel: Record<Moved, string> = { accept: acceptWords, update: "Update quote" };
+  /* Customer accepted, from the head, says what it accepts where the option has choices */
+  const movedHint: Partial<Record<Moved, string>> = asBuilt ? { accept: `As built: ${asBuilt}` } : {};
   const moveAct = useRef<(key: string) => void>(() => undefined);
   useEffect(() => {
     moveAct.current = (key) => {
@@ -945,14 +1044,14 @@ export function QuoteLinesFace({
   /* where it's up to, and no title: the proposal's title is written to the
      customer ("Air conditioning for your apartment…"), and the head beside
      the client's name says plain facts (Isaac, 20 November 2026, bug 57) */
-  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}` : "";
+  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}|${asBuilt}` : "";
   const tellStage = useEffectEvent(() =>
     onStage?.(
       stage
         ? {
             ...stage,
             undo: undoable ? () => void acceptNow.current() : null,
-            actions: moved.map((k) => ({ key: k, label: movedLabel[k] })),
+            actions: moved.map((k) => ({ key: k, label: movedLabel[k], ...(movedHint[k] ? { hint: movedHint[k] } : {}) })),
             act: (key) => moveAct.current(key),
           }
         : null,
@@ -1036,6 +1135,7 @@ export function QuoteLinesFace({
         options={options}
         at={at}
         accepted={accepted.includes(at)}
+        asBuilt={asBuilt}
         sent={!!sentAt}
         onApprove={() => void (variation ? markVariation("variation-approve", variation.option, true) : act({ op: "approve" }))}
         onUpdate={() => setUpdating("")}
@@ -1143,6 +1243,7 @@ export function QuoteLinesFace({
                     lines={all.filter((l) => !(view?.variations ?? []).some((v) => v.option === l.optionIndex))}
                     coolKw={view?.coolKw ?? null}
                     price={price}
+                    choices={view?.choices ?? null}
                     optionNames={view?.optionNames ?? []}
                     noteLibrary={view?.noteLibrary ?? []}
                     paymentTerms={view?.paymentTerms ?? null}
@@ -1231,6 +1332,20 @@ export function QuoteLinesFace({
             </Field>
           </div>
         </Dialog>
+        {/* a choice made or changed, and an alternative named (quote-choices.tsx) */}
+        {choiceAsked !== undefined && (
+          <ChoiceDialog
+            key={choiceAsk?.key ?? "new"}
+            choice={choiceAsked}
+            lines={lines}
+            busy={busy}
+            onClose={() => setChoiceAsk(null)}
+            onSave={(ask) => void (choiceAsked ? changeChoice(choiceAsked, ask) : addChoice(ask))}
+            onRemove={choiceAsked ? () => void removeChoice(choiceAsked) : undefined}
+            error={note}
+          />
+        )}
+        {naming && <AltDialog key={naming.key} choice={naming} busy={busy} onClose={() => setAltAsk(null)} onSave={(name) => void addAlt(naming, name)} error={note} />}
         {/* the panel stands beside Build, Breakdown and the Proposal (Isaac,
             21 November 2026, "Build all three" to the mock) */}
         <QuoteRail
@@ -1262,6 +1377,7 @@ export function QuoteLinesFace({
           }
           actions={actions}
           card={card}
+          range={range ? <ChoiceRange lowCents={range.lowCents} highCents={range.highCents} /> : null}
           building={building}
           send={
             <>

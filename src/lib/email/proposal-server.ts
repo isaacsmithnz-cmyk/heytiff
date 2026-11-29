@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -271,7 +272,7 @@ async function askTiff(row: Row, business: string, client: Anthropic): Promise<{
 
 /** An email to Tiff, read into the job she proposes, and the forwarder's
     thread that shows it. */
-export async function readEmailIntoJob(rowId: string, client: Anthropic = new Anthropic()): Promise<"read" | "failed"> {
+export async function readEmailIntoJob(rowId: string, client: Anthropic = meteredClient("email-intake")): Promise<"read" | "failed"> {
   const { data } = await supabaseAdmin
     .from("email_in_messages")
     .select("id, org_id, sender_sub, from_name, from_address, subject, body, files, received_at")

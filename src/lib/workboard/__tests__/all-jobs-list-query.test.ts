@@ -190,3 +190,24 @@ describe("the crew, in the same read", () => {
     expect(all.wonOn).toBeUndefined();
   });
 });
+
+/* THE SCHEDULE'S JOBS PANEL SEARCHES THE ADDRESS (bug 133): asked for, each
+   job's written address comes back on one line; not asked, none is sent. */
+describe("the addresses, when asked", () => {
+  beforeEach(() => {
+    tables.sm8_jobs = [
+      jobRow({ uuid: "j-1", geo_city: null, job_address: "12 Example Rd\nUrunga NSW 2455" }),
+      jobRow({ uuid: "j-2", job_address: "  " }),
+    ];
+  });
+
+  it("gives each job's address on one line, and none for a job without one", async () => {
+    const all = await loadAllJobs("org-1", TODAY, { includeMoney: false, address: true });
+    expect(all.addresses).toEqual({ "j-1": "12 Example Rd Urunga NSW 2455" });
+  });
+
+  it("sends none without being asked", async () => {
+    const all = await loadAllJobs("org-1", TODAY, { includeMoney: false });
+    expect(all.addresses).toBeUndefined();
+  });
+});

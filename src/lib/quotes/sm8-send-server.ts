@@ -7,6 +7,7 @@ import { readQuoteSettings } from "./settings-query";
 import { asPerQuoteItem, sendAsQuotePlan, sendPlan, usualTaxRate, type SendPlan } from "./sm8-send-plan";
 import { readByHand } from "./lines-job-server";
 import { approvalStands } from "./lines-proposal";
+import { approvalTimes } from "./choices";
 import type { Variation } from "./lines-job";
 import { variationLines, variationSendPlan, type VariationSendPlan } from "./sm8-variation-plan";
 
@@ -68,7 +69,7 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
     /* an accepted variation's lines stay, as the accepted send keeps them:
        a revised quote on a Work Order never takes them off */
     const theirs = new Set(byHand.variations.flatMap((v) => v.sm8?.lineUuids ?? []).map((u) => u.toLowerCase()));
-    const approved = !!byHand.proposal && approvalStands(byHand.proposal, quote.lines.map((l) => l.updatedAt));
+    const approved = !!byHand.proposal && approvalStands(byHand.proposal, approvalTimes(quote.lines, byHand.choices));
     const plan = sendAsQuotePlan({
       draft: quote.draft,
       options: price.options.flatMap((o, index) =>
@@ -80,6 +81,8 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
       taxRateUuid,
       proposal: byHand.proposal,
       asPerQuote,
+      /* an option with the customer's choices goes at its lowest, each choice written out */
+      choices: { list: byHand.choices ?? [], price: price.choices ?? null },
     });
     return { plan, editDate };
   }
@@ -93,7 +96,7 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
   const byHand = quote.lines ? await readByHand(orgId, cardId) : null;
   const theirs = new Set((byHand?.variations ?? []).flatMap((v) => v.sm8?.lineUuids ?? []).map((u) => u.toLowerCase()));
   /* the scope in the approved proposal's words, while its approval stands */
-  const proposal = byHand?.proposal && quote.lines && approvalStands(byHand.proposal, quote.lines.map((l) => l.updatedAt)) ? byHand.proposal : null;
+  const proposal = byHand?.proposal && quote.lines && approvalStands(byHand.proposal, approvalTimes(quote.lines, byHand.choices)) ? byHand.proposal : null;
   const plan = sendPlan({
     draft: quote.draft,
     accepted: accepted.flatMap((index) => {
@@ -106,6 +109,8 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
     taxRateUuid,
     proposal,
     asPerQuote,
+    /* the rows are what the customer ticked; the scope says which */
+    choices: byHand?.choices?.length ? { list: byHand.choices } : null,
   });
   return { plan, editDate };
 }

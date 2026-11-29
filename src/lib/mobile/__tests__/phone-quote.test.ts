@@ -87,6 +87,23 @@ test("the conversation reads as yours, hers and what was marked, without her wor
   ]);
 });
 
+test("a Stop reads after the last of the work it stopped, as the web shows it (bug 139)", () => {
+  const turns = phoneTurns(
+    [
+      ev(1, "message", { text: "Price the loft" }, "me"),
+      ev(2, "milestone", { text: "Stopped", stop: true }, "me"),
+      ev(3, "reply", { text: "Priced the head." }),
+    ],
+    {},
+    "me",
+  );
+  expect(turns.map((t) => [t.side, t.text])).toEqual([
+    ["me", "Price the loft"],
+    ["tiff", "Priced the head."],
+    ["mark", "Stopped by you"],
+  ]);
+});
+
 test("an open question carries its answers' prices; one the book can't make can't be tapped; an answered one is gone", () => {
   const ask = (id: number) => ev(id, "question", { question: "How long is the run?", why: "It's priced at 3 m", answers: [{ label: "3 m is right", changes: [] }, { label: "5 m", changes: [] }] });
   const q = openQuestions([ask(1), ask(2)], { 1: { deltas: [0, null], answered: null }, 2: { deltas: [], answered: { index: 0 } } });

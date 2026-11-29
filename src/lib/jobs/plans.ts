@@ -448,6 +448,9 @@ export function pagesWordOf(ns: readonly number[]): string {
     roof, the site, the schedule), or the set had no floor plan in it. What's
     said goes in the row's grey line after the facts, and is worked out again
     here each time, so it stands after Choose floors. */
+/** Where a floor page stands: its building's, and its level in it. */
+export const levelKey = (p: Pick<JobPlanPage, "building" | "level">): string => `${p.building ?? ""}\u0000${p.level}`;
+
 export function stateOfRead(pages: readonly JobPlanPage[], reading: PlanReading | null): { state: JobPlanState; said: string | null } {
   if (!reading) return { state: "failed", said: "The plans couldn't be read" };
   const floors = pages.filter((p) => p.kind === "floor" && p.ref);
@@ -470,12 +473,15 @@ export function stateOfRead(pages: readonly JobPlanPage[], reading: PlanReading 
   /* two pages read at one level (an existing and a proposed, a cover, a
      west half) stay there, neither put a floor up to make room, which
      stood a ground floor on top of the house: which is which is for a
-     person to say, and once they have it is theirs */
-  const atLevel = new Map<number, JobPlanPage[]>();
-  for (const p of floors) if (p.level !== null && !p.picked) atLevel.set(p.level, [...(atLevel.get(p.level) ?? []), p]);
-  for (const [level, on] of atLevel) {
+     person to say, and once they have it is theirs. A garage's or a
+     cabana's ground floor is its own building's, never the house's (3570's
+     read again, 29 November 2026: its A105 and A106 were asked about as
+     a third and fourth Ground floor) */
+  const atLevel = new Map<string, JobPlanPage[]>();
+  for (const p of floors) if (p.level !== null && !p.picked) atLevel.set(levelKey(p), [...(atLevel.get(levelKey(p)) ?? []), p]);
+  for (const on of atLevel.values()) {
     if (on.length < 2) continue;
-    said.push(`${pagesWordOf(on.map((p) => p.n))} ${on.length === 2 ? "both" : "all"} read as ${on[0].name || defaultFloorName(level)}: choose which floor each is`);
+    said.push(`${pagesWordOf(on.map((p) => p.n))} ${on.length === 2 ? "both" : "all"} read as ${on[0].name || defaultFloorName(on[0].level as number)}: choose which floor each is`);
   }
   const unlooked = pages.filter((p) => p.unlooked).map((p) => p.n);
   if (unlooked.length) said.push(`Tiff didn't get to look at ${pagesWords(unlooked)}, which ${unlooked.length === 1 ? "may be a floor plan" : "may be floor plans"}`);

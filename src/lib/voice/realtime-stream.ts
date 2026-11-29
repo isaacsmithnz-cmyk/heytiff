@@ -272,6 +272,10 @@ export type RealtimeOptions = {
   /** Called on every partial and every commit with the text so far, so the
       box can show words appearing as they're said. */
   onText: (text: string) => void;
+  /** The session broke while the person was still talking (a vendor error,
+      or the socket closed under us), once, after it had opened: the caller
+      can open another so the words keep coming (bug 134). Never at Stop. */
+  onBreak?: () => void;
 };
 
 function socketUrl(token: string, format: string, keyterms: readonly string[]): string {
@@ -310,6 +314,7 @@ export async function startRealtime({
   token,
   keyterms,
   onText,
+  onBreak,
 }: RealtimeOptions): Promise<RealtimeHandle> {
   const rate = tap.rate;
   const format = audioFormatFor(rate);
@@ -337,6 +342,17 @@ export async function startRealtime({
      session stayed healthy"). */
   let broken = false;
   const heard = () => (broken ? "" : visibleText(transcript));
+  /* said once, and only for a break while the person still talks: one
+     before the socket opened is the handshake's to report (it rejects), and
+     one once Stop is pressed is the end of it */
+  let opened = false;
+  let feeding = true;
+  let told = false;
+  const tellBreak = () => {
+    if (!opened || !feeding || told) return;
+    told = true;
+    onBreak?.();
+  };
 
   /* WAITING FOR THE LAST SENTENCE, and why it's a debounce rather than
      "resolve on the next commit". The protocol has no acknowledgement: when
@@ -416,6 +432,7 @@ export async function startRealtime({
       broken = true;
       flush?.();
       teardown();
+      tellBreak();
       return;
     }
     if (applied.kind !== "transcript") return;
@@ -431,9 +448,11 @@ export async function startRealtime({
   ws.onclose = () => {
     /* closed by us (teardown marks it dead first) or while stop is waiting
        for the last words is the end of it; closed before either is a break */
-    if (!dead && !flush) broken = true;
+    const under = !dead && !flush;
+    if (under) broken = true;
     flush?.();
     teardown();
+    if (under) tellBreak();
   };
 
   await new Promise<void>((resolve, reject) => {
@@ -450,11 +469,11 @@ export async function startRealtime({
     teardown();
     throw err;
   });
+  opened = true;
 
   /* ── mic → socket ── */
 
   const chunkFrames = Math.max(1, Math.round((rate * CHUNK_MS) / 1000));
-  let feeding = true;
   let pending: Float32Array[] = [];
   let pendingFrames = 0;
 

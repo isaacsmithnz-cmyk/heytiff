@@ -1,47 +1,48 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Icon } from "@/components/shell/icon";
-import { Tooltip } from "@/components/parts/tooltip";
-import { TiffGlyph } from "@/components/notes/tiff-mark";
+import { Button } from "@/components/parts/button";
+import { Fade } from "@/components/parts/fade";
+import { StateWord } from "@/components/parts/state";
+import { Empty } from "@/components/parts/states";
+import { nickname, vehicleTitle } from "@/lib/fleet/vehicle-page";
 import type { FleetState } from "./fleet-state";
 import {
+  type AiValuation,
   type FleetSort,
   type FleetStaff,
-  type FleetTab,
   type Vehicle,
   type VehicleLog,
-  displayName,
   filterVehicles,
-  fleetAiValue,
-  fleetValue,
   fmtMoney,
   fuelEconomy,
   logsFor,
-  modelLabel,
   openIssueCount,
   sortVehicles,
   valuationStale,
   vehicleChips,
-  worstState,
 } from "./logic";
 import { EditLogModal } from "./modals";
-import { VehicleModal, addScreen, logScreen, type Screen } from "./vehicle-modal";
-import type { VehicleLink } from "./vehicle-modal/derive";
+import { DrivingChart, RenewalsChart, WorthChart } from "./fleet-charts";
+import { VehicleModal, logScreen, type Screen } from "./vehicle-modal";
+import { photoSrc, type VehicleLink } from "./vehicle-modal/derive";
 import { VehicleForm } from "./vehicle-modal/vehicle-form";
+import { VehicleOutline } from "./vehicle-page/outline";
 import { Plate } from "./plate";
 import { vehiclePageHref } from "@/lib/shell/links";
 
-/* Fleet register — the Manager/Owner view: whole fleet, assignment, service
-   schedule & valuations (book + Tiff estimate). Mirrors the Team directory's
-   tabs → tools → rows shape. */
-
-function driverHue(name: string) {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
-  return h;
-}
+/* THE VEHICLES (Team › Vehicles), drawn as People is (Isaac, 29 November
+   2026: "tidy up the vehicles page"). The search and Add a vehicle are in
+   Team's own head and Sort and Show sold vehicles on the views' row, so this
+   is the rows alone: each vehicle's photo or its shape, its make and model
+   as its page names it, the year and nickname in grey; the plate; who
+   drives it or Pool; where it stands as a word (rule 17); and one figure,
+   what it's worth, Tiff's value where she has one and the book value where
+   she hasn't, the figure its page's Money leads with. A row opens the
+   vehicle's page, which has its Actions, so no row has a menu. Under them
+   the fleet in a line, and Value with Tiff. */
 
 /* The vehicle card is ONE modal with its own screens (vehicle-modal/): the
    renewal, service-history, entry and logging flows that used to be modals
@@ -69,12 +70,23 @@ const linkedModal = (link: VehicleLink | null, vehicles: readonly Vehicle[]): Mo
 const valuationError = (reason: string | undefined) =>
   reason ?? "Tiff couldn't complete that.";
 
+/** What a vehicle is worth: Tiff's value where she has one, else the book
+    value; nothing where neither is known. */
+function worthFrom(v: Vehicle, values: Record<string, AiValuation>): number | null {
+  return values[v.id]?.point ?? (v.value > 0 ? v.value : null);
+}
+
 export function FleetRegister({
   fleet,
   staff,
   today,
   warnDays,
   openLink = null,
+  query = "",
+  sort = "attention",
+  showSold = false,
+  adding = false,
+  onAdded,
 }: {
   fleet: FleetState;
   staff: FleetStaff[];
@@ -85,15 +97,15 @@ export function FleetRegister({
       current face, so a link to a sold or pooled vehicle still opens from the
       Fleet tab. */
   openLink?: VehicleLink | null;
+  /** Team's search box, its Sort and its Show sold vehicles */
+  query?: string;
+  sort?: FleetSort;
+  showSold?: boolean;
+  /** Team's Add a vehicle was pressed; `onAdded` once its form closes */
+  adding?: boolean;
+  onAdded?: () => void;
 }) {
   const { vehicles, logs } = fleet;
-  const [query, setQuery] = useState("");
-  /* The slices that used to be tabs (Need attention / Pool / Sold) are a
-     toolbar filter now — the strip above switches asset class, not fleet
-     slices. Sold stays an OPTION rather than a face so sold vehicles remain
-     reachable; "All vehicles" still excludes them, as the Fleet tab did. */
-  const [filter, setFilter] = useState<FleetTab>("all");
-  const [sort, setSort] = useState<FleetSort>("attention");
   /* ?v=<id> OPENS THAT VEHICLE, which is what makes the plate on a staff card a
      door rather than a signpost. The id is read on the SERVER and handed down —
      `useSearchParams` would put this whole tree behind a Suspense boundary,
@@ -127,20 +139,19 @@ export function FleetRegister({
       setLinkN((n) => n + 1);
     }
   }
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  /* Team's Add a vehicle opens the form here, once per press */
+  const [takenAdd, setTakenAdd] = useState(adding);
+  if (adding !== takenAdd) {
+    setTakenAdd(adding);
+    if (adding) setModal({ t: "add" });
+  }
+  const closeAdd = () => {
+    setModal({ t: "none" });
+    onAdded?.();
+  };
   const [valuing, setValuing] = useState(false);
   const [valueErr, setValueErr] = useState<string | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
-
-  useEffect(() => {
-    if (!openMenu) return;
-    const close = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest(".dmorewrap")) setOpenMenu(null);
-    };
-    document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
-  }, [openMenu]);
 
   const staffName = useMemo(() => {
     const byId = new Map(staff.map((s) => [s.id, s.name]));
@@ -149,17 +160,20 @@ export function FleetRegister({
 
   const working = vehicles.filter((v) => v.status !== "sold");
   const sold = vehicles.filter((v) => v.status === "sold");
-  const attention = working.filter(
-    (v) => vehicleChips(v, openIssueCount(logs, v.id), warnDays).length > 0,
-  );
-  const pool = working.filter((v) => v.assignedTo === null);
-  const rows = useMemo(
-    () => sortVehicles(filterVehicles(vehicles, logs, filter, query, staffName, warnDays), logs, sort, warnDays),
-    [vehicles, logs, filter, query, staffName, sort, warnDays],
-  );
+  const { aiValues } = fleet;
+  const worthOf = (v: Vehicle) => worthFrom(v, aiValues);
+  const fleetWorth = working.reduce((sum, v) => sum + (worthOf(v) ?? 0), 0);
+  const rows = useMemo(() => {
+    const shown = [
+      ...filterVehicles(vehicles, logs, "all", query, staffName, warnDays),
+      ...(showSold ? filterVehicles(vehicles, logs, "sold", query, staffName, warnDays) : []),
+    ];
+    const sorted = sortVehicles(shown, logs, sort, warnDays);
+    /* by value is by the figure the row shows */
+    return sort === "value" ? [...sorted].sort((a, b) => (worthFrom(b, aiValues) ?? 0) - (worthFrom(a, aiValues) ?? 0)) : sorted;
+  }, [vehicles, logs, query, staffName, sort, warnDays, showSold, aiValues]);
 
   const openVehicle = "id" in modal ? vehicles.find((v) => v.id === modal.id) : undefined;
-  const aiTotal = fleetAiValue(vehicles, fleet.aiValues);
 
   /* The route owns the run now (issue #502): it reads the fleet, prices it,
      and PERSISTS before responding — this component is a viewer, not the
@@ -234,255 +248,116 @@ export function FleetRegister({
 
   if (vehicles.length === 0) {
     return (
-      <div className="wb2-card">
-        <div className="wb2-panel pad">
-        <div className="emptybox">
-          <span className="ei">
-            <Icon name="truck" size={24} />
-          </span>
-          <b>No vehicles yet</b>
-          <em>Assign vehicles, track service, rego &amp; insurance expiry and fuel.</em>
-        </div>
-        <div className="fl-emptyadd">
-          <button className="pbtn primary" onClick={() => setModal({ t: "add" })}>
-            <Icon name="plus" size={16} />
-            Add your first vehicle
-          </button>
-        </div>
-        {modal.t === "add" && (
-          <VehicleForm
-            initial={null}
-            staff={staff}
-            today={today}
-            onClose={() => setModal({ t: "none" })}
-          />
-        )}
-        </div>
-      </div>
+      <>
+        <Empty
+          what="No vehicles yet"
+          action={
+            <Button kind="main" icon="plus" onClick={() => setModal({ t: "add" })}>
+              Add a vehicle
+            </Button>
+          }
+        />
+        {modal.t === "add" && <VehicleForm initial={null} staff={staff} today={today} onClose={closeAdd} />}
+      </>
     );
   }
 
   return (
-    <div className="wb2-card">
-      <div className="wb2-panel" ref={rootRef}>
-      <div
-        className="dir"
-        id="astp-fleet"
-        role="tabpanel"
-        aria-labelledby="ast-fleet"
-        tabIndex={-1}
-      >
-        {/* The card's own toolbar — it sat between the tab strip and the card,
-            which the joined strip leaves no room for. */}
-        <div className="dirtools">
-          <div className="dsearch">
-            <Icon name="search" size={17} />
-            <input
-              className="dsearchin"
-              placeholder="Search rego, name or driver"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <label className="dsortwrap">
-            <Icon name="arrowDown" size={14} />
-            <select className="dsort" value={sort} onChange={(e) => setSort(e.target.value as FleetSort)}>
-              <option value="attention">Needs attention</option>
-              <option value="name">Name (A–Z)</option>
-              <option value="value">Value (high–low)</option>
-            </select>
-          </label>
-          <label className="dsortwrap">
-            <Icon name="layers" size={14} />
-            <select
-              className="dsort"
-              aria-label="Filter vehicles"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as FleetTab)}
-            >
-              <option value="all">All vehicles</option>
-              <option value="attention">{`Needs attention (${attention.length})`}</option>
-              <option value="pool">{`Pool (${pool.length})`}</option>
-              <option value="sold">{`Sold (${sold.length})`}</option>
-            </select>
-          </label>
-          <button
-            className={`pbtn ghost fl-add fl-valuebtn tiffkey${valuing ? " busy" : ""}`}
-            disabled={valuing}
-            onClick={runValuation}
-          >
-            <TiffGlyph working={valuing} />
-            {valuing ? "Tiff is valuing the vehicles" : "Value with Tiff"}
-          </button>
-          <button className="pbtn primary fl-add" onClick={() => setModal({ t: "add" })}>
-            <Icon name="plus" size={16} />
-            Add vehicle
-          </button>
+    <div className="fl2" id="astp-fleet">
+      {(valueErr || fleet.error) && (
+        <p className="tm2-err" role="alert">
+          {valueErr ?? fleet.error}
+        </p>
+      )}
+      <div className="flc-two">
+        <RenewalsChart vehicles={vehicles} today={today} warnDays={warnDays} />
+        <DrivingChart vehicles={vehicles} logs={logs} />
+        <WorthChart vehicles={vehicles} values={fleet.aiValues} />
+      </div>
+      <div className="tm2-table tm2-table--fleet" role="table" aria-label="Vehicles">
+        <div className="tm2-row tm2-row--head" role="row">
+          <span className="tm2-cell" role="columnheader">
+            Vehicle
+          </span>
+          <span className="tm2-cell" role="columnheader">
+            Rego
+          </span>
+          <span className="tm2-cell" role="columnheader">
+            Driver
+          </span>
+          <span className="tm2-cell" role="columnheader">
+            Status
+          </span>
+          <span className="tm2-cell tm2-num fl2-val" role="columnheader">
+            Value
+          </span>
         </div>
-        {valueErr && <div className="fl-aierr">{valueErr}</div>}
-        {fleet.error && <div className="fl-aierr">{fleet.error}</div>}
-
-        <div className="dirhead flhead">
-          <span>Vehicle</span>
-          <span>Rego</span>
-          <span>Driver</span>
-          <span>Status</span>
-          <span className="flval">Value</span>
-          <span></span>
-        </div>
-        <div className="dirrows">
+        <ul className="tm2-rows" role="rowgroup">
           {rows.map((v) => {
             const chips = vehicleChips(v, openIssueCount(logs, v.id), warnDays);
             const chip = chips[0];
             const driver = staffName(v.assignedTo);
             const isSold = v.status === "sold";
-            const val = fleet.aiValues[v.id];
-            const stale = valuationStale(v, val);
+            const worth = worthOf(v);
+            const photo = photoSrc(v, fleet.documents[v.id] ?? []);
+            const nick = nickname(v);
+            const line = [v.year ? String(v.year) : null, nick].filter(Boolean).join(", ");
             return (
-              <div
-                key={v.id}
-                className={`dirrow flrow${isSold ? " off" : ""}`}
-                /* the row is where the pointer is, so its mark moves for the whole row */
-                data-tiff-hover=""
-                /* a row opens the vehicle's own page (v2); the card still
-                   opens from the doors that name `?v=` */
-                onClick={() => router.push(vehiclePageHref(v.id))}
-              >
-                <span className="dname">
-                  <span className={`fl-av ${isSold ? "ok" : worstState(chips)}`}>
-                    <Icon name="truck" size={18} />
+              <li key={v.id} className={`tm2-row${isSold ? " tm2-row--left" : ""}`} role="row">
+                <span className="tm2-cell tm2-who" role="cell">
+                  <span className="fl2-photo" aria-hidden="true">
+                    {photo.own ? (
+                      /* eslint-disable-next-line @next/next/no-img-element -- a signed, expiring URL, as on the page */
+                      <img src={photo.src} alt="" />
+                    ) : (
+                      <VehicleOutline type={v.bodyType ?? (v.motorised ? "van" : "trailer")} />
+                    )}
                   </span>
-                  <span>
-                    <b>{displayName(v)}</b>
-                    <em>{modelLabel(v)}</em>
+                  <span className="tm2-whotext">
+                    <Link className="tm2-name" href={vehiclePageHref(v.id)}>
+                      <Fade>{vehicleTitle(v)}</Fade>
+                    </Link>
+                    {line && <span className="tm2-sub">{line}</span>}
                   </span>
                 </span>
-                <Plate plate={v.plate} state={v.plateState} size="sm" />
-                <span className="fl-driver">
-                  {driver ? (
+                <span className="tm2-cell fl2-plate" role="cell">
+                  {v.plate.trim() ? <Plate plate={v.plate} state={v.plateState} size="sm" /> : null}
+                </span>
+                <span className="tm2-cell" role="cell">
+                  {driver ? <Fade>{driver}</Fade> : <span className="tm2-sub">{isSold ? "" : "Pool"}</span>}
+                </span>
+                <span className="tm2-cell" role="cell">
+                  {isSold ? (
+                    <StateWord tone="info">Sold</StateWord>
+                  ) : chip ? (
                     <>
-                      <span className="fl-dav" style={{ background: `hsl(${driverHue(driver)} 64% 42%)` }}>
-                        {driver
-                          .split(" ")
-                          .map((p) => p[0])
-                          .join("")
-                          .slice(0, 2)}
-                      </span>
-                      {driver}
+                      <StateWord tone={chip.state === "bad" ? "wrong" : "look"}>{chip.label}</StateWord>
+                      {chips.length > 1 && <span className="tm2-sub">and {chips.length - 1} more</span>}
                     </>
                   ) : (
-                    <span className="fl-pool">{isSold ? "—" : "Pool"}</span>
+                    <StateWord tone="good">All good</StateWord>
                   )}
                 </span>
-                {isSold ? (
-                  <span className="dchip mute">Sold</span>
-                ) : (
-                  <span className={`dchip ${chip ? chip.state : "ok"}`}>
-                    <Icon name={chip ? (chip.state === "bad" ? "alert" : "clock") : "check"} size={12} />
-                    {chip ? chip.label : "All good"}
-                    {chips.length > 1 && <i className="fl-more">+{chips.length - 1}</i>}
-                  </span>
-                )}
-                <span className="fl-value">
-                  <b>{fmtMoney(v.value)}</b>
-                  {!isSold && val && (
-                    <Tooltip
-                      label={
-                        stale
-                          ? "Odometer has moved since Tiff valued this"
-                          : `Tiff: ${fmtMoney(val.low)}–${fmtMoney(val.high)}${val.note ? `, ${val.note}` : ""}`
-                      }
-                    >
-                      <em className={`fl-tiff${stale ? " stale" : ""}`}>
-                        <TiffGlyph size={18} />
-                        {fmtMoney(val.point)}
-                        {/* The note was hover-only and Isaac found it by accident.
-                            The ⓘ is the visible door; the detail modal prints the
-                            source in full. */}
-                        <button
-                          className="fl-tiffinfo"
-                          aria-label="How Tiff priced this"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            router.push(vehiclePageHref(v.id));
-                          }}
-                        >
-                          <Icon name="info" size={13} />
-                        </button>
-                      </em>
-                    </Tooltip>
-                  )}
+                <span className="tm2-cell tm2-num fl2-val" role="cell">
+                  {worth == null ? <span className="tm2-sub">Not valued</span> : fmtMoney(worth)}
                 </span>
-                <span className="dmorewrap" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    className="dmore"
-                    aria-label="Actions"
-                    onClick={() => setOpenMenu(openMenu === v.id ? null : v.id)}
-                  >
-                    <Icon name="dots" size={18} />
-                  </button>
-                  {openMenu === v.id && (
-                    <div className="dmenu open">
-                      <button
-                        onClick={() => {
-                          setOpenMenu(null);
-                          router.push(vehiclePageHref(v.id));
-                        }}
-                      >
-                        <Icon name="arrowUR" size={15} />
-                        View details
-                      </button>
-                      <button
-                        onClick={() => {
-                          setModal({ t: "edit", id: v.id });
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <Icon name="edit" size={15} />
-                        Edit vehicle
-                      </button>
-                      <button
-                        onClick={() => {
-                          setModal({ t: "detail", id: v.id, screen: addScreen("service") });
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <Icon name="wrench" size={15} />
-                        Log service
-                      </button>
-                    </div>
-                  )}
-                </span>
-              </div>
+              </li>
             );
           })}
-        </div>
-        {rows.length === 0 && <div className="direm on">No vehicles match your filters.</div>}
-        <div className="fl-total">
-          <span>
-            {working.length} vehicle{working.length === 1 ? "" : "s"}
-            {sold.length > 0 && `, ${sold.length} sold`}
-          </span>
-          <span>
-            Fleet value <b>{fmtMoney(fleetValue(vehicles))}</b>
-            {aiTotal !== null && (
-              <em className="fl-tiff">
-                <TiffGlyph size={18} />
-                Tiff ≈ {fmtMoney(aiTotal)}
-              </em>
-            )}
-          </span>
-        </div>
+        </ul>
+        {rows.length === 0 && <p className="tm2-sub fl2-none">No vehicle matches the search.</p>}
+      </div>
+      <div className="fl2-foot">
+        <p className="fl2-total">
+          {working.length} vehicle{working.length === 1 ? "" : "s"}, worth {fmtMoney(fleetWorth)}
+          {sold.length > 0 && <span className="tm2-sub">, {sold.length} sold</span>}
+        </p>
+        <Button kind="second" disabled={valuing} onClick={runValuation}>
+          {valuing ? "Tiff is valuing the vehicles" : "Value with Tiff"}
+        </Button>
       </div>
 
-      {modal.t === "add" && (
-        <VehicleForm
-          initial={null}
-          staff={staff}
-          today={today}
-          onClose={() => setModal({ t: "none" })}
-        />
-      )}
+      {modal.t === "add" && <VehicleForm initial={null} staff={staff} today={today} onClose={closeAdd} />}
       {modal.t === "edit" && openVehicle && (
         <VehicleForm
           initial={openVehicle}
@@ -529,7 +404,6 @@ export function FleetRegister({
           onClose={() => setModal({ t: "detail", id: openVehicle.id, screen: logScreen(modal.log.id) })}
         />
       )}
-      </div>
     </div>
   );
 }

@@ -214,6 +214,45 @@ describe("a session that breaks before Stop", () => {
     await expect(handle.stop()).resolves.toBe("");
   });
 
+  /* bug 134 (27 November 2026, "cropping on spoken text"): the caller is
+     told, once, so it can open another and the words keep coming */
+  it("says it broke, once, on a vendor error or a close while the person still talks", async () => {
+    for (const breakIt of [
+      (ws: FakeSocket) => ws.onmessage?.({ data: JSON.stringify({ message_type: "commit_throttled", error: "too many commits" }) }),
+      (ws: FakeSocket) => {
+        ws.readyState = FakeSocket.CLOSED;
+        ws.onclose?.();
+      },
+    ]) {
+      const tap = await openMicTap(stream);
+      const onBreak = jest.fn();
+      const starting = startRealtime({ tap, token: "single-use", keyterms: [], onText: () => {}, onBreak });
+      await Promise.resolve();
+      FakeSocket.last!.open();
+      await starting;
+      const ws = FakeSocket.last!;
+      said(ws, "There's an existing five-kilowatt Daikin...");
+      breakIt(ws);
+      ws.onclose?.();
+      expect(onBreak).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("says nothing of a break once Stop is pressed", async () => {
+    const tap = await openMicTap(stream);
+    const onBreak = jest.fn();
+    const starting = startRealtime({ tap, token: "single-use", keyterms: [], onText: () => {}, onBreak });
+    await Promise.resolve();
+    FakeSocket.last!.open();
+    const handle = await starting;
+    const ws = FakeSocket.last!;
+    const stopping = handle.stop();
+    ws.readyState = FakeSocket.CLOSED;
+    ws.onclose?.();
+    await stopping;
+    expect(onBreak).not.toHaveBeenCalled();
+  });
+
   it("keeps what it heard when nothing broke", async () => {
     jest.useFakeTimers();
     try {

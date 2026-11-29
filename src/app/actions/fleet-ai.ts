@@ -1,5 +1,7 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
+import { anyPaper } from "@/lib/ai/any-paper";
 import Anthropic from "@anthropic-ai/sdk";
 import { can, getDbRole } from "@/lib/permissions-server";
 import type { RenewalKind } from "@/components/fleet/logic";
@@ -115,7 +117,7 @@ export async function readFuelReceipt(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -131,7 +133,7 @@ export async function readFuelReceipt(
             {
               type: "text",
               text:
-                "This is a fuel receipt/docket or fuel tax invoice from an Australian servo. Extract:\n" +
+                "This is usually a fuel receipt/docket or fuel tax invoice from an Australian servo. Extract:\n" +
                 "- litres: litres of fuel purchased\n" +
                 "- cost: the total cost in dollars, GST inclusive, with cents\n" +
                 "- station: a short station name (brand + suburb if shown, e.g. \"Shell Coburg\")\n" +
@@ -142,8 +144,7 @@ export async function readFuelReceipt(
                 "It is 11 digits and usually labelled \"ABN\". Do not confuse it with a phone " +
                 "number, store number, receipt or transaction number, or an ACN (9 digits).\n\n" +
                 "Use null for anything not clearly readable — a guessed tax figure is worse " +
-                "than a blank one. If this is not a fuel receipt at all, return null for " +
-                "every field.",
+                "than a blank one. " + anyPaper("fuel bought"),
             },
           ],
         },
@@ -214,7 +215,7 @@ export async function readPurchaseInvoice(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -267,7 +268,7 @@ export async function readRenewalDocument(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -323,7 +324,7 @@ export async function readRegoCertificate(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -384,7 +385,7 @@ export async function readFinanceAgreement(fileBase64: string, mediaType: string
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,
@@ -432,7 +433,7 @@ export async function readServiceRecord(fileBase64: string, mediaType: string): 
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("fleet-doc", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,

@@ -33,7 +33,10 @@ export function ReviewWalk({
   onIgnore?: () => void;
 }) {
   const live = review.findings.filter((f) => f.state !== "sent");
-  const mismatch = at.kind === "mismatch";
+  /* a slip the rules counted, a paper that doesn't match its lines (red,
+     both: each is on the quote to see), or one of the job's asks still open */
+  const [tone, word] =
+    at.kind === "slip" ? (["wrong", "Slip"] as const) : at.kind === "mismatch" ? (["wrong", "Doesn't match"] as const) : at.kind === "ask" ? (["look", "Still to ask"] as const) : (["look", "Worth a look"] as const);
   return (
     <div className="qx-card qx-ask qx-now qr-walk" aria-label="Tiff's check">
       <p className="qx-step">
@@ -46,7 +49,7 @@ export function ReviewWalk({
       </p>
       <p className="qr-kind">
         {/* one of the job's asks still open on its To ask (review-asks.ts) */}
-        <StateWord tone={mismatch ? "wrong" : "look"}>{mismatch ? "Doesn't match" : at.kind === "ask" ? "Still to ask" : "Worth a look"}</StateWord>
+        <StateWord tone={tone}>{word}</StateWord>
       </p>
       <p className="qx-askq">{at.words}</p>
       {at.put && <p className="qx-askput">{`On the quote now: ${at.put}`}</p>}

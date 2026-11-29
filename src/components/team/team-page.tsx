@@ -16,6 +16,7 @@ import { TeamLeave } from "@/components/timepay/team-leave";
 import { TeamExpenses } from "@/components/timepay/team-expenses";
 import { FleetRegister } from "@/components/fleet/register";
 import { useFleetActions } from "@/components/fleet/fleet-state";
+import type { FleetSort } from "@/components/fleet/logic";
 import type { Register } from "@/components/fleet/fleet-types";
 import { NoticesBoard } from "@/components/dashboard/notices-board";
 import { Button } from "@/components/parts/button";
@@ -59,17 +60,26 @@ const PANEL = "tm2-panel";
 const TeamPurchases = lazy(() => import("@/components/purchases/team-purchases").then((m) => ({ default: m.TeamPurchases })));
 
 /** The register, under Fleet's own actions. A hook needs a component. */
-function TeamVehicles({ fleet }: { fleet: NonNullable<TeamPageData["fleet"]> }) {
+function TeamVehicles({
+  fleet,
+  ...picks
+}: {
+  fleet: NonNullable<TeamPageData["fleet"]>;
+  query: string;
+  sort: FleetSort;
+  showSold: boolean;
+  adding: boolean;
+  onAdded: () => void;
+}) {
   const actions = useFleetActions();
-  return (
-    <FleetRegister
-      fleet={{ ...actions, ...fleet.register }}
-      staff={fleet.register.staff}
-      today={fleet.today}
-      warnDays={fleet.warnDays}
-    />
-  );
+  return <FleetRegister fleet={{ ...actions, ...fleet.register }} staff={fleet.register.staff} today={fleet.today} warnDays={fleet.warnDays} {...picks} />;
 }
+
+const VEHICLE_SORTS = [
+  { value: "attention", label: "Needs a look first" },
+  { value: "name", label: "Name" },
+  { value: "value", label: "Value" },
+] as const;
 
 export function TeamPage({ data, view: asked }: { data: TeamPageData; view: TeamView }) {
   const [view, setView] = useState<TeamView>(asked);
@@ -85,6 +95,10 @@ export function TeamPage({ data, view: asked }: { data: TeamPageData; view: Team
   const [showLeft, setShowLeft] = useState(false);
   const [sort, setSort] = useState<PeopleSort>("name");
   const [adding, setAdding] = useState(false);
+  const [vQuery, setVQuery] = useState("");
+  const [vSort, setVSort] = useState<FleetSort>("attention");
+  const [showSold, setShowSold] = useState(false);
+  const [addingVehicle, setAddingVehicle] = useState(false);
 
   const go = (next: TeamView) => {
     setView(next);
@@ -110,6 +124,14 @@ export function TeamPage({ data, view: asked }: { data: TeamPageData; view: Team
   };
 
   const onPeople = view === "people";
+  const onVehicles = view === "vehicles" && !!fleet;
+  const anySold = !!fleet && fleet.register.vehicles.some((v) => v.status === "sold");
+  /* the search box is People's and Vehicles' each, on the same place */
+  const search = onPeople
+    ? { value: query, set: setQuery, label: "Search people by name or role", placeholder: "Search people" }
+    : onVehicles
+      ? { value: vQuery, set: setVQuery, label: "Search vehicles by rego, name or driver", placeholder: "Search vehicles" }
+      : null;
 
   return (
     <div className="tm2">
@@ -118,30 +140,35 @@ export function TeamPage({ data, view: asked }: { data: TeamPageData; view: Team
           <h1>Team</h1>
         </div>
         <div className="tm2-headacts">
-          {onPeople && (
+          {search && (
             <div className="tm2-search" role="search">
               <span className="tm2-search-icon" aria-hidden="true">
                 <Icon name="search" size={16} />
               </span>
               <TextInput
                 className="tm2-search-input"
-                aria-label="Search people by name or role"
-                placeholder="Search people"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                aria-label={search.label}
+                placeholder={search.placeholder}
+                value={search.value}
+                onChange={(e) => search.set(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape" && query) setQuery("");
+                  if (e.key === "Escape" && search.value) search.set("");
                 }}
               />
-              {query && (
-                <IconButton glyph="clear" label="Clear the search box" size={32} className="tm2-search-clear" onClick={() => setQuery("")} />
+              {search.value && (
+                <IconButton glyph="clear" label="Clear the search box" size={32} className="tm2-search-clear" onClick={() => search.set("")} />
               )}
             </div>
           )}
-          {/* the view's own main button: Add a purchase on Purchases, Add a person elsewhere */}
+          {/* the view's own main button: Add a purchase on Purchases, Add a
+              vehicle on Vehicles, Add a person elsewhere */}
           {view === "purchases" ? (
             <Button kind="main" onClick={() => setAdding(true)}>
               Add a purchase
+            </Button>
+          ) : onVehicles ? (
+            <Button kind="main" icon="plus" onClick={() => setAddingVehicle(true)}>
+              Add a vehicle
             </Button>
           ) : (
             people.canInvite && <AddPersonButton roles={people.inviteRoles} />
@@ -168,6 +195,17 @@ export function TeamPage({ data, view: asked }: { data: TeamPageData; view: Team
                 Sort
               </span>
               <Chooser aria-label="Sort" className="tm2-pick-ch" options={PEOPLE_SORTS} value={sort} onChange={(v) => setSort(v as PeopleSort)} />
+            </div>
+          </div>
+        )}
+        {onVehicles && (fleet?.register.vehicles.length ?? 0) > 0 && (
+          <div className="tm2-picks">
+            {anySold && <Tick label="Show sold vehicles" checked={showSold} onChange={setShowSold} />}
+            <div className="tm2-pick">
+              <span className="tm2-pick-word" aria-hidden="true">
+                Sort
+              </span>
+              <Chooser aria-label="Sort" className="tm2-pick-ch" options={VEHICLE_SORTS} value={vSort} onChange={(v) => setVSort(v as FleetSort)} />
             </div>
           </div>
         )}
@@ -211,7 +249,16 @@ export function TeamPage({ data, view: asked }: { data: TeamPageData; view: Team
         {view === "expenses" && timepay && (
           <TeamExpenses claims={timepay.claims} canApprove={timepay.canApprove} canPay={timepay.financials} />
         )}
-        {view === "vehicles" && fleet && <TeamVehicles fleet={fleet} />}
+        {view === "vehicles" && fleet && (
+          <TeamVehicles
+            fleet={fleet}
+            query={vQuery}
+            sort={vSort}
+            showSold={showSold}
+            adding={addingVehicle}
+            onAdded={() => setAddingVehicle(false)}
+          />
+        )}
         {view === "purchases" && data.purchases && (
           <Suspense fallback={null}>
             <TeamPurchases data={data.purchases} adding={adding} onAdded={() => setAdding(false)} />

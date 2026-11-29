@@ -1,3 +1,4 @@
+import { anyPaper } from "@/lib/ai/any-paper";
 import { termFieldsFor, termLabelFor, type OrgCredKind, type TermField } from "./credentials";
 
 /* Reading the business's own certificate into a record — the pure half.
@@ -187,7 +188,7 @@ export function orgCredPrompt(kind: OrgCredKind, name = ""): string {
     .map((f) => FIELD_ABSENT[f])
     .join("");
   return (
-    `This is ${k.what}. Extract:\n` +
+    `This is usually ${k.what}. Extract:\n` +
     `- issuer: ${k.issuer}\n` +
     `- number: the policy or licence number as printed\n` +
     ask("cover") +
@@ -204,8 +205,8 @@ export function orgCredPrompt(kind: OrgCredKind, name = ""): string {
     "LATER date is expiresOn. This is the COMPANY's document: if it names an individual " +
     "tradesperson rather than a business, read it anyway, but do not invent a company " +
     "name for the issuer. Use null for anything not clearly readable; a guessed expiry " +
-    "is worse than a blank one, because it silences a real warning. If this is not that " +
-    "kind of document at all, return null for every field."
+    "is worse than a blank one, because it silences a real warning. " +
+    anyPaper(kind === "licence" ? "the business's licence" : "the business's policy")
   );
 }
 

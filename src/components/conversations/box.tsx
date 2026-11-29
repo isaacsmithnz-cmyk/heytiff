@@ -53,6 +53,8 @@ export function CvBox({
   saving = false,
   tiff = true,
   onTalk,
+  onStop,
+  stopping = false,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -89,6 +91,12 @@ export function CvBox({
       main button's place while the box is empty, and typing brings the ↑
       back (the mock's board 2). */
   onTalk?: () => void;
+  /** Stop Tiff while she works: it stands in the main button's place while
+      the box is empty, as Talk does, and typing brings the ↑ back, so what
+      you type still waits its turn (bug 139, 27 November 2026). */
+  onStop?: () => void;
+  /** The Stop is on its way: Stop waits. */
+  stopping?: boolean;
 }) {
   const listening = !!dict && (dict.recording || dict.transcribing);
   const empty = !value.trim();
@@ -207,7 +215,12 @@ export function CvBox({
                 Save
               </button>
             )}
-            {tiff && onTalk && empty && !hearing ? (
+            {tiff && onStop && empty && !hearing ? (
+              <button type="button" className="cv-save cv-stopbtn" onClick={onStop} disabled={stopping} aria-busy={stopping || undefined}>
+                <span className="cv-stopsq" aria-hidden="true" />
+                Stop Tiff
+              </button>
+            ) : tiff && onTalk && empty && !hearing ? (
               <button type="button" className="cv-save cv-save--main cv-talk" onClick={onTalk} disabled={waiting}>
                 <Icon name="wave" size={18} sw={2.2} />
                 Talk

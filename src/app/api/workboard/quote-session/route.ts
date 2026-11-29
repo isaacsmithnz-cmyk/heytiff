@@ -4,8 +4,8 @@ import { can } from "@/lib/permissions-server";
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { namesBySignIn } from "@/lib/quotes/lines-server";
 import { sessionModelFor } from "@/lib/quotes/session/model-server";
-import { startTurn } from "@/lib/quotes/session/session-server";
-import { hasQueued, holding, queueAnswerEvent, queueMessage, queueTap, readSession, readThread, readThreadFrom, readTurnTimes, STILL_WORKING, tapWaiting } from "@/lib/quotes/session/store-server";
+import { startTurn, stopHere } from "@/lib/quotes/session/session-server";
+import { askStop, hasQueued, holding, stopAsked, queueAnswerEvent, queueMessage, queueTap, readSession, readThread, readThreadFrom, readTurnTimes, STILL_WORKING, tapWaiting } from "@/lib/quotes/session/store-server";
 import { answerQuestion, answerTyped, priceQuestions, TAP_WAITS } from "@/lib/quotes/session/answers-server";
 import { answeredOf } from "@/lib/quotes/session/answers";
 import { isErr, questionOf } from "@/lib/quotes/session/tools";
@@ -100,6 +100,16 @@ export async function POST(req: Request) {
   const job = typeof body?.job === "string" ? body.job.trim().slice(0, 80) : "";
   if (!body || !job) return Response.json({ ok: false, reason: "No job named." }, { status: 400 });
   const target = await resolveJobCard(g.orgId, job);
+  /* STOP (bug 139): the turn under way stops where it is, what she'd done
+     kept; the thread says who stopped her. What was sent while she worked
+     still waits for her, and she takes it up now she's free. */
+  if (body.op === "stop") {
+    const s = await readSession(g.orgId, target.parentRemoteId);
+    if (!s?.turnId || !holding(s, Date.now())) return Response.json({ ok: true, stopped: false });
+    if (!(await stopAsked(g.orgId, s.id, s.turnId))) await askStop(g.orgId, s.id, s.turnId, g.userId);
+    stopHere(s.turnId);
+    return Response.json({ ok: true, stopped: true });
+  }
   /* a tapped answer: its line changes, made as the person, no call to her */
   if (body.op === "answer") {
     const event = typeof body.event === "number" ? body.event : -1;

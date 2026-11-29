@@ -213,7 +213,7 @@ describe("the head", () => {
     const { container } = draw(hiace());
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1).toHaveTextContent(/^Toyota Hiace$/);
-    const plate = container.querySelector(".vp-title .au-plate.xl")!;
+    const plate = container.querySelector(".vp-phead .jp-words .au-plate.xl")!;
     expect(plate).not.toBeNull();
     expect(plate.parentElement).toBe(h1.parentElement);
     expect([...plate.children].map((c) => c.textContent)).toEqual(["NSW", "EVD72G"]);
@@ -221,17 +221,18 @@ describe("the head", () => {
     expect(h1).not.toHaveTextContent(/Zucky|EVD72G/);
   });
 
-  it("says the year, the nickname, who drives it and its status on one grey line", () => {
-    draw(hiace());
-    expect(screen.getByText("2022, Zucky, Dan Walsh drives it.")).toBeInTheDocument();
+  it("says where it stands first, then the year, the nickname and who drives it, on one line in the head's card", () => {
+    const { container } = draw(hiace());
+    const line = container.querySelector(".vp-phead .vp-line")!;
+    expect(line).toHaveTextContent(/^In service2022, Zucky, Dan Walsh drives it$/);
     const status = screen.getByText("In service");
     expect(status.closest(".pt-state")).toHaveClass("pt-state--good");
-    expect(status.closest(".vp-line")).not.toBeNull();
+    expect(line.firstElementChild).toBe(status.closest(".pt-state"));
   });
 
   it("says No driver for the pool", () => {
     draw({ ...managerData(), vehicle: { ...hilux, assignedTo: null } } as VehiclePageData);
-    expect(screen.getByText("2021, Hilux, No driver.")).toBeInTheDocument();
+    expect(screen.getByText("2021, Hilux, No driver")).toBeInTheDocument();
   });
 
   it("names its open tab with the title and plate, and the truck", () => {
@@ -289,16 +290,33 @@ describe("the sections", () => {
     expect(within(screen.getByRole("region", { name: "Last fuel" })).getByText("68.2 litres, $141.20, Ampol Botany")).toBeInTheDocument();
   });
 
-  it("Overview: says the odometer once, and has no Value, Driver or Status row, no Details and no Where it stands", () => {
+  it("Overview: At a glance opens on Details, what Edit details changes, with its own Edit", async () => {
     draw(managerData());
-    const panel = screen.getByRole("tabpanel");
-    expect(within(panel).getAllByText(/128,400/)).toHaveLength(1);
-    expect(screen.getAllByText(/128,400/)).toHaveLength(1); // not in the head's line either
-    for (const gone of ["Value", "Driver", "Towed by", "Status", "Details", "Latest", "Make and model", "Plate"]) expect(within(panel).queryByText(gone)).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Where it stands" })).toBeNull();
+    const glance = within(screen.getByRole("group", { name: "At a glance" }));
+    expect(glance.getByRole("heading", { name: "At a glance" })).toBeInTheDocument();
+    const details = within(screen.getByRole("region", { name: "Details" }));
+    for (const [label, value] of [
+      ["Make", "Toyota"],
+      ["Year", "2021"],
+      ["VIN", "MR0HA3CD300812345"],
+      ["Driver", "Lyle Irving"],
+    ])
+      expect(details.getByText(label).nextElementSibling).toHaveTextContent(value);
+    /* no value and no status there: the money is Money's, the status the head's */
+    for (const gone of ["Value", "Status", "Where it stands"]) expect(screen.queryByText(gone)).toBeNull();
     expect(screen.queryByText(/Book value|Tiff puts it/)).toBeNull();
-    expect(screen.queryByText("MR0HA3CD300812345")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Change driver" })).toBeNull();
+    await user().click(details.getByRole("button", { name: "Edit details" }));
+    expect(screen.getByText("The vehicle form, filled in for Hilux")).toBeInTheDocument();
+  });
+
+  it("Overview: History lists everything logged on it, newest first, each opening its entry", async () => {
+    draw(managerData());
+    const history = within(screen.getByRole("region", { name: "History" }));
+    const rows = history.getAllByRole("listitem");
+    expect(rows.length).toBeGreaterThan(2);
+    expect(rows[0]).toHaveTextContent(/^\d+ \w+ \d{4}Fuel, 68.2 litres/);
+    await user().click(within(rows[0]).getByRole("button"));
+    expect(screen.getByText(/^Screen log:/)).toBeInTheDocument();
   });
 
   it("Overview: says Not on file and offers Add for a renewal nobody entered", async () => {
@@ -329,9 +347,9 @@ describe("the sections", () => {
     expect(screen.getByText("Screen log:s0, alone")).toBeInTheDocument();
   });
 
-  it("Service: the kilometres, the line and the readings newest first, folded in from their old tab", async () => {
+  it("Service: the kilometres chart, then the readings newest first, folded in from their old tab", async () => {
     draw(managerData(), "service");
-    expect(screen.getByRole("img", { name: /The odometer over the last 12 months/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /The odometer over the last year/ })).toBeInTheDocument();
     const rows = within(screen.getByRole("table", { name: "Readings" })).getAllByRole("row").slice(1);
     expect(rows.map((r) => within(r).getAllByRole("cell")[1].textContent)).toEqual(["128,400 km", "128,210 km", "127,100 km", "120,200 km", "110,150 km"]);
     expect(within(rows[0]).getByText("Fuel docket, Ampol Botany")).toBeInTheDocument();
@@ -365,14 +383,15 @@ describe("the sections", () => {
     expect(within(renewals).getByText("Rego to 12 Nov 2026")).toBeInTheDocument();
     const scans = screen.getByRole("list", { name: "Stored scans" });
     expect(within(scans).getByText("Rego notice")).toBeInTheDocument();
-    expect(within(scans).getAllByRole("link", { name: "Open the file" })[0]).toHaveAttribute("href", expect.stringContaining("signed.example"));
+    expect(within(scans).getAllByRole("link", { name: "Open" })[0]).toHaveAttribute("href", expect.stringContaining("signed.example"));
     await user().click(within(renewals).getByRole("button", { name: "Insurance to 7 Mar 2027" }));
     expect(screen.getByText("Screen insurance, alone")).toBeInTheDocument();
   });
 
   it("Money: today's financials screen's content, the value, and its door for the edits", async () => {
     draw(managerData(), "money");
-    expect(screen.getByText("$39,500")).toBeInTheDocument();
+    expect(document.querySelector(".vp-big")).toHaveTextContent("$39,500");
+    expect(screen.getByRole("img", { name: /^Tiff's value \$39,500, between/ })).toBeInTheDocument();
     expect(screen.getByText("Botany Toyota")).toBeInTheDocument();
     expect(screen.getByText("No finance agreement recorded.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Value with Tiff" })).toBeInTheDocument();
@@ -457,12 +476,20 @@ describe("Add", () => {
 });
 
 describe("Actions", () => {
-  it("offers Change driver first, then the status and the photo, and Remove vehicle last, in red", async () => {
+  it("offers Edit details first, then the driver, the status and the photo, and Remove vehicle last, in red", async () => {
     draw(managerData());
     await user().click(screen.getByRole("button", { name: /^Actions/ }));
     const items = screen.getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Change driver", "Change status", "Change photo", "Remove vehicle"]);
-    expect(items[3]).toHaveClass("pt-menu-item--danger");
+    expect(items.map((i) => i.textContent)).toEqual(["Edit details", "Change driver", "Change status", "Change photo", "Remove vehicle"]);
+    expect(items[4]).toHaveClass("pt-menu-item--danger");
+  });
+
+  it("Edit details opens the vehicle form filled in", async () => {
+    draw(managerData());
+    const u = user();
+    await u.click(screen.getByRole("button", { name: /^Actions/ }));
+    await u.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    expect(screen.getByText("The vehicle form, filled in for Hilux")).toBeInTheDocument();
   });
 
   it("changes the driver through today's assignment, the pool included", async () => {
@@ -537,7 +564,7 @@ describe("a driver's own vehicle, read-only where My vehicle is", () => {
     expect(screen.queryByRole("button", { name: /^(Renew|Add) / })).toBeNull();
     expect(screen.queryByRole("button", { name: "Change driver" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit schedule" })).toBeNull();
-    expect(screen.getByText("2021, Hilux, You drive it.")).toBeInTheDocument();
+    expect(screen.getByText("2021, Hilux, You drive it")).toBeInTheDocument();
     /* the renewals still read, as My vehicle shows them */
     expect(within(screen.getByRole("region", { name: "Renewals" })).getAllByText("Due in 25 days")).toHaveLength(2);
   });

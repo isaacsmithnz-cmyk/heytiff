@@ -16,6 +16,7 @@ import { replyBlocks, type ReplySpan } from "@/lib/quotes/session/reply-blocks";
 import { latestAsked } from "@/lib/quotes/session/answers";
 import { buildingFirst, liveWords, stepOf, stepOfTool, timeLeft, turnStartOf, type LiveNow, type Took } from "@/lib/quotes/session/time-left";
 import { waitingIds } from "@/lib/quotes/session/queued";
+import { stopsAfterTurn } from "@/lib/quotes/session/stopped";
 import { fmtAud } from "@/lib/workboard/project-money";
 import type { JoinAsk } from "@/lib/quotes/design-units";
 
@@ -220,6 +221,8 @@ export function TiffPanel({
   const [answersIn, setAnswersIn] = useState(false);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
+  /* Stop Tiff pressed, until her turn has ended where she was */
+  const [stopping, setStopping] = useState(false);
   /* your answers given here, until her thread has them: the next question
      comes up at once, while she works on this one (tiff-questions.tsx) */
   const [mine, setMine] = useState<Record<number, { label: string; typed: boolean }>>({});
@@ -284,6 +287,8 @@ export function TiffPanel({
       });
       /* her lines appear as she adds them */
       if (fresh.some((e) => e.kind === "tool")) onChanged();
+      /* a turn's end: the one stopped is over, even if what was sent meanwhile starts the next */
+      if (fresh.some((e) => e.kind === "usage")) setStopping(false);
     }
     if (v.questions) {
       setQuestions(v.questions);
@@ -292,6 +297,7 @@ export function TiffPanel({
     const was = busyNow.current;
     busyNow.current = !!v.working;
     setWorking(!!v.working);
+    if (!v.working) setStopping(false);
     setLiveNow(v.working ? (v.live ?? null) : null);
     if (v.took) setTook(v.took);
     /* she's done: the quote as she left it, her questions priced against it */
@@ -412,6 +418,24 @@ export function TiffPanel({
     setWorking(true);
     void read(false);
     return true;
+  };
+
+  /* STOP TIFF (bug 139, Isaac, 27 November 2026, quote 3569: "no way to stop
+     tiff mid task"): she stops where she is, what she'd done kept, and the
+     thread says who stopped her; the box is hers again once she has */
+  const stop = async () => {
+    if (stopping) return;
+    setStopping(true);
+    setNote(null);
+    const r = await fetch(ROUTE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job, op: "stop" }) }).catch(() => null);
+    const a = r ? ((await r.json().catch(() => null)) as { ok: boolean; stopped?: boolean; reason?: string } | null) : null;
+    if (!a?.ok) {
+      setStopping(false);
+      setNote(a?.reason ?? "She didn't stop. Try again.");
+      return;
+    }
+    if (!a.stopped) setStopping(false);
+    void read(false);
   };
 
   /* the page's words (Price them): what's in the box stays in the box */
@@ -616,7 +640,7 @@ export function TiffPanel({
     );
     steps = [];
   };
-  for (const e of events) {
+  for (const e of stopsAfterTurn(events)) {
     const research = e.kind === "tool" && e.body.ok !== false && e.body.name === "research_price" ? researchDetailOf((e.body.detail as { research?: unknown } | undefined)?.research) : null;
     /* a note she wrote on the way to her tools is part of her working */
     if ((e.kind === "tool" && !research) || (e.kind === "reply" && e.body.working === true)) {
@@ -819,6 +843,9 @@ export function TiffPanel({
             sendLabel="Send to Tiff"
             /* you can answer while she works: it waits its turn (Isaac, 13 November 2026, "Build E") */
             waiting={busy}
+            /* while she works, Stop Tiff where ↑ stands until you type (bug 139) */
+            onStop={working ? () => void stop() : undefined}
+            stopping={stopping}
             dict={voiceEnabled ? dict : null}
             boxRef={box}
           />

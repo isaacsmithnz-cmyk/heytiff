@@ -3,7 +3,7 @@ import { namesBySignIn, readEngine } from "../lines-server";
 import type { ModelCall } from "./model";
 import { anthropicModel, chosenEffort, sessionModelFor, writeUpFirst } from "./model-server";
 import { openingMessage, openWords, sessionSystemPrompt } from "./prompt";
-import { addEvents, beginTurn, claimQueued, endTurn, liveWriter, readOpenQuestions, readThread, saveRound, takeAnswers } from "./store-server";
+import { addEvents, beginTurn, claimQueued, endTurn, liveWriter, readOpenQuestions, readThread, saveRound, stopAsked, takeAnswers } from "./store-server";
 import { answerQuestion } from "./answers-server";
 import { briefOf } from "./job-sources";
 import { readJobSources } from "./job-sources-server";
@@ -31,6 +31,20 @@ export const ONE_LINE = "Reply in one short line: the total now, and what change
 /** Her check once her questions are all answered with numbers put straight on their lines. */
 export const CHECK_NOTE =
   "Those numbers were put straight on their lines as they typed them, without you. Check each line reads right for what they said (a figure per head, a length in lengths), change any that doesn't, and bring the write-up up to date.";
+
+/** How often a turn looks for a person's Stop, ms (store-server askStop). */
+export const STOP_LOOK_MS = 1000;
+
+/* the turns running on this instance, by turn: a Stop that lands here lets
+   go of the call in flight at once, rather than at the next look */
+const running = new Map<string, AbortController>();
+
+/** A Stop for a turn running here: true if it was. */
+export function stopHere(turnId: string): boolean {
+  const c = running.get(turnId);
+  c?.abort();
+  return !!c;
+}
 
 export type Started = { ok: true; turnId: string; run: () => Promise<TurnEnd> } | { ok: false; reason: string; status: number };
 
@@ -135,6 +149,23 @@ export async function startTurn(
     const answerBy = Date.now() + ANSWER_BY_S * 1000;
     /* what she's at, kept for the page as her words come (store-server liveWriter) */
     const live = liveWriter(session.id, turnId);
+    /* A PERSON'S STOP (bug 139): looked for between her steps, wherever
+       the Stop landed; her call in flight is let go and no tool runs after it */
+    const stop = new AbortController();
+    running.set(turnId, stop);
+    let looking = false;
+    const look = setInterval(() => {
+      if (looking || stop.signal.aborted) return;
+      looking = true;
+      void stopAsked(orgId, session.id, turnId)
+        .then((asked) => {
+          if (asked) stop.abort();
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          looking = false;
+        });
+    }, STOP_LOOK_MS);
     try {
       return await runTurn({ messages: session.messages, summary: session.summary }, message, {
         model,
@@ -147,8 +178,11 @@ export async function startTurn(
         answerBy,
         save: (state, events, spent) => saveRound(orgId, session.id, turnId, state, session.spentUsd + spent, events),
         live: live.put,
+        signal: stop.signal,
       });
     } finally {
+      clearInterval(look);
+      running.delete(turnId);
       await live.done();
       await endTurn(session.id, turnId);
     }

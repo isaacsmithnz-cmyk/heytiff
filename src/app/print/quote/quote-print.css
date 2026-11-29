@@ -24,3 +24,6 @@
 .qpdf .lp-eq + .lp-price { break-before: avoid; }
 .qpdf .lp-eq, .qpdf .lp-table { break-inside: avoid; }
 .qpdf tr, .qpdf li, .qpdf figure, .qpdf .lp-note, .qpdf .lp-sign, .qpdf .lp-inc { break-inside: avoid; }
+/* a choice goes over whole, and the total as ticked stays with the price under it */
+.qpdf .lp-chg, .qpdf .lp-chtot { break-inside: avoid; }
+.qpdf .lp-chs + .lp-price { break-before: avoid; }

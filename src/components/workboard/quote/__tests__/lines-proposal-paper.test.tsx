@@ -205,3 +205,67 @@ it("has no Qualifications when nothing was kept", () => {
   paper({ qualifications: [] });
   expect(screen.queryByRole("region", { name: "Qualifications" })).toBeNull();
 });
+
+/* THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build it" to the
+   Proposal board): after an option's included and units, before its price,
+   each choice a small label over its alternatives, the one in the price
+   ticked and Included, each other what it does to the price, ex GST; then
+   the total as ticked. Drawn, never pressed (decision 4). */
+describe("the customer's choices on an option", () => {
+  const UNIT = "unit-size-a1b2";
+  const VENTS = "vents-c3d4";
+  const choices = [
+    { key: UNIT, name: "Unit size", option: 0, inPrice: 0, alts: [{ name: "14 kW, PUZ-ZM140 with PEA-M140" }, { name: "16 kW, PUZ-ZM160 with PEA-M160" }] },
+    { key: VENTS, name: "Vents", option: 0, inPrice: 0, alts: [{ name: "Double slots, every room" }, { name: "Triple slots in the bedrooms" }, { name: "Bar grilles, every room" }] },
+  ];
+  const withChoices: QuotePrice = price.ok
+    ? { ...price, choices: { diffs: { [UNIT]: [0, 41910], [VENTS]: [0, 39740, -189950] }, ranges: {} } }
+    : price;
+  const asBuilt = price.ok ? price.options[0]!.build.exGstCents : 0;
+
+  it("lists each choice under its name, the one in the price ticked, and the total as ticked, before the option's price", () => {
+    paper({ price: withChoices, choices });
+    const first = screen.getByRole("region", { name: "Option 1" });
+    const mine = within(first).getByRole("region", { name: "Option 1's choices" });
+    expect(within(mine).getByRole("heading", { name: "Your choices" })).toBeInTheDocument();
+    const unit = within(mine).getByRole("group", { name: "Unit size" });
+    const [a, b] = within(unit).getAllByRole("listitem");
+    expect(a).toHaveTextContent("14 kW, PUZ-ZM140 with PEA-M140Included");
+    expect(a!.querySelector(".lp-tick")).toHaveClass("on");
+    expect(b).toHaveTextContent("16 kW, PUZ-ZM160 with PEA-M160+$419.10");
+    expect(b!.querySelector(".lp-tick")).not.toHaveClass("on");
+    const vents = within(within(mine).getByRole("group", { name: "Vents" }).querySelector("ul")!).getAllByRole("listitem");
+    expect(vents.map((li) => li.querySelector("em")!.textContent)).toEqual(["Included", "+$397.40", "−$1,899.50"]);
+    expect(within(mine).getByText("Your total, as ticked").nextElementSibling).toHaveTextContent(`${fmtAud(asBuilt)} + GST`);
+    /* after the units, before the option's price */
+    expect(mine.nextElementSibling).toHaveClass("lp-price");
+    expect(mine.previousElementSibling).toHaveClass("lp-eq");
+    /* nothing to press: a price changes only in Breakdown */
+    expect(within(mine).queryAllByRole("button")).toHaveLength(0);
+    expect(within(mine).queryAllByRole("checkbox")).toHaveLength(0);
+    /* option 2 has none */
+    expect(within(screen.getByRole("region", { name: "Option 2" })).queryByRole("region", { name: /choices/ })).toBeNull();
+    /* with several options, the choice of option stays as it is */
+    expect(screen.getByRole("region", { name: "Your choice" })).toBeInTheDocument();
+  });
+
+  it("draws the same on the PDF, read only", () => {
+    paper({ price: withChoices, choices, readOnly: true });
+    const mine = screen.getByRole("region", { name: "Option 1's choices" });
+    expect(within(mine).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(mine).queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("on a quote of one option, leaves out the table to choose one option of one: its choices are what the customer picks", () => {
+    paper({ lines: [one], price: price.ok ? { ...withChoices, options: [price.options[0]!] } as QuotePrice : price, optionNames: ["Ducted"], choices });
+    expect(screen.queryByRole("region", { name: "Your choice" })).toBeNull();
+    /* the panel's Customer picks brings them into view */
+    expect(screen.getByRole("region", { name: "Option 1's choices" })).toHaveAttribute("data-block", "choice");
+  });
+
+  it("with no choices, has none, and the choice of option as before", () => {
+    paper({ lines: [one], price: price.ok ? ({ ...price, options: [price.options[0]!] } as QuotePrice) : price });
+    expect(screen.queryByRole("region", { name: /choices/ })).toBeNull();
+    expect(screen.getByRole("region", { name: "Your choice" })).toBeInTheDocument();
+  });
+});

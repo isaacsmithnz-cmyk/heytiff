@@ -25,7 +25,7 @@ import { joinOf, type LineJoin } from "./design-join";
    line carries a cost. */
 
 const COLS =
-  "id, option_index, system, grp, position, name, code, supplier_key, kind, qty, unit, cost_cents, sell_cents, source, why, duct, visit, estimate, version, updated_at, updated_by, design_unit";
+  "id, option_index, system, grp, position, name, code, supplier_key, kind, qty, unit, cost_cents, sell_cents, source, why, duct, visit, estimate, version, updated_at, updated_by, design_unit, choice";
 
 export type LineResult = { ok: true; line: QuoteLine | null; /** the change kept in its history */ changeId?: number } | { ok: false; reason: string; stale?: true };
 
@@ -277,7 +277,8 @@ export async function copyOption(orgId: string, jobUuid: string, from: number, t
   if (lines.length === 0) return { ok: false, reason: "That option has no lines to copy." };
   for (const l of lines) {
     const { id: _id, version: _v, updatedAt: _a, updatedBy: _b, ...fields } = l;
-    const r = await addLine(orgId, jobUuid, { ...fields, optionIndex: to }, by, `Copied from option ${from + 1}`);
+    /* a choice is its own option's: the copy holds the build as it stands, in none */
+    const r = await addLine(orgId, jobUuid, { ...fields, optionIndex: to, choice: null }, by, `Copied from option ${from + 1}`);
     if (!r.ok) return r;
   }
   return { ok: true, line: null };

@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -133,6 +134,15 @@ export async function readJobPlans(orgId: string, jobUuid: string): Promise<JobP
     }
     return { ...plan, thumbs, usedBy: used.get(plan.id) ?? 0 };
   });
+}
+
+/** The job's plans as kept, oldest first, for Read the job: what Tiff read
+    off each is on its row, so nothing is signed, measured or read again.
+    Empty when they can't be read. */
+export async function keptJobPlans(orgId: string, jobUuid: string): Promise<JobPlan[]> {
+  const { data, error } = await supabaseAdmin.from("job_plans").select(COLS).eq("org_id", orgId).eq("job_uuid", jobUuid).order("added_at", { ascending: true });
+  if (error) return [];
+  return ((data ?? []) as Row[]).map((r) => planOf(r, new Map()));
 }
 
 /** One plan, for the read and for a poll. */
@@ -1109,7 +1119,7 @@ async function readSpec(orgId: string, planId: string, file: FileAt): Promise<Re
     roof and the site off the set, the row written as it goes. Only what is
     missing is done: a plan whose pages are drawn goes straight to the read,
     a plan read before is left as it is. */
-export async function readPlan(orgId: string, planId: string, origin: string, client: Anthropic = new Anthropic()): Promise<ReadPlanOutcome> {
+export async function readPlan(orgId: string, planId: string, origin: string, client: Anthropic = meteredClient("plans")): Promise<ReadPlanOutcome> {
   const plan = await readJobPlan(orgId, planId);
   if (!plan) return { ok: false, error: "That plan isn't on the job." };
   if (plan.reading && plan.state !== "reading") return { ok: true, state: plan.state };

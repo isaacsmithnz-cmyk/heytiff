@@ -139,6 +139,29 @@ export function matchUnits(packs: readonly DataPack[], query: string, limit = 4)
       hits.push({ spec, starts: m.startsWith(q) });
     }
   }
+  /* "PUMY 140" for PUMY-SP140VKMD2-A (29 November 2026: Tiff asked the
+     data books for a "PUMY 140", found none, and read the install manual
+     instead): with nothing holding the words whole, a model holding each
+     of them in order, letters and numbers apart. */
+  if (hits.length === 0) {
+    const parts = query.toUpperCase().match(/[A-Z]+|\d+/g) ?? [];
+    if (parts.length >= 2 && parts.some((t) => /\d/.test(t))) {
+      const inOrder = (m: string) => {
+        let at = 0;
+        for (const t of parts) {
+          const i = m.indexOf(t, at);
+          if (i < 0) return false;
+          at = i + t.length;
+        }
+        return true;
+      };
+      for (const pack of packs) {
+        const brandName = (id: string) => pack.brands?.find((b) => b.id === id)?.name ?? id;
+        for (const u of pack.outdoor_units ?? []) if (inOrder(squash(u.model))) hits.push({ spec: outdoor(u, brandName(u.brand)), starts: squash(u.model).startsWith(parts[0]!) });
+        for (const u of pack.indoor_units ?? []) if (inOrder(squash(u.model))) hits.push({ spec: indoor(u, brandName(u.brand)), starts: squash(u.model).startsWith(parts[0]!) });
+      }
+    }
+  }
   return hits
     .sort(
       (a, b) =>

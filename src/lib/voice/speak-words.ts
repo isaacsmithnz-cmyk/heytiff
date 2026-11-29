@@ -81,9 +81,11 @@ export function capSaid(text: string, max = SPEAK_MAX_CHARS): string {
 }
 
 /** Said words as sentences, each with its own end, for reading out in
-    pieces so the first sound comes while the rest are still being made. */
+    pieces so the first sound comes while the rest are still being made.
+    A stop ends a sentence only before a space or the end, so 15.5 kW is one
+    number, not "15." and "5 kW" (Isaac, 29 November 2026). */
 export function sentencesOf(text: string): string[] {
-  return (text.match(/[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)/gu) ?? [])
+  return (text.match(/\S[^]*?(?:[.!?…]+["'”’)\]]*(?=\s|$)|$)/gu) ?? [])
     .map((s) => s.trim())
     .filter(Boolean);
 }

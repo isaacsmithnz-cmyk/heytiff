@@ -1,6 +1,6 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 
-import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { bookingZone } from "@/lib/integrations/sm8-booking-zone";
 import { wallInstant } from "@/lib/integrations/sm8-booking-plan";
@@ -297,7 +297,7 @@ export async function written(jobs: readonly JobDay[]): Promise<string[]> {
   const out = jobs.map(() => "");
   if (!said.length || !process.env.ANTHROPIC_API_KEY) return out;
   try {
-    const response = await new Anthropic().beta.messages.create({
+    const response = await meteredClient("day-writeup", { cheapFirst: true }).beta.messages.create({
       model: MODEL,
       max_tokens: 4000,
       ...SONNET_FALLBACK,

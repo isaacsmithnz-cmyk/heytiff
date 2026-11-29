@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { auth0 } from "@/lib/auth0";
 import { getCapabilities } from "@/lib/permissions-server";
@@ -70,7 +71,7 @@ export async function readWorkRightsDocument(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("work-rights", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,

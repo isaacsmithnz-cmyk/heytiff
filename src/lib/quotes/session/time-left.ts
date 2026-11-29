@@ -147,7 +147,9 @@ export function buildingFirst(events: readonly KindEvent[]): boolean {
 
 /** How long each finished turn of a thread took, first builds apart. */
 export function turnTimes(events: readonly KindEvent[]): { first: boolean; seconds: number }[] {
-  const turns = [...new Set(events.filter((e) => e.turnId && e.kind === "usage").map((e) => e.turnId!))];
+  /* a turn someone stopped took as long as they let it, not as long as it takes */
+  const stopped = new Set(events.filter((e) => e.kind === "milestone" && e.body.stop === true).map((e) => e.turnId));
+  const turns = [...new Set(events.filter((e) => e.turnId && e.kind === "usage" && !stopped.has(e.turnId)).map((e) => e.turnId!))];
   return turns.flatMap((turn) => {
     const own = events.filter((e) => e.turnId === turn).map((e) => Date.parse(e.at)).filter((t) => !Number.isNaN(t));
     if (own.length === 0) return [];

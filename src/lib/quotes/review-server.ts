@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -30,7 +31,7 @@ export async function factsOf(orgId: string, cardId: string): Promise<{ business
 
 /** The check, run: the counted rules, then Tiff's read, kept on the quote.
     A check that still stands is handed back as it is, and nothing is spent. */
-export async function runReview(orgId: string, cardId: string, by: string, client: Anthropic = new Anthropic()): Promise<Answer<{ review: QuoteReview }>> {
+export async function runReview(orgId: string, cardId: string, by: string, client: Anthropic = meteredClient("quote-review")): Promise<Answer<{ review: QuoteReview }>> {
   const [lines, byHand, facts] = await Promise.all([readLines(orgId, cardId), readByHand(orgId, cardId), factsOf(orgId, cardId)]);
   if (lines.length === 0) return { ok: false, reason: "There's nothing on the quote to check." };
   const proposal = byHand.proposal ?? null;
@@ -47,16 +48,9 @@ export async function runReview(orgId: string, cardId: string, by: string, clien
   }
 
   const [fits, specs] = await Promise.all([linesFit(lines, orgId).catch(() => []), unitSpecsOf(lines, orgId).catch(() => new Map())]);
-  const keptBefore = (prior?.findings ?? []).filter((f) => f.state === "kept");
-  const fixedBefore = (prior?.findings ?? []).filter((f) => f.state === "sent");
-
   let got: CheckRead;
   try {
-    got = await readCheck(
-      { lines, proposal, names: byHand.names, facts, fits, coolKw: (l) => specs.get(l.id)?.coolKw ?? null, fine },
-      { kept: keptBefore, fixed: fixedBefore },
-      client
-    );
+    got = await readCheck({ lines, proposal, names: byHand.names, facts, fits, coolKw: (l) => specs.get(l.id)?.coolKw ?? null, fine }, client);
   } catch (err) {
     console.error("[quote-review] Tiff's check failed:", err instanceof Error ? err.message : err);
     return { ok: false, reason: err instanceof Anthropic.RateLimitError ? "Tiff was busy. Try again in a minute." : "Tiff couldn't check the quote just now. Try again." };

@@ -201,6 +201,34 @@ export async function saveRound(orgId: string, sessionId: string, turnId: string
   return true;
 }
 
+/* STOP (bug 139, Isaac, 27 November 2026, quote 3569: "no way to stop tiff
+   mid task"). A person's Stop is kept in the thread at once, on the turn it
+   stops, as "Stopped by you": the turn runs on after a response, maybe on
+   another instance, so it's there that she looks for it between her steps
+   (session-server startTurn), and stops where she is. */
+
+/** The milestone's word: the thread says "Stopped by you". */
+export const STOPPED = "Stopped";
+
+/** A person's Stop on the turn under way. */
+export async function askStop(orgId: string, sessionId: string, turnId: string, by: string): Promise<void> {
+  await addEvents(orgId, sessionId, turnId, [{ kind: "milestone", author: by, body: { text: STOPPED, stop: true } }]);
+}
+
+/** Whether someone has stopped this turn. */
+export async function stopAsked(orgId: string, sessionId: string, turnId: string): Promise<boolean> {
+  const { data } = await supabaseAdmin
+    .from("quote_session_events")
+    .select("id")
+    .eq("org_id", orgId)
+    .eq("session_id", sessionId)
+    .eq("turn_id", turnId)
+    .eq("kind", "milestone")
+    .eq("body->>stop", "true")
+    .limit(1);
+  return (data ?? []).length > 0;
+}
+
 export async function endTurn(sessionId: string, turnId: string): Promise<void> {
   await supabaseAdmin.from("quote_sessions").update({ turn_id: null, turn_since: null, live: null }).eq("id", sessionId).eq("turn_id", turnId);
 }
@@ -277,13 +305,13 @@ export function readTurnTimes(orgId: string): Promise<Took> {
   if (hit && Date.now() - hit.at < USUAL_TTL_MS) return hit.usual;
   const usual = (async () => {
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-    type Row = { id: number; session_id: string; turn_id: string | null; kind: string; at: string; name: string | null; ok: string | null; text: string | null; answered: string | null; read: string | null; question: string | null };
+    type Row = { id: number; session_id: string; turn_id: string | null; kind: string; at: string; name: string | null; ok: string | null; text: string | null; answered: string | null; read: string | null; question: string | null; stop?: string | null };
     /* a month is a few thousand events, read a page at a time */
     const rows: Row[] = [];
     for (let from = 0; from < USUAL_MAX_ROWS; from += USUAL_PAGE) {
       const { data, error } = await supabaseAdmin
         .from("quote_session_events")
-        .select("id, session_id, turn_id, kind, at, name:body->>name, ok:body->>ok, text:body->>text, answered:body->>answered, read:body->>read, question:body->>question")
+        .select("id, session_id, turn_id, kind, at, name:body->>name, ok:body->>ok, text:body->>text, answered:body->>answered, read:body->>read, question:body->>question, stop:body->>stop")
         .eq("org_id", orgId)
         .gte("at", since)
         .order("id", { ascending: true })
@@ -302,7 +330,7 @@ export function readTurnTimes(orgId: string): Promise<Took> {
           turnId: r.turn_id,
           kind: r.kind,
           at: r.at,
-          body: { name: r.name ?? undefined, ok: r.ok === "false" ? false : undefined, text: r.text ?? undefined, answered: r.answered ?? undefined, read: r.read === "true" ? true : undefined, question: r.question ?? undefined },
+          body: { name: r.name ?? undefined, ok: r.ok === "false" ? false : undefined, text: r.text ?? undefined, answered: r.answered ?? undefined, read: r.read === "true" ? true : undefined, question: r.question ?? undefined, stop: r.stop === "true" ? true : undefined },
         }))
       )
     );

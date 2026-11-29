@@ -83,6 +83,7 @@ export function QuoteActions({
   options,
   at,
   accepted,
+  asBuilt = "",
   sent = false,
   onApprove,
   onUpdate,
@@ -124,6 +125,9 @@ export function QuoteActions({
   at: number;
   /** the option open is the one the client took */
   accepted: boolean;
+  /** the option as it's built, in its choices' words ("16 kW, bar grilles"):
+      what Customer accepted accepts, said under it; "" with no choices */
+  asBuilt?: string;
   /** it went to ServiceM8 for real: Where it's up to says so, not the foot */
   sent?: boolean;
   onApprove: () => void;
@@ -165,6 +169,8 @@ export function QuoteActions({
           <Button kind="main" disabled={busy || !ready} onClick={onApprove}>
             {variation ? "Approve variation" : "Mark ready to send"}
           </Button>
+          {/* checked, and nothing left in it: quality control's answer most of the time (29 November 2026) */}
+          {!variation && ready && review?.step === "clear" && <StateWord tone="good">Nothing to fix</StateWord>}
           {!variation && ready && review?.step === "check" && onCheck && (
             <Button kind="quiet" disabled={busy || checking} onClick={onCheck}>
               {checking ? "Checking the quote" : review.again ? "Check with Tiff again" : "Check with Tiff"}
@@ -182,8 +188,12 @@ export function QuoteActions({
           <Button disabled={busy} onClick={onAccept}>{`Mark variation ${variation.n} accepted`}</Button>
         )
       ) : (
-        /* the phone's words since the Price overhaul, 18 November 2026 */
-        <Button disabled={busy} onClick={onAccept}>{options > 1 ? `Customer accepted option ${at + 1}` : "Customer accepted"}</Button>
+        <>
+          {/* the phone's words since the Price overhaul, 18 November 2026 */}
+          <Button disabled={busy} onClick={onAccept}>{options > 1 ? `Customer accepted option ${at + 1}` : "Customer accepted"}</Button>
+          {/* with choices, what's being accepted: the build as the office put in the price what the customer ticked (Isaac, 29 November 2026) */}
+          {asBuilt && <p className="qc-asbuilt">{`As built: ${asBuilt}`}</p>}
+        </>
       )
     ) : step === "update" ? (
       /* quoting orange once it's gone out, as rule 25c has it */

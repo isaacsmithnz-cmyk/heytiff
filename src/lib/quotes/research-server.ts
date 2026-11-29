@@ -1,5 +1,5 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
 import { costOf, type TokenUsage } from "@/lib/tiff/usage";
 import { RESEARCH_SCHEMA, researchOf, researchPrompt, searchedPages, type Research, type ResearchAsk } from "./research";
 
@@ -19,7 +19,7 @@ type Reply = { model: string; content: { type: string; [k: string]: unknown }[];
 export type Create = (body: Record<string, unknown>) => Promise<Reply>;
 
 const live = (): Create => {
-  const client = new Anthropic();
+  const client = meteredClient("quote-research");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return async (body) => (await client.messages.create(body as any)) as unknown as Reply;
 };

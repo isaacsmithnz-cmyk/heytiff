@@ -2148,23 +2148,8 @@
 .fg .direm.on { display:block; }
 
 /* ============================ FLEET (Assets) ============================ */
-/* register list — reuses the .dir/.dirtools bones with fleet columns */
-.fg .dirtools .fl-add { height:44px; flex:0 0 auto; }
-.fg .fl-emptyadd { display:flex; justify-content:center; margin-top:16px; }
-.fg .flhead, .fg .flrow { grid-template-columns:2.1fr .9fr 1.5fr 1.7fr .9fr 40px; }
-/* the vehicle's icon, in ink or the state colour — no tinted square (step 4) */
-.fg .fl-av { width:40px; height:40px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; color:var(--ink); }
-.fg .fl-av.warn { color:var(--warn-t); }
-.fg .fl-av.bad { color:var(--bad-t); }
-.fg .fl-driver { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; color:var(--ink); min-width:0; }
+/* a person's initials in their hue (Team › Leave; the register's old rows went, 29 November 2026) */
 .fg .fl-dav { width:26px; height:26px; border-radius:50%; flex:0 0 auto; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:var(--paper); }
-/* "Pool" is a kind, and kind is a label: the word (law 26) */
-.fg .fl-pool { font-size:12px; font-weight:500; color:var(--q); }
-.fg .fl-more { font-style:normal; font-weight:700; opacity:.65; margin-left:2px; }
-.fg .flhead .flval, .fg .fl-value { text-align:right; }
-.fg .fl-value { font-size:14px; font-weight:700; color:var(--ink); }
-.fg .fl-total { display:flex; align-items:center; justify-content:space-between; padding:12px 24px; border-top:1px solid var(--line); background:var(--tint); font-size:13px; font-weight:600; color:var(--q); }
-.fg .fl-total b { color:var(--ink); font-weight:700; }
 
 /* my vehicle — staff lens */
 .fg .fl-my { display:flex; flex-direction:column; gap:16px; }
@@ -3461,6 +3446,8 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 /* a variation's yes: a green state word in the button's seat, as rule 17
    has state (the walk of 15 November 2026, T3), with a quiet Undo beside it */
 .fg .qc-taken { min-width:0; min-height:36px; display:flex; align-items:center; justify-content:center; gap:8px; }
+/* under Customer accepted, what it accepts where the option has choices (quote-actions.tsx) */
+.fg .qc-asbuilt { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); text-align:center; }
 /* the conversation: a column no wider than reading wants, her words under
    her name, yours in a light bubble on the right (his "light" bubble,
    2026-10-13), the reply box at its foot; reading at 16 (rule 13) */
@@ -3789,6 +3776,23 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 .fg .lp-price b { margin-left:auto; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
 .fg .lp-price b small { font-size:12px; font-weight:500; color:var(--hd-body); }
 .fg .lp-price em { font-style:normal; font-size:13px; color:var(--hd-body); font-variant-numeric:tabular-nums; }
+/* the customer's choices on an option (Isaac, 29 November 2026: "Yes, build
+   it" to the Proposal board): each choice a small label over its
+   alternatives, a square drawn ticked on the one in the price, never pressed
+   (a price changes only in Breakdown), then the total as ticked */
+.fg .lp-chs { display:flex; flex-direction:column; }
+.fg .lp-chg { padding:8px 0; border-top:1px solid var(--hd-rule2); }
+.fg .lp-chg > b { display:block; margin-bottom:4px; font-size:12px; font-weight:600; color:var(--hd-body); }
+.fg .lp-chg ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+.fg .lp-chg li { display:flex; align-items:flex-start; gap:8px; }
+.fg .lp-chg li > span { flex:1; min-width:0; }
+.fg .lp-chg li > em { flex:none; font-style:normal; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .lp-chg li.on > em { font-weight:500; color:var(--hd-body); }
+.fg .lp-tick { position:relative; flex:none; width:12px; height:12px; margin-top:4px; border:1.5px solid var(--hd-ink); }
+.fg .lp-tick.on::after { content:""; position:absolute; left:3px; top:0; width:3px; height:6px; border-right:1.5px solid var(--hd-ink); border-bottom:1.5px solid var(--hd-ink); transform:rotate(45deg); }
+.fg .lp-chtot { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding-top:8px; border-top:1px solid var(--hd-rule2); font-size:14px; font-weight:700; }
+.fg .lp-chtot b { font-variant-numeric:tabular-nums; }
+.fg .lp-chtot small { font-size:12px; font-weight:500; color:var(--hd-body); }
 .fg .lp-sec { display:flex; flex-direction:column; gap:8px; }
 .fg .lp-ph { margin:0; font-size:16px; font-weight:700; }
 .fg .lp-ph span { margin-left:8px; font-size:13px; font-weight:500; color:var(--hd-body); }
@@ -3820,6 +3824,17 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
    portalled, so these are unscoped. What's changing is typed, so it is 16 (rule 13). */
 .ql-vbody { display:flex; flex-direction:column; gap:16px; }
 .pt-dialog .ql-vbody > p { margin:0; }
+/* Add a choice, or change one (quote-choices.tsx): its names, then the
+   option's lines to tick, by system and group as Line items has them */
+.qc-cdlg-lines { display:flex; flex-direction:column; gap:12px; }
+.qc-cdlg-lines h3 { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.qc-cdlg-lines p { margin:0; color:var(--q); }
+.qc-cdlg-sys, .qc-cdlg-grp { display:flex; flex-direction:column; gap:8px; }
+.qc-cdlg-sys h4 { margin:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
+.qc-cdlg-grp h5 { margin:0; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.qc-cdlg-alt { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:12px; align-items:end; }
+.pt-dialog .qc-cdlg-off, .pt-dialog .qc-cdlg-ask { margin-right:auto; }
+.pt-dialog .qc-cdlg-ask { font-size:14px; line-height:20px; color:var(--ink); }
 /* a variation, as the client gets it */
 .fg .lp-vto { font-size:16px; font-weight:700; }
 .fg .lp-vchg { display:flex; flex-direction:column; gap:4px; font-size:14px; }
@@ -6410,6 +6425,30 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .qx-sysw em { font-style:normal; font-size:14px; line-height:20px; color:var(--q); }
 .fg .qx-sysbtn strong { flex:none; font-size:16px; line-height:24px; font-weight:600; font-variant-numeric:tabular-nums; }
 .fg .qx-sys .ql-colh { position:static; }
+/* THE CUSTOMER'S CHOICES (quote-choices.tsx; Isaac, 29 November 2026: "Yes,
+   build it"): the label with a quiet blue Add a choice on its right, a row a
+   choice 56 high, opening to its alternatives, the one in the price ticked
+   in blue (rule 32) */
+.fg .qx-headrow { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.fg .qx-headrow h2 { margin:0; font:inherit; color:inherit; }
+.fg .qx-qb { padding:0; border:0; border-radius:var(--r-control); background:none; font:inherit; font-size:14px; line-height:20px; font-weight:600; color:var(--press); cursor:pointer; }
+.fg .qx-qb:focus-visible { outline:none; box-shadow:var(--ring); }
+.fg .qx-qb:disabled { color:var(--q); cursor:default; }
+.fg .qx-row.qx-two { min-height:56px; }
+.fg .qx-nm { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
+.fg .qx-nm b { font-weight:400; }
+.fg .qx-nm small { font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .qx-alts { display:flex; flex-direction:column; padding:4px 0 8px; }
+.fg .qx-alt { display:flex; align-items:flex-start; gap:12px; width:100%; padding:8px 16px; border:0; border-radius:0; background:none; font:inherit; font-size:16px; line-height:24px; color:var(--ink); text-align:left; cursor:pointer; }
+.fg .qx-alt:hover:not(:disabled) { background:var(--hov); }
+.fg .qx-alt[aria-pressed="true"] { cursor:default; }
+.fg .qx-alt:focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
+.fg .qx-disc { flex:none; width:22px; height:22px; margin-top:1px; border:1.6px solid var(--grey); border-radius:50%; display:flex; align-items:center; justify-content:center; color:var(--white); }
+.fg .qx-disc.on { background:var(--press); border-color:var(--press); }
+.fg .qx-fig { flex:none; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .qx-fig.in { font-size:14px; font-weight:500; color:var(--q); }
+.fg .qx-altfoot { display:flex; flex-wrap:wrap; gap:24px; padding:8px 16px 4px calc(16px + 22px + 12px); }
+.fg .qx-range .qx-line:first-child { border-top:0; }
 /* Build: the talk one reading column in the middle, her questions groups of answers */
 .fg .jpr-quote .qc-thread { padding:0 0 16px; }
 .fg .jpr-quote .qc-col { max-width:720px; width:100%; margin:0 auto; }
@@ -7418,6 +7457,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .cv-send.cv-send--wait { opacity:.4; }
 /* TALK in the empty box, where ↑ stands until you type: the main button's blue, its glyph and its word (Tiff speaks, 26 November 2026) */
 .fg .cv-talk { display:inline-flex; align-items:center; gap:8px; padding:0 16px 0 12px; }
+/* STOP TIFF in the empty box while she works, where ↑ stands until you type: the second button with the speaking bar's ■ (bug 139, 27 November 2026) */
+.fg .cv-stopbtn { display:inline-flex; align-items:center; gap:8px; padding:0 16px 0 12px; }
+.fg .cv-stopbtn .cv-stopsq { width:10px; height:10px; }
 /* speaking: the words on their own, then the bar */
 .fg .cv-speak { display:flex; flex-direction:column; gap:8px; }
 .fg .cv-live { min-height:24px; margin:0 4px; font-size:16px; line-height:24px; }
@@ -7860,13 +7902,113 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .vp-bigline { display:flex; align-items:baseline; gap:12px; margin:0; min-width:0; }
 .fg .vp-big { font-size:32px; line-height:40px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; }
 .fg .vp-big-sub { font-size:14px; line-height:20px; color:var(--q); }
-.fg .vp-km { display:block; width:100%; height:auto; }
-.fg .vp-km-grid { stroke:var(--line); stroke-width:1; }
-.fg .vp-km-due { stroke:var(--q); stroke-width:1; stroke-dasharray:4 4; }
-.fg .vp-km-line { fill:none; stroke:var(--ink); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
-.fg .vp-km-dot { fill:var(--ink); }
-.fg .vp-km-tick { fill:var(--q); font-size:12px; font-family:var(--font); }
-.fg .vp-km-last { fill:var(--ink); font-size:13px; font-weight:600; font-family:var(--font); }
+
+/* A VEHICLE'S PAGE IN A PERSON'S DRESS (29 November 2026, "tidy up the
+   vehicles page"): the job page's grey under it, the head one white card,
+   the Overview two cards on grey heads, every other tab one white card. */
+.fg .main:has(.vp2) { --jp-ground:color-mix(in srgb, var(--ink) 5%, var(--paper)); }
+.fg .main:has(.vp2),
+.fg .main:has(.vp2) .outlet,
+.fg .main:has(.vp2) .topbar.fr-head { background:var(--jp-ground); }
+.fg .wrap.vp.vp2 { padding:16px 32px 32px; gap:16px; }
+.fg .vp-phead .jp-words { flex:none; gap:12px; }
+.fg .vp-phead .vp-photo { width:48px; height:40px; }
+.fg .vp-phead .vp-photo .vp-outline { width:32px; height:24px; }
+.fg .vp-phead .vp-name { flex:0 1 auto; }
+.fg .vp-phead .vp-line { flex:1 1 auto; }
+.fg .vp-phead .vp-stage { font-weight:600; }
+.fg .jov.jov--fit.vp-ov { grid-template-columns:400px minmax(0,1fr); }
+.fg .vp-ov > .jov-side > .jfc { height:var(--fit-h, auto); }
+.fg .vp-part { align-items:stretch; gap:0; }
+.fg .vp-part-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; }
+.fg .vp-part-h { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .vp-part .vp-kv-row { grid-template-columns:80px minmax(0,1fr); }
+.fg .vp-part .vp-kv-row dd { flex-wrap:nowrap; white-space:nowrap; }
+.fg .vp-part .vp-kv-row:first-child { border-top:0; }
+.fg .vp-part .vp-kv-row:last-child { border-bottom:0; }
+.fg .vp-hrows { margin:0; padding:0 8px 8px; list-style:none; }
+.fg .vp-hrow + .vp-hrow { border-top:1px solid var(--line); }
+.fg .vp-hbtn { display:grid; grid-template-columns:112px minmax(0,1fr) auto; align-items:center; gap:12px; width:100%; margin:0; padding:12px 8px; border:0; border-radius:var(--r-button); background:none; font:inherit; color:var(--ink); text-align:left; }
+.fg button.vp-hbtn { cursor:pointer; transition:background-color var(--t-fast) var(--ease); }
+.fg button.vp-hbtn:hover { background-color:var(--hov); }
+.fg button.vp-hbtn:focus-visible { outline:none; box-shadow:var(--ring); }
+.fg .vp-hon { font-size:13px; line-height:18px; font-weight:500; color:var(--q); font-variant-numeric:tabular-nums; }
+.fg .vp-hwhat { display:flex; flex-direction:column; min-width:0; }
+.fg .vp-hname { font-size:14px; line-height:20px; font-weight:600; color:var(--ink); min-width:0; }
+.fg .vp-hline { font-size:13px; line-height:18px; color:var(--q); }
+.fg .vp-history-none { padding:12px 16px; }
+.fg .vp-sheet { padding:24px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-card); }
+
+/* A VEHICLE'S CHARTS (29 November 2026, carVertical "for idea", then
+   "give me some beautiful charts"): Kilometres, Fuel use, Spent on fuel
+   and the value's range (vehicle-page/charts). Flat, so the care is in the
+   drawing: a 3px curve, one dot where it ends, type at its true size, one
+   figure at 20 in the head. Kilometres purple, fuel yellow, orange what's
+   worth a look, grey what they're measured against. */
+.fg .vc-card { display:flex; flex-direction:column; gap:16px; min-width:0; padding:24px; border:1px solid var(--edge); border-radius:var(--r-card); background:var(--paper); }
+.fg .vc-two { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:16px; }
+.fg .vc-two:empty { display:none; }
+.fg .vc-two > .vc-card:only-child { grid-column:1 / -1; }
+.fg .vc-head { display:flex; flex-direction:column; gap:4px; }
+.fg .vc-title { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .vc-fig { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); font-variant-numeric:tabular-nums; }
+.fg .vc-fig b { font-size:20px; line-height:28px; font-weight:600; color:var(--ink); }
+.fg .vc-plot { position:relative; }
+.fg .vc-svg { display:block; overflow:visible; touch-action:pan-y; }
+.fg .vc-grid { stroke:var(--line); stroke-width:1; }
+.fg .vc-tick { fill:var(--q); font-size:12px; font-weight:500; font-family:var(--font); font-variant-numeric:tabular-nums; }
+.fg .vc-due { stroke:var(--q); stroke-width:1; stroke-dasharray:4 4; }
+.fg .vc-ahead { stroke:var(--purple-w); stroke-width:3; stroke-dasharray:1 8; stroke-linecap:round; }
+.fg .vc-duedot { fill:var(--paper); stroke:var(--purple-w); stroke-width:3; }
+.fg .vc-duedot--look { stroke:var(--orange); }
+.fg .vc-line { fill:none; stroke:var(--ink); stroke-width:3; stroke-linejoin:round; stroke-linecap:round; }
+.fg .vc-line--km { stroke:var(--purple-w); }
+.fg .vc-line--fuel { stroke:var(--yellow-w); }
+.fg .vc-fill { fill:var(--grey); }
+.fg .vc-dot { fill:var(--ink); stroke:var(--paper); stroke-width:3; }
+.fg .vc-dot--km { fill:var(--purple-w); }
+.fg .vc-dot--fuel { fill:var(--yellow-w); }
+.fg .vc-dot--look { fill:var(--orange); }
+.fg .vc-cross { stroke:var(--edge); stroke-width:1; }
+.fg .vc-last { fill:var(--ink); font-size:14px; font-weight:600; font-family:var(--font); font-variant-numeric:tabular-nums; }
+.fg .vc-tipbox { position:absolute; z-index:var(--z-raised); display:flex; flex-direction:column; gap:2px; padding:8px 12px; transform:translate(-50%, calc(-100% - 16px)); border-radius:var(--r-button); background:var(--ink); color:var(--white); font-size:12px; line-height:16px; white-space:nowrap; pointer-events:none; }
+.fg .vc-tipbox b { font-size:13px; line-height:18px; font-weight:600; }
+.fg .vc-bands { position:relative; height:24px; margin-top:4px; }
+.fg .vc-band { position:absolute; top:0; bottom:0; display:flex; align-items:center; padding:0 8px; white-space:nowrap; border-radius:var(--r-control); font-size:12px; line-height:16px; font-weight:500; outline:none; }
+.fg .vc-band:focus-visible { box-shadow:var(--ring); }
+.fg .vc-band--quiet { background:var(--soft); color:var(--q); }
+.fg .vc-band--usual { background:var(--sel); color:var(--ink); }
+.fg .vc-band--busy { background:var(--purple-w); color:var(--white); font-weight:600; }
+.fg .vc-bandtip { position:absolute; left:50%; bottom:calc(100% + 8px); z-index:var(--z-raised); display:none; padding:8px 12px; transform:translateX(-50%); border-radius:var(--r-button); background:var(--ink); color:var(--white); font-size:12px; line-height:16px; font-weight:500; white-space:nowrap; pointer-events:none; }
+.fg .vc-band:hover .vc-bandtip, .fg .vc-band:focus-visible .vc-bandtip { display:block; }
+.fg .vc-key { display:flex; flex-wrap:wrap; gap:16px; margin:0; padding:0; list-style:none; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .vc-key li { display:inline-flex; align-items:center; gap:8px; }
+.fg .vc-kdot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--grey); }
+.fg .vc-kdot--look { width:12px; height:12px; background:var(--orange); }
+.fg .vc-kline { display:inline-block; width:16px; height:3px; border-radius:50%; background:var(--yellow-w); }
+.fg .vc-cols { position:relative; display:flex; align-items:stretch; gap:8px; flex:1 1 auto; min-height:216px; padding-right:64px; }
+.fg .vc-cols > .pt-tip { flex:1 1 0; display:flex; min-width:0; }
+.fg .vc-col { flex:1 1 0; display:grid; grid-template-rows:auto minmax(0,1fr) auto; justify-items:center; gap:4px; min-width:0; border-radius:var(--r-button); outline:none; }
+.fg .vc-col:focus-visible { box-shadow:var(--ring); }
+.fg .vc-n { min-height:16px; font-size:12px; line-height:16px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .vc-bar { align-self:end; display:block; width:100%; max-width:32px; min-height:2px; border-radius:6px 6px 0 0; background:var(--yellow); transition:background-color var(--t-fast) var(--ease); }
+.fg .vc-col:hover .vc-bar { background:var(--yellow-w); }
+.fg .vc-m { width:100%; padding-top:4px; border-top:1px solid var(--line); text-align:center; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .vc-mean { position:absolute; left:0; right:0; height:0; pointer-events:none; }
+.fg .vc-mean i { position:absolute; left:0; right:64px; top:0; border-top:1px dashed var(--q); }
+.fg .vc-mean span { position:absolute; right:0; top:0; transform:translateY(-50%); font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .vc-range { display:flex; flex-direction:column; gap:8px; padding:48px 0 8px; }
+.fg .vc-rtrack { position:relative; height:12px; border-radius:6px; background:var(--soft); }
+.fg .vc-rband { position:absolute; top:0; bottom:0; border-radius:6px; background:var(--grey); }
+.fg .vc-rpoint { position:absolute; top:50%; width:20px; height:20px; margin:-10px 0 0 -10px; border:3px solid var(--paper); border-radius:50%; background:var(--ink); }
+.fg .vc-rfig { position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%); padding:2px 8px; border-radius:var(--r-control); background:var(--ink); color:var(--white); font-size:13px; line-height:18px; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.fg .vc-rbook { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--ink); }
+.fg .vc-rbook--off { width:3px; background:var(--orange); }
+.fg .vc-rbook--off .vc-rbooklab { color:var(--orange-w); font-weight:600; }
+.fg .vc-rbooklab { position:absolute; top:calc(100% + 4px); left:50%; transform:translateX(-50%); font-size:12px; line-height:16px; font-weight:500; color:var(--ink); white-space:nowrap; }
+.fg .vc-rends { position:relative; height:16px; margin-top:16px; }
+.fg .vc-rends span { position:absolute; transform:translateX(-50%); font-size:12px; line-height:16px; color:var(--q); white-space:nowrap; }
+.fg .vc-rends b { font-weight:600; color:var(--ink); }
 @media (max-width:1100px) {
   .fg .vp-two { grid-template-columns:minmax(0,1fr); }
 }
@@ -8068,63 +8210,75 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
   .rcw-vhead > .rcw-vhead-pick { width:100%; }
 }
 
-/* ===== V2: SCHEDULE (v2, step 5; 6-revisions.md, 18 October; boards
-   schedule-v8-*; components/schedule/schedule-board). A row per person,
-   time across, for a day or a working week, and Jobs on the right. A job
-   picked up lights its hours in each free person's row (.sc-fit); someone
-   booked or away for them fades (.sc-dim). Blocks wear their job's hue, as
-   the Jobs list's dots do; blue carries white words. ===== */
+/* ===== V2: SCHEDULE (v2, step 5; 6-revisions.md, 18 October; a calendar
+   since 29 November 2026, https://claude.ai/artifact/M7zszqUKfcaHDYK9PFCS4v;
+   components/schedule/schedule-board). The Day is a column per person, the
+   hours down it; the Week a row per person, a column per day. Jobs opens
+   over the board. A job picked up goes with the hand as its own card
+   (.sc-heldcard) and lights its hours in each free person's column
+   (.sc-fit); someone booked or away for them fades (.sc-dim). A booking
+   wears its job's hue, as the Jobs list's dots do. ===== */
 /* THE PAGE IS THE SCREEN (Isaac, 20 October: "the whole page should be
    fixed to the size of the screen"): the board and the Jobs list scroll
    inside it, so the list's length never makes the page scroll */
-.fg .wrap.sc { max-width:none; height:100%; box-sizing:border-box; padding:24px 32px 24px; display:flex; flex-direction:column; gap:16px; }
-.fg .sc-head { display:flex; align-items:baseline; gap:12px; min-width:0; }
-.fg .sc-h1 { margin:0; font-size:24px; line-height:32px; font-weight:600; color:var(--ink); }
+.fg .wrap.sc { position:relative; max-width:none; height:100%; box-sizing:border-box; padding:12px 32px 0; display:flex; flex-direction:column; gap:12px; }
+/* one row: the title, Today, Earlier and Later and the date; then what's held or To book, Open display and the view */
+.fg .sc-head { flex:none; display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-width:0; }
+.fg .sc-h1 { margin:0 12px 0 0; font-size:24px; line-height:32px; font-weight:600; color:var(--ink); }
 .fg .sc-fact { font-size:14px; line-height:20px; color:var(--q); }
-.fg .sc-bar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-.fg .sc-pager { display:inline-flex; align-items:center; gap:4px; }
-.fg .sc-pager b { font-size:14px; line-height:20px; font-weight:600; color:var(--ink); padding:0 4px; font-variant-numeric:tabular-nums; }
-.fg .sc-body { display:flex; align-items:stretch; gap:16px; min-width:0; flex:1 1 auto; min-height:0; }
+.fg .sc-pager { display:inline-flex; align-items:center; gap:4px; min-width:0; }
+.fg .sc-pager b { padding:0 8px; font-size:20px; line-height:28px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.fg .sc-headacts { margin-left:auto; display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+.fg .sc-tobook[aria-pressed="true"] { background:var(--sel); }
+.fg .sc-tobookn { color:var(--q); font-variant-numeric:tabular-nums; }
+/* what's held, where To book was: its name, how long, and Put it down */
+.fg .sc-held { display:flex; align-items:center; gap:8px; min-width:0; padding:0 4px 0 12px; border-radius:var(--r-button); background:var(--sel); }
+.fg .sc-heldn { flex:none; display:flex; align-items:center; gap:8px; min-width:0; max-width:240px; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
+.fg .sc-body { position:relative; display:flex; align-items:stretch; gap:16px; min-width:0; flex:1 1 auto; min-height:0; }
 .fg .sc-board { position:relative; flex:1 1 auto; min-width:0; min-height:0; overflow:auto; transition:opacity var(--t-fast) var(--ease); }
 .fg .sc-board.sc-switching { opacity:.5; }
-.fg .sc-who { width:152px; flex:none; display:flex; align-items:center; gap:8px; padding:8px 8px 8px 0; min-width:0; }
-.fg .sc-pn { min-width:0; display:flex; flex-direction:column; }
-.fg .sc-name { font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
-.fg .sc-pn em { font-style:normal; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
-.fg .sc-pn .pt-state { font-size:12px; line-height:16px; white-space:nowrap; }
-/* THE BOARD IS A CARD WITH A FILLED HEAD (Isaac, 27 November 2026, "Yes"
-   to the Schedule mock, https://claude.ai/artifact/NzyufStjUFAzFpGpDYxKm7),
-   as a job page's At a glance: the hours (the week's days) in white on the
-   quiet grey, the people's rows on white under it, curling into the head at
-   both corners with the job page's 26. The rows scroll; the head stays. */
-.fg .sc-board:has(> .sc-day), .fg .sc-board:has(> .sc-week) { display:flex; flex-direction:column; overflow:hidden; }
-.fg .sc-day, .fg .sc-week { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; border-radius:var(--r-card); background:var(--q); box-shadow:var(--shadow-card); }
-.fg .sc-dhead { flex:none; padding:0 16px 0 8px; }
-.fg .sc-dhead .sc-shutname { padding-top:8px; color:var(--white); }
-.fg .sc-rows { flex:1 1 auto; min-height:0; overflow-y:auto; padding:8px 16px 8px 8px; border-radius:26px 26px var(--r-card) var(--r-card); background:var(--paper); }
-/* the day: the hours in the head, then a row per person */
-.fg .sc-axis { position:relative; height:56px; margin-left:152px; }
-.fg .sc-axis span { position:absolute; top:16px; transform:translateX(-50%); font-size:13px; line-height:24px; font-weight:600; color:var(--white); white-space:nowrap; }
-.fg .sc-axis span:first-child { transform:none; }
-.fg .sc-row { display:flex; align-items:stretch; min-height:92px; }
-.fg .sc-rows > .sc-row + .sc-row { border-top:1px solid var(--line); }
-/* someone with nothing on the day: a shorter row, at the foot of the board */
-.fg .sc-row.sc-freerow { min-height:56px; }
-.fg .sc-track { position:relative; flex:1 1 auto; min-width:0; }
-.fg .sc-holding .sc-track, .fg .sc-holding .sc-cell { cursor:copy; }
-.fg .sc-vl { position:absolute; top:0; bottom:0; border-left:1px solid var(--line); }
-.fg .sc-after { position:absolute; top:0; bottom:0; right:0; background:var(--soft); }
-.fg .sc-blk, .fg .sc-fit { position:absolute; top:8px; bottom:8px; box-sizing:border-box; padding:4px 8px; border-radius:var(--r-button); display:flex; flex-direction:column; justify-content:center; min-width:0; overflow:hidden; }
-.fg .sc-blk { color:var(--ink); text-decoration:none; }
-.fg .sc-blk:focus-visible, .fg .sc-wbar:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
-/* A BOOKING'S CARD (Isaac, 23 October 2026, E of "Schedule card colour"):
-   the job's number in a solid box of its colour, the rest white inside a
-   hairline of the same colour, three lines at 12. The colour is the card's
-   own token (orange, yellow and pink their card values, 6 November 2026); a
-   done card's is grey. New design's job picker draws the same card in a
-   dialog, which is portalled out of .fg, so the card's own rules name
-   .pt-dialog too (Isaac, 14 November 2026: "Job picker should look more
-   like job cards"). */
+.fg .sc-board:has(> .sc-cal), .fg .sc-board:has(> .sc-week) { display:flex; flex-direction:column; overflow:hidden; }
+.fg .sc-holding .sc-col, .fg .sc-holding .sc-cell { cursor:copy; }
+.fg .sc-dim .sc-bk, .fg .sc-dim .sc-wbar { opacity:.45; }
+/* who a column or a row is: a name, a door to their days off where there is
+   one; or a person and how many, with the team's initials on discs */
+.fg .sc-cname { min-width:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
+.fg .sc-cnameb { all:unset; box-sizing:border-box; display:block; min-width:0; max-width:100%; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); cursor:pointer; border-radius:var(--r-control); }
+.fg .sc-cnameb:hover { text-decoration:underline; text-underline-offset:3px; }
+.fg .sc-cnameb:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.fg .sc-cteam { display:inline-flex; align-items:center; gap:4px; min-height:20px; font-size:14px; line-height:20px; color:var(--ink); }
+.fg .sc-cteam b { font-weight:600; font-variant-numeric:tabular-nums; }
+.fg .sc-cfaces { display:flex; flex-wrap:wrap; gap:2px; min-width:0; }
+.fg .sc-cline em, .fg .sc-wwho em, .fg .sc-wd em { font-style:normal; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
+.fg .sc-cline .pt-state, .fg .sc-wd .pt-state, .fg .sc-cell .pt-state { font-size:12px; line-height:16px; white-space:nowrap; }
+.fg .sc-cline .pt-dot, .fg .sc-wd .pt-dot, .fg .sc-cell .pt-dot, .fg .sc-bkst .pt-dot { display:none; }
+/* THE DAY IS A CALENDAR (Isaac, 29 November 2026, "Yes, build both"): the
+   heads stay as the hours scroll under them, and the hours stay as a long
+   team scrolls sideways. Every head puts the name on one line and the free
+   time on the next, so they line up across the board ("make sure alignment
+   stays right"); a team's discs sit under those. */
+.fg .sc-cal { flex:1 1 auto; min-height:0; overflow:auto; }
+.fg .sc-cal > .sc-shutname { padding:0 0 8px; }
+.fg .sc-calin { display:flex; flex-direction:column; min-height:100%; }
+.fg .sc-chead { position:sticky; top:0; z-index:2; flex:none; display:flex; align-items:stretch; background:var(--paper); border-bottom:1px solid var(--line); }
+.fg .sc-cgut { position:sticky; left:0; z-index:2; width:56px; flex:none; box-sizing:border-box; background:var(--paper); }
+/* a head and its column are the same flex item, a hairline's width and no padding, so the board shares its width the same way twice */
+.fg .sc-chd { flex:1 1 0; min-width:0; box-sizing:border-box; border-left:1px solid transparent; }
+.fg .sc-chdin { box-sizing:border-box; min-width:0; padding:8px 2px 8px 8px; display:flex; flex-direction:column; align-items:flex-start; gap:2px; }
+.fg .sc-cline { display:flex; min-width:0; max-width:100%; min-height:16px; overflow:hidden; }
+.fg .sc-chdin .sc-cfaces { margin-top:2px; }
+.fg .sc-cbody { flex:1 0 auto; display:flex; align-items:flex-start; padding:8px 0 16px; }
+.fg .sc-chours span { position:absolute; right:8px; transform:translateY(-50%); font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
+.fg .sc-ccols { position:relative; flex:1 1 auto; min-width:0; display:flex; }
+.fg .sc-hl { position:absolute; left:0; right:0; border-top:1px solid var(--line); pointer-events:none; }
+.fg .sc-col { position:relative; flex:1 1 0; min-width:0; box-sizing:border-box; border-left:1px solid var(--line); }
+/* A BOOKING'S COLOUR (Isaac, 23 October 2026, E of "Schedule card colour"):
+   the card's own token (orange, yellow and pink their card values, 6
+   November 2026); a done card's is grey. New design's job picker draws the
+   older card (the number in a box on the left, the rest white in a hairline
+   of the colour) in a dialog, which is portalled out of .fg, so the card's
+   own rules name .pt-dialog too (Isaac, 14 November 2026: "Job picker
+   should look more like job cards"). */
 .fg .sc-card--red, .pt-dialog .sc-card--red { --sc-hue:var(--red-w); }
 .fg .sc-card--orange, .pt-dialog .sc-card--orange { --sc-hue:var(--orange-card); }
 .fg .sc-card--yellow, .pt-dialog .sc-card--yellow { --sc-hue:var(--yellow-card); }
@@ -8134,19 +8288,17 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-card--pink, .pt-dialog .sc-card--pink { --sc-hue:var(--pink-card); }
 .fg .sc-card--grey, .pt-dialog .sc-card--grey { --sc-hue:var(--q); }
 /* ink on the yellow box, as white is 2.1:1 there */
-.fg .sc-card--yellow .sc-cn, .pt-dialog .sc-card--yellow .sc-cn { color:var(--ink); }
+.fg .sc-card--yellow .sc-cn, .pt-dialog .sc-card--yellow .sc-cn, .fg .sc-card--yellow .sc-band, .fg .sc-card--yellow .sc-wln, .fg .sc-card--yellow .sc-popn { color:var(--ink); }
 /* TIME OFF IS A BOOKING'S CARD whose box holds a clock on the soft grey, in
    a grey hairline (Isaac, 6 November 2026, "Build it" on the block out mock):
    ServiceM8's own time off, regular days off and blocks out made here alike */
 .fg .sc-card--off { --sc-hue:var(--q); }
-.fg .sc-card--off .sc-cn { background:var(--soft); color:var(--ink); }
-.fg .sc-blk.sc-card--off, .fg .sc-wbar.sc-card--off { font:inherit; text-align:left; }
-.fg button.sc-card--off.sc-blk, .fg button.sc-card--off.sc-wbar { cursor:pointer; }
-.fg .sc-holding button.sc-card--off.sc-blk { cursor:copy; }
+.fg .sc-card--off .sc-cn, .fg .sc-card--off .sc-band { background:var(--soft); color:var(--ink); }
+.fg .sc-bk.sc-card--off, .fg .sc-wbar.sc-card--off { font:inherit; text-align:left; }
+.fg button.sc-card--off.sc-bk, .fg button.sc-card--off.sc-wbar { cursor:pointer; }
 .fg .sc-card, .pt-dialog .sc-card { flex-direction:row; align-items:stretch; justify-content:flex-start; padding:0; border:1px solid var(--sc-hue, var(--q)); border-radius:var(--r-control); background:var(--white); color:var(--ink); text-decoration:none; overflow:hidden; }
-.fg .sc-blk.sc-card { bottom:auto; height:52px; }
-.fg .sc-wbar.sc-card { flex-direction:row; padding:0; }
-.fg .sc-card.sc-clash { outline:2px solid var(--orange); outline-offset:-1px; }
+.fg .sc-wbar.sc-card { display:flex; flex-direction:row; padding:0; }
+.fg .sc-card.sc-clash, .fg .sc-bk.sc-clash, .fg .sc-wl.sc-clash { outline:2px solid var(--orange); outline-offset:-2px; }
 .fg .sc-cn, .pt-dialog .sc-cn { flex:none; display:flex; align-items:center; justify-content:center; min-width:48px; padding:0 8px; background:var(--sc-hue, var(--q)); color:var(--white); font-size:12px; line-height:16px; font-weight:700; font-variant-numeric:tabular-nums; }
 .fg .sc-cb, .pt-dialog .sc-cb { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; justify-content:center; padding:2px 8px; }
 .fg .sc-c1, .pt-dialog .sc-c1 { font-size:12px; line-height:16px; font-weight:600; color:var(--ink); }
@@ -8155,117 +8307,118 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-c3 b, .pt-dialog .sc-c3 b { font-weight:600; color:var(--ink); }
 .fg .sc-crew { display:inline-flex; align-items:center; gap:2px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; }
 .fg .sc-cs, .pt-dialog .sc-cs { margin-left:auto; flex:none; font-size:12px; line-height:16px; }
-.fg .sc-fit { font-size:12px; line-height:16px; font-weight:600; pointer-events:none; }
-.fg .sc-fit.sc-ok { background:var(--sel); box-shadow:inset 0 0 0 2px var(--ink); color:var(--ink); }
-.fg .sc-fit.sc-part { background:transparent; color:var(--warn-t); }
-.fg .sc-hot .sc-fit.sc-ok { background:var(--yellow); }
-.fg .sc-dim .sc-who, .fg .sc-dim .sc-blk, .fg .sc-dim .sc-wbar { opacity:.45; }
-/* the week: a row per person, a column per day, a job over days one bar */
-.fg .sc-week { display:flex; flex-direction:column; }
-.fg .sc-wh { flex:none; display:grid; grid-template-columns:152px repeat(5, minmax(0,1fr)); align-items:center; min-height:56px; padding:0 16px 0 8px; }
-.fg .sc-wh b { padding:8px; font-size:14px; line-height:20px; font-weight:600; color:var(--white); }
-.fg .sc-wh .sc-shutname { color:var(--white); }
-.fg .sc-wrow { display:grid; grid-template-columns:152px minmax(0,1fr); border-bottom:1px solid var(--line); min-height:64px; }
-.fg .sc-cells { position:relative; display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); grid-auto-flow:row dense; gap:4px 0; padding:8px 0; align-content:start; }
-.fg .sc-cell { border-left:1px solid var(--line); margin:-8px 0; }
-.fg .sc-wbar { position:relative; margin:0 4px; box-sizing:border-box; padding:4px 8px; border-radius:var(--r-button); display:flex; flex-direction:column; min-width:0; text-decoration:none; }
-.fg .sc-fitw { font-size:12px; line-height:16px; font-weight:600; pointer-events:none; }
-.fg .sc-fitw.sc-ok { background:var(--sel); box-shadow:inset 0 0 0 2px var(--ink); }
-.fg .sc-fitw.sc-part { background:transparent; box-shadow:inset 0 0 0 1px var(--edge); color:var(--warn-t); }
-.fg .sc-hot .sc-fitw.sc-ok { background:var(--yellow); }
+/* A BOOKING ON THE DAY (the calendar mock; "job number should stretch across
+   top", "less long info on the card, more sharp info", "move time ynder the
+   coloured head"): the number in a band of the job's colour across the top;
+   under it, on the soft grey, the start time, the client in bold, the
+   suburb, and where it's up to, as far as its hours give it room. Half an
+   hour or less is one line: the number, then the client. */
+.fg .sc-bk { position:absolute; z-index:1; box-sizing:border-box; display:flex; flex-direction:column; align-items:stretch; min-width:0; margin:0; padding:0; border:0; border-radius:var(--r-button); background:var(--paper); color:var(--ink); font:inherit; text-align:left; text-decoration:none; overflow:hidden; cursor:pointer; }
+.fg .sc-bk:focus-visible, .fg .sc-wbar:focus-visible, .fg .sc-jobc:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.fg .sc-holding .sc-bk { pointer-events:none; }
+.fg .sc-bk.sc-bkopen { outline:2px solid var(--press); outline-offset:0; }
+.fg .sc-band { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:24px; box-sizing:border-box; padding:0 8px; background:var(--sc-hue, var(--q)); color:var(--white); font-size:13px; line-height:18px; white-space:nowrap; }
+.fg .sc-band b { font-weight:700; font-variant-numeric:tabular-nums; }
+.fg .sc-bkb { flex:1 1 auto; min-width:0; min-height:0; display:flex; flex-direction:column; padding:4px 8px; background:var(--soft); }
+.fg .sc-bk--name .sc-bkb, .fg .sc-bk--time .sc-bkb { padding:2px 8px 0; }
+.fg .sc-bkt { font-size:12px; line-height:16px; font-weight:600; color:var(--ink); white-space:nowrap; }
+.fg .sc-bkc { min-width:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
+.fg .sc-bks { font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .sc-bka { font-size:12px; line-height:16px; font-weight:500; color:var(--ink); }
+.fg .sc-bkst { font-size:12px; line-height:16px; }
+/* done: the band grey with the tick, the time and the client quiet (rule 19) */
+.fg .sc-bkdone .sc-bkt, .fg .sc-bkdone .sc-bkc, .fg .sc-bkdone .sc-wlt, .fg .sc-bkdone .sc-wlc { color:var(--q); }
+.fg .sc-tick { flex:none; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%; background:var(--green-w); color:var(--white); }
+.fg .sc-bk--line { flex-direction:row; border-radius:var(--r-control); }
+.fg .sc-bk--line .sc-bkb { flex-direction:row; align-items:center; gap:4px; padding:0 8px; }
+.fg .sc-bk--line .sc-bkc { flex:1 1 auto; font-size:13px; line-height:18px; }
+/* time off on the Day: the clock in the band's place, in the grey hairline */
+.fg .sc-bk.sc-bkoff { flex-direction:column; border:1px solid var(--edge); border-radius:var(--r-button); background:var(--paper); }
+.fg .sc-bkoff .sc-cn { min-width:0; min-height:24px; justify-content:flex-start; }
+.fg .sc-bkoff .sc-cb { justify-content:flex-start; padding:4px 8px; }
+.fg .sc-bkoff .sc-c3 { flex-direction:column; align-items:flex-start; gap:0; white-space:normal; }
+/* where a held job would go: a dashed slot in each free person's column, blue under the hand */
+.fg .sc-fit { position:absolute; left:4px; right:4px; z-index:1; box-sizing:border-box; border:2px dashed var(--edge); border-radius:var(--r-button); background:var(--paper); pointer-events:none; }
+.fg .sc-hot .sc-fit { z-index:2; border-color:var(--press); }
+/* WHAT A BOOKING DOESN'T SAY, beside it when it's pressed: the one overlay
+   shadow (rule 36), the job's number as its page's head draws it */
+.fg .sc-pop { position:absolute; z-index:3; width:320px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:16px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-overlay); cursor:default; }
+.fg .sc-pop--right { left:calc(100% + 8px); }
+.fg .sc-pop--left { right:calc(100% + 8px); }
+.fg .sc-pophead { display:flex; align-items:flex-start; gap:12px; }
+.fg .sc-popn { flex:none; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-width:64px; min-height:40px; padding:0 12px; border-radius:var(--r-button); background:var(--sc-hue, var(--q)); color:var(--white); font-size:16px; line-height:24px; font-weight:700; font-variant-numeric:tabular-nums; }
+.fg .sc-popname { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
+.fg .sc-popname b { font-size:20px; line-height:28px; font-weight:600; color:var(--ink); overflow-wrap:anywhere; }
+.fg .sc-popname span { font-size:13px; line-height:18px; color:var(--q); }
+.fg .sc-popwhen { margin:0; display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:14px; line-height:20px; color:var(--ink); }
+.fg .sc-popwhen b { font-weight:600; }
+.fg .sc-popline { margin:0; font-size:14px; line-height:20px; color:var(--ink); overflow-wrap:anywhere; }
+.fg .sc-popabout { font-size:14px; line-height:20px; color:var(--q); }
+.fg .sc-popacts { display:flex; gap:8px; margin-top:4px; }
+/* THE WEEK (the mock's "The week"): a row per person, a column per day; a
+   booking one line, a job over days one bar; an empty day says Free, and
+   each day's head counts who's free */
+.fg .sc-week { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+.fg .sc-wh { flex:none; display:grid; grid-template-columns:168px repeat(5, minmax(0,1fr)); border-bottom:1px solid var(--line); }
+.fg .sc-wd { display:flex; flex-direction:column; gap:2px; min-width:0; padding:8px 8px 8px 12px; }
+.fg .sc-wd b { font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
+.fg .sc-rows { flex:1 1 auto; min-height:0; overflow-y:auto; padding-bottom:16px; }
+.fg .sc-wrow { display:grid; grid-template-columns:168px minmax(0,1fr); min-height:40px; border-bottom:1px solid var(--line); }
+.fg .sc-wwho { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; min-width:0; padding:8px 8px 8px 0; }
+.fg .sc-cells { position:relative; display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); grid-auto-flow:row dense; grid-auto-rows:24px; gap:2px 0; padding:8px 0; align-content:start; }
+.fg .sc-cell { position:absolute; top:0; bottom:0; box-sizing:border-box; display:flex; align-items:flex-start; padding:8px 12px; border-left:1px solid var(--line); }
+.fg .sc-cell .pt-state { line-height:24px; }
+.fg .sc-wbar { position:relative; z-index:1; box-sizing:border-box; min-width:0; height:24px; margin:0 4px; text-decoration:none; }
+.fg .sc-wl { display:flex; align-items:stretch; border-radius:var(--r-control); background:var(--paper); color:var(--ink); overflow:hidden; white-space:nowrap; }
+.fg .sc-wln { flex:none; display:flex; align-items:center; padding:0 8px; background:var(--sc-hue, var(--q)); color:var(--white); font-size:12px; line-height:16px; font-weight:700; font-variant-numeric:tabular-nums; }
+.fg .sc-wlb { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:8px; padding:0 8px; background:var(--soft); }
+.fg .sc-wlt { flex:none; font-size:12px; line-height:16px; font-weight:600; color:var(--ink); }
+.fg .sc-wlc { flex:0 1 auto; min-width:0; font-size:13px; line-height:18px; font-weight:600; color:var(--ink); }
+.fg .sc-wls { flex:1 1 0; min-width:0; font-size:12px; line-height:16px; color:var(--q); }
+.fg .sc-wlb .sc-crew, .fg .sc-wlb .sc-tick { flex:none; margin-left:auto; font-size:12px; line-height:16px; }
+.fg .sc-wlb .sc-crew + .sc-tick { margin-left:0; }
+/* time off in the week: the clock, its word and when, on one line */
+.fg .sc-wloff .sc-cn { min-width:0; }
+.fg .sc-wloff .sc-cb { flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; padding:0 8px; overflow:hidden; white-space:nowrap; }
+.fg .sc-wloff .sc-c2, .fg .sc-wloff .sc-c3 b { display:none; }
+.fg .sc-wbar.sc-fit { position:relative; left:0; right:0; }
 /* the question when someone is away for some of the days */
-.fg .sc-ask { position:absolute; top:48px; right:16px; width:360px; display:flex; flex-direction:column; gap:12px; padding:16px; border-radius:var(--r-card); background:var(--white); box-shadow:var(--shadow-overlay); }
+.fg .sc-ask { position:absolute; top:48px; right:16px; z-index:3; width:360px; display:flex; flex-direction:column; gap:12px; padding:16px; border-radius:var(--r-card); background:var(--white); box-shadow:var(--shadow-overlay); }
 .fg .sc-ask p { margin:0; font-size:14px; line-height:20px; color:var(--ink); }
 .fg .sc-askacts { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
-/* Jobs, on the right */
+/* the month's day, beside it */
 .fg .sc-panel { width:400px; flex:none; display:flex; flex-direction:column; gap:12px; min-height:0; }
 .fg .sc-panel .pt-tray { align-self:flex-start; flex:none; }
 .fg .sc-h2 { margin:0; font-size:16px; line-height:24px; font-weight:600; color:var(--ink); }
-.fg .sc-panelhead { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.fg .sc-off { margin:0; font-size:13px; line-height:18px; color:var(--q); }
+/* JOBS OPENS OVER THE BOARD (Isaac, 29 November 2026: "Over the board"),
+   from To book: the board keeps its width, and the panel lies on its right
+   on the overlay shadow. While something is held it is out of sight and out
+   of the hand's way, still in the page so the drag goes on. */
+.fg .sc-jobsp { position:absolute; top:0; right:0; bottom:16px; z-index:3; width:320px; box-sizing:border-box; display:flex; flex-direction:column; gap:12px; padding:12px 16px 16px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-overlay); }
+.fg .sc-jobsp.sc-panelaway { opacity:0; pointer-events:none; }
+.fg .sc-panelhead { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.fg .sc-pbody { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:12px; }
+.fg .sc-pbar { flex:none; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.fg .sc-pbar > .pt-search { flex:1 1 100%; min-width:0; }
+.fg .sc-jobs { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; flex:1 1 auto; min-height:0; overflow-y:auto; }
 /* blocks out waiting, in their own group above the search, a hairline under them */
 .fg .sc-jobs.sc-offs { flex:none; overflow:visible; padding-bottom:12px; border-bottom:1px solid var(--line); }
-.fg .sc-off { margin:0; font-size:13px; line-height:18px; color:var(--q); }
-.fg .sc-held { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:12px; border-radius:var(--r-card); background:var(--sel); }
-.fg .sc-heldn { flex:1 1 100%; display:flex; align-items:center; gap:8px; min-width:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
-.fg .sc-jobs { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; flex:1 1 auto; min-height:0; overflow-y:auto; }
-/* the jobs to book: each the board's own card (.sc-card, Isaac, 25 October
-   2026: "they should" match), with room between (22 October: "Job cards on
-   right need more separation"), and the grip at the right end saying it
-   can be dragged (20 October) */
 .fg .sc-job.sc-card { display:flex; box-sizing:border-box; width:100%; min-height:52px; margin:0; font:inherit; text-align:left; cursor:grab; transition:background-color var(--t-fast) var(--ease); }
 .fg .sc-job.sc-card:hover { background:var(--hov); }
 .fg .sc-job.sc-card:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
 .fg .sc-job.sc-card.sc-picked { background:var(--sel); }
 .fg .sc-job .sc-grip { display:inline-flex; align-self:center; flex:none; margin-right:8px; color:var(--q); }
-/* A BOOKING ON THE DAY (the same mock): white words' room on the soft
-   grey, no hairline, its start time first in bold and where it's up to
-   beside it, then the client, the suburb and the kind. A card narrower than
-   170 carries its number in a band across the top and keeps the time, the
-   client and the suburb (the card's own container query). */
-.fg .sc-day .sc-blk.sc-card { height:76px; border:0; border-radius:var(--r-button); background:var(--soft); }
-.fg .sc-day .sc-card .sc-cn { min-width:52px; font-size:13px; line-height:18px; }
-.fg .sc-day .sc-card--off .sc-cn { background:var(--paper); }
-.fg .sc-dcard { container-type:inline-size; }
-.fg .sc-ci { flex:1 1 auto; display:flex; align-items:stretch; min-width:0; }
-.fg .sc-dcard .sc-cb { justify-content:flex-start; padding:4px 8px; }
-.fg .sc-c0 { display:flex; align-items:center; gap:8px; min-width:0; font-size:12px; line-height:16px; }
-.fg .sc-ct { min-width:0; font-weight:700; color:var(--ink); }
-.fg .sc-dcard .sc-c1 { font-size:13px; line-height:18px; }
-.fg .sc-c4 { font-size:12px; line-height:16px; color:var(--q); }
-@container (max-width:169px) {
-  .fg .sc-ci { flex-direction:column; }
-  .fg .sc-ci > .sc-cn { flex:none; min-width:0; height:20px; justify-content:flex-start; font-size:12px; line-height:16px; }
-  .fg .sc-ci > .sc-cb { padding:2px 8px; }
-  .fg .sc-ci .sc-cs, .fg .sc-ci .sc-c4 { display:none; }
-}
-/* A TEAM'S BOOKING, drawn once across its people's rows (TeamCard): each
-   row of the team 76 high with no hairline between, the card white on a
-   hairline and the card shadow so it reads as one thing, read as a job
-   page's Next visit (the hours at 20, the client at 16, the street whole, a
-   person and who); what the job is under them, two lines, where the card
-   spans three rows or more */
-.fg .sc-row.sc-trow { box-sizing:content-box; min-height:76px; height:76px; }
-.fg .sc-rows > .sc-trow:not(.sc-tfirst) { border-top-color:transparent; }
-.fg .sc-day .sc-blk.sc-tcard { z-index:1; background:var(--paper); box-shadow:inset 0 0 0 1px var(--line), var(--shadow-card); }
-.fg .sc-holding .sc-tcard { pointer-events:none; }
-.fg .sc-day .sc-tcard .sc-cn { min-width:64px; align-items:flex-start; padding-top:16px; font-size:16px; line-height:24px; }
-.fg .sc-tcard .sc-cb { justify-content:flex-start; padding:8px 16px; }
-.fg .sc-tcard .sc-c0 { align-items:baseline; }
-.fg .sc-tw { font-size:20px; line-height:28px; font-weight:600; color:var(--ink); white-space:nowrap; }
-.fg .sc-tk { font-size:14px; line-height:20px; color:var(--q); white-space:nowrap; }
-.fg .sc-tcard .sc-cs { font-size:13px; line-height:18px; }
-.fg .sc-tcard .sc-c1 { margin-top:4px; font-size:16px; line-height:24px; }
-.fg .sc-ta { font-size:14px; line-height:20px; color:var(--q); overflow-wrap:anywhere; }
-.fg .sc-tp { display:flex; align-items:center; gap:4px; min-width:0; margin-top:4px; overflow:hidden; white-space:nowrap; font-size:14px; line-height:20px; color:var(--ink); }
-.fg .sc-tp svg { flex:none; color:var(--q); }
-.fg .sc-tp b { margin-right:4px; font-weight:600; font-variant-numeric:tabular-nums; }
-.fg .sc-td { margin-top:8px; font-size:14px; line-height:20px; color:var(--ink); }
-.fg .sc-tcard[data-span="2"] .sc-td { display:none; }
-/* JOBS IS A CARD WITH A FILLED HEAD (the same mock): Jobs and its tabs in
-   white on the quiet grey, the picked tab white with grey words, as a job
-   page's Activity feed; the search and Block out time at the top of the
-   white body, which curls into the head; each job a row of a white group,
-   its number in the job's colour, the client, the suburb and the kind,
-   then two lines of what the job is */
-.fg .sc-panel:has(> .sc-pbody) { gap:0; overflow:hidden; border-radius:var(--r-card); background:var(--q); box-shadow:var(--shadow-card); }
-.fg .sc-panel > .sc-panelhead { flex:none; min-height:56px; padding:0 12px 0 16px; }
-.fg .sc-panelhead .sc-h2 { color:var(--white); }
-.fg .sc-panelhead .pt-tray { align-self:center; padding:0; border:0; }
-.fg .sc-panelhead .pt-tray .pt-tray-opt, .fg .sc-panelhead .pt-tray .pt-tray-opt:hover { font-size:14px; line-height:20px; font-weight:600; color:var(--white); }
-.fg .sc-panelhead .pt-tray .pt-tray-opt[aria-checked="true"] { background:var(--white); color:var(--q); }
-.fg .sc-pbody { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:12px; padding:16px 16px 0; border-radius:26px 26px 0 0; background:var(--paper); }
-.fg .sc-pbar { flex:none; display:flex; align-items:center; gap:8px; }
-.fg .sc-pbar > .pt-search { flex:1 1 auto; min-width:0; }
-.fg .sc-pbody > .sc-jobs:not(.sc-offs) { gap:0; margin:0 -16px; }
-.fg .sc-pbody .sc-jobs > li + li > .sc-job { border-top:1px solid var(--line); }
-.fg .sc-pbody .sc-job.sc-card { min-height:64px; gap:12px; align-items:flex-start; padding:12px 8px 12px 16px; border:0; border-radius:0; }
-.fg .sc-pbody .sc-jobs.sc-offs .sc-job.sc-card { border-radius:var(--r-button); }
-.fg .sc-pbody .sc-job .sc-cn { min-width:48px; height:40px; border-radius:var(--r-control); font-size:13px; line-height:18px; }
-.fg .sc-pbody .sc-job .sc-cb { justify-content:flex-start; padding:0; }
-.fg .sc-pbody .sc-job .sc-c1 { font-size:16px; line-height:24px; }
-.fg .sc-pbody .sc-job .sc-c3, .fg .sc-pbody .sc-job .sc-c2 { font-size:14px; line-height:20px; }
-.fg .sc-pbody .sc-job .sc-cs { font-size:13px; line-height:18px; }
-.fg .sc-jd { font-size:14px; line-height:20px; color:var(--ink); }
+/* a job to book, drawn as the board draws a booking: the band, then the
+   client, the kind and the suburb, and what the job is */
+.fg .sc-jobc { display:flex; flex-direction:column; align-items:stretch; box-sizing:border-box; width:100%; margin:0; padding:0; border:0; border-radius:var(--r-button); background:var(--paper); color:var(--ink); font:inherit; text-align:left; overflow:hidden; cursor:grab; }
+.fg .sc-jobc:hover .sc-bkb { background:var(--sel); }
+.fg .sc-jobc.sc-picked { outline:2px solid var(--press); outline-offset:0; }
+/* WHAT'S HELD GOES WITH THE HAND (Isaac, 29 November 2026): the job's own
+   card at the pointer, placed by the board as the pointer moves, and under
+   it, in the press blue, who it's over and when */
+.fg .sc-heldcard { position:absolute; top:0; left:0; z-index:4; width:240px; display:flex; flex-direction:column; border-radius:var(--r-button); background:var(--paper); box-shadow:var(--shadow-overlay); overflow:hidden; pointer-events:none; visibility:hidden; }
+.fg .sc-heldto { display:flex; align-items:center; min-height:24px; padding:0 8px; background:var(--press); color:var(--white); font-size:12px; line-height:16px; font-weight:600; white-space:nowrap; }
 /* Schedule, 4 weeks: each weekday's booked hours against the crew's, as a
    word (Room under 85%, Full to 100%, Over past it); a day opens its Day */
 /* 4 weeks and the month fill the board's height, a row each week, and a
@@ -8302,7 +8455,6 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-wkoff > span { display:flex; flex-direction:column; min-width:0; }
 .fg .sc-wkoff b { font-size:12px; line-height:16px; font-weight:600; color:var(--ink); }
 .fg .sc-wkoff em { font-style:normal; font-size:12px; line-height:16px; color:var(--q); }
-.fg .sc-filter { margin-left:auto; }
 /* the day's panel beside the month */
 .fg .sc-mpanel { gap:16px; overflow-y:auto; }
 .fg .sc-mphead { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
@@ -8311,7 +8463,7 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-pjob.sc-card { display:flex; position:static; min-height:52px; }
 /* a public holiday on the Day and Week views: named, the day on the soft ground */
 .fg .sc-shutname { margin:0; font-size:13px; line-height:18px; font-weight:700; color:var(--ink); font-style:normal; display:block; }
-.fg .sc-shutday .sc-track { background:var(--soft); }
+.fg .sc-shutday .sc-col { background:var(--soft); }
 .fg .sc-cell.sc-cellshut { background:var(--soft); }
 .fg .sc-wkd { font-size:16px; line-height:24px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; }
 
@@ -8331,10 +8483,6 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .mk-rdo-text b { font-size:14px; line-height:20px; font-weight:600; color:var(--ink); }
 .mk-rdo-text span { font-size:13px; line-height:18px; color:var(--q); }
 .mk-rdo-wrong { padding:8px 0; font-size:13px; line-height:18px; font-weight:500; color:var(--red-w); }
-.fg .sc-whob { all:unset; box-sizing:border-box; width:152px; flex:none; display:flex; align-items:center; gap:8px; padding:8px 8px 8px 0; min-width:0; cursor:pointer; border-radius:var(--r-button); }
-.fg .sc-whob:hover .sc-name { text-decoration:underline; text-underline-offset:3px; }
-.fg .sc-whob:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
-.fg .sc-headacts { margin-left:auto; display:flex; gap:8px; }
 
 /* ===== V2: SETTINGS AND REPORTS (v2, the screens with no board, 18 October;
    components/settings, components/analytics) =====
@@ -8862,6 +9010,90 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .tm2-table.tm2-table--veh { --tm2-cols:minmax(0,1.6fr) minmax(0,1.5fr) minmax(0,1fr) 140px 120px 128px; }
 /* Team for someone without `team`: a colleague and their mobile, to ring */
 .fg .tm2-table.tm2-table--dir { --tm2-cols:minmax(0,1fr) 200px; }
+/* Team › Vehicles, drawn as People (29 November 2026): the photo or shape,
+   the plate, the driver, the word, one figure; the fleet's line under them */
+.fg .tm2-table.tm2-table--fleet { --tm2-cols:minmax(0,1.6fr) 152px minmax(0,1fr) minmax(0,1.4fr) 112px; }
+.fg .fl2-photo { flex:none; display:flex; align-items:center; justify-content:center; width:48px; height:40px; overflow:hidden; border-radius:var(--r-button); background:var(--soft); color:var(--q); }
+.fg .fl2-photo img { width:100%; height:100%; object-fit:cover; }
+.fg .fl2-photo .vp-outline { width:32px; height:24px; }
+.fg .fl2-plate { align-items:flex-start; }
+.fg .fl2-val { align-items:flex-end; text-align:right; }
+.fg .fl2-none { margin:0; padding:16px 8px; }
+.fg .fl2-foot { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 8px 0; }
+.fg .fl2-total { margin:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; }
+.fg .fl2-total .tm2-sub { font-size:14px; font-weight:400; }
+/* the fleet's charts over the rows (29 November 2026, "give me some
+   beautiful charts"): Renewals, a disc a renewal in the month it falls due;
+   Driving, a bar a vehicle; Worth, a range a vehicle
+   (components/fleet/fleet-charts) */
+.fg .flc-two { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:16px; margin-bottom:32px; }
+.fg .flc-card { display:flex; flex-direction:column; gap:16px; min-width:0; padding:24px; border:1px solid var(--edge); border-radius:var(--r-card); background:var(--paper); }
+.fg .flc-card--wide { grid-column:1 / -1; }
+/* until there are fills to draw Driving from, Worth takes the row */
+.fg .flc-two > .flc-card:nth-child(2):last-child { grid-column:1 / -1; }
+.fg .flc-head { display:flex; flex-direction:column; gap:4px; }
+.fg .flc-title { margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .flc-fact { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; margin:0; font-size:13px; line-height:18px; font-weight:500; color:var(--q); font-variant-numeric:tabular-nums; }
+.fg .flc-total { font-size:20px; line-height:28px; font-weight:600; color:var(--ink); }
+.fg .flc-late { color:var(--red-w); }
+.fg .flc-months { display:flex; align-items:stretch; }
+.fg .flc-month { flex:1 1 0; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:8px; min-width:0; }
+.fg .flc-dots { display:flex; flex-direction:column-reverse; align-items:center; gap:4px; min-height:76px; }
+.fg .flc-dots .pt-tip { display:flex; }
+.fg .flc-disc { display:block; width:16px; height:16px; border-radius:50%; outline:none; transition:transform var(--t-fast) var(--ease); }
+.fg .flc-disc:focus-visible { box-shadow:var(--ring); }
+.fg .flc-disc--later { background:var(--grey); }
+.fg .flc-disc--soon { background:var(--orange); }
+.fg .flc-disc--late { background:var(--red); }
+.fg a.flc-disc--later:hover { background:var(--q); }
+.fg .flc-m { display:flex; flex-direction:column; align-items:center; width:100%; min-height:calc(32px + 8px + 1px); padding-top:8px; border-top:1px solid var(--line); font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .flc-month--late .flc-m { color:var(--red-w); font-weight:600; }
+.fg .flc-y { font-size:12px; line-height:16px; font-weight:400; color:var(--q); }
+.fg .flc-key { display:flex; flex-wrap:wrap; gap:16px; margin:0; padding:0; list-style:none; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .flc-key li { display:inline-flex; align-items:center; gap:8px; }
+.fg .flc-sw { display:inline-block; width:16px; height:8px; border-radius:var(--r-control); }
+.fg .flc-sw--tiff { background:var(--grey); }
+.fg .flc-sw--km { background:var(--purple-w); }
+.fg .flc-kdot { display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--ink); }
+.fg .flc-kdot--fuel { width:8px; height:8px; background:var(--q); }
+.fg .flc-kdot--look { background:var(--orange); }
+.fg .flc-tick { display:inline-block; width:2px; height:12px; background:var(--ink); }
+.fg .flc-wrows { position:relative; display:flex; flex-direction:column; gap:0; margin:0; padding:0 0 24px; list-style:none; }
+.fg .flc-wrows .pt-tip { display:flex; }
+.fg .flc-wgrid { position:absolute; top:0; bottom:0; left:calc(200px + 12px); right:calc(64px + 12px); pointer-events:none; }
+.fg .flc-wgrid span { position:absolute; top:0; bottom:20px; width:1px; background:var(--line); }
+.fg .flc-wgrid em { position:absolute; top:calc(100% + 4px); left:50%; transform:translateX(-50%); font-style:normal; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.fg .flc-wrow { position:relative; flex:1 1 auto; display:grid; grid-template-columns:200px minmax(0,1fr) 64px; align-items:center; gap:12px; min-height:32px; padding:0 8px; margin:0 -8px; border-radius:var(--r-button); color:var(--ink); text-decoration:none; transition:background-color var(--t-fast) var(--ease); }
+.fg .flc-wrow:hover { background:var(--hov); }
+.fg .flc-wrow:focus-visible { outline:none; box-shadow:var(--ring); }
+.fg .flc-wname { min-width:0; font-size:13px; line-height:18px; font-weight:500; }
+.fg .flc-wplate { font-size:12px; line-height:16px; color:var(--q); }
+.fg .flc-wtrack { position:relative; height:16px; }
+.fg .flc-wband { position:absolute; top:4px; bottom:4px; border-radius:var(--r-control); background:var(--grey); }
+.fg .flc-wdot { position:absolute; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; border:2px solid var(--paper); border-radius:50%; background:var(--ink); }
+.fg .flc-wdot--book { background:var(--q); }
+.fg .flc-wbook { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--ink); }
+.fg .flc-wbook--off, .fg .flc-tick--off { width:3px; background:var(--orange); }
+.fg .flc-wfig { text-align:right; font-size:13px; line-height:18px; font-weight:600; font-variant-numeric:tabular-nums; }
+.fg .flc-drows { display:flex; flex-direction:column; }
+.fg .flc-drow { display:grid; grid-template-columns:200px minmax(0,1fr) 168px 72px; align-items:center; gap:12px; min-height:32px; padding:0 8px; margin:0 -8px; border-radius:var(--r-button); color:var(--ink); text-decoration:none; font-size:13px; line-height:18px; font-variant-numeric:tabular-nums; transition:background-color var(--t-fast) var(--ease); }
+.fg a.flc-drow:hover { background:var(--hov); }
+.fg a.flc-drow:focus-visible { outline:none; box-shadow:var(--ring); }
+.fg .flc-drow--head { min-height:24px; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .flc-num { text-align:right; justify-self:end; }
+.fg .flc-dkm { display:flex; align-items:center; gap:8px; min-width:0; }
+.fg .flc-dbar { display:block; height:8px; min-width:8px; border-radius:var(--r-control); background:var(--purple-w); }
+.fg .flc-dfig { flex:none; font-weight:600; }
+.fg .flc-deco { display:grid; grid-template-columns:56px 100px; align-items:center; gap:12px; text-align:right; }
+.fg .flc-etrack { position:relative; display:inline-block; width:56px; height:2px; background:var(--edge); }
+.fg .flc-edot { position:absolute; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; background:var(--q); }
+.fg .flc-edot--look { width:12px; height:12px; margin:-6px 0 0 -6px; background:var(--orange); }
+.fg .flc-look { color:var(--orange-w); font-weight:600; }
+.fg .flc-quiet { color:var(--q); }
+.fg a.flc-drow:hover { background:var(--hov); }
+.fg a.flc-drow:focus-visible { outline:none; box-shadow:var(--ring); }
+
+
 .fg .tm2-call { text-decoration:none; }
 .fg .tm2-call:hover { text-decoration:underline; }
 .fg .tm2-rows { margin:0; padding:0; list-style:none; }

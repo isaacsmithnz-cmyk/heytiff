@@ -1,3 +1,4 @@
+import { anyPaper } from "@/lib/ai/any-paper";
 import { WORK_RIGHTS } from "./work-rights";
 
 /* Reading a VEVO result or a visa grant notice into a check — the pure half.
@@ -65,7 +66,7 @@ export const WORK_RIGHTS_READ_SCHEMA = {
 } as const;
 
 export const WORK_RIGHTS_READ_PROMPT =
-  "This is an Australian work-entitlement document — a VEVO (Visa Entitlement Verification " +
+  "This is usually an Australian work-entitlement document — a VEVO (Visa Entitlement Verification " +
   "Online) check result, a visa grant notice, or similar evidence of a person's right to " +
   "work in Australia.\n\n" +
   "Extract ONLY these fields:\n" +
@@ -86,8 +87,7 @@ export const WORK_RIGHTS_READ_PROMPT =
   "none are wanted. If the document shows them, ignore them.\n\n" +
   "Use null for anything not clearly readable. A guessed entitlement or a guessed expiry is " +
   "much worse than a blank one: this record is what an employer relies on to decide whether " +
-  "someone may legally work. If this is not a work-entitlement document at all, return null " +
-  "for every field.";
+  "someone may legally work. " + anyPaper("the person's right to work in Australia");
 
 /** The model's answer, believed only where it is well-formed. A status outside
     the closed list is dropped — a made-up entitlement is the one value here

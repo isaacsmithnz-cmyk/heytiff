@@ -153,3 +153,29 @@ describe("an option against option 1 (slice 10.1)", () => {
     expect(missingFromFirst(0, all)).toEqual([]);
   });
 });
+
+/* a line in a choice (choices.ts; Isaac, 29 November 2026: "Yes, build it"):
+   the alternative in the price is the option's own rows, each tagged */
+describe("a line in a choice", () => {
+  const line = normaliseLine(flex)!;
+
+  it("keeps its choice's key, and a line in none reads as it always has", () => {
+    expect(normaliseLine({ ...flex, choice: "vents-k3f9" })!.choice).toBe("vents-k3f9");
+    expect(normaliseLine(flex)).not.toHaveProperty("choice");
+    expect(normaliseLine({ ...flex, choice: "Not A Key!" })).not.toHaveProperty("choice");
+    expect(lineRow(line).choice).toBeNull();
+    expect(lineFromRow({ ...lineRow({ ...line, choice: "vents-k3f9" }), id: "l1", version: 1, updated_at: "", updated_by: "u" })!.choice).toBe("vents-k3f9");
+  });
+
+  it("goes into a choice and out of it as a change, kept with its before and after", () => {
+    const into = applyPatch(line, { choice: "vents-k3f9" })!;
+    expect(into.changed).toEqual(["choice"]);
+    const out = applyPatch(into.next, { choice: null })!;
+    expect(out.changed).toEqual(["choice"]);
+    expect(out.next.choice).toBeNull();
+    expect(diffOf(into.next, out.next)).toEqual({ before: { choice: "vents-k3f9" }, after: { choice: null } });
+    /* a change to anything else leaves it in its choice */
+    expect(applyPatch(into.next, { qty: 6 })!.next.choice).toBe("vents-k3f9");
+    expect(applyPatch(out.next, {})!.changed).toEqual([]);
+  });
+});

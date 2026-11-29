@@ -110,7 +110,8 @@ const grilles: Call = {
 describe("a read without `speak`", () => {
   it("asks for no `say`: the card's prompt and the tools without it", async () => {
     await readNote("  tell Lyle to order the grilles  ", card);
-    expect(sent).toHaveLength(1);
+    /* refused here (no reply set), so Haiku's read and then Opus's */
+    expect(sent.map((b) => b.model)).toEqual(["claude-haiku-5-5", "claude-opus-5-5"]);
     const body = sent[0];
     expect(body.system).toEqual(systemBlocks(card));
     const system = body.system.map((b) => b.text).join("");
@@ -125,10 +126,12 @@ describe("a read without `speak`", () => {
 
   /* Opus 5.5 screens for biology, and site notes talk about legionella and
      mould: a false decline goes to the fallback rather than losing the read. */
-  it("goes to Opus 5.5 with the refusal fallback", async () => {
+  it("goes to Haiku 5.5 first, and to Opus 5.5 with the refusal fallback when Haiku can't read it", async () => {
     await readNote("cooling tower legionella test came back clear", card);
-    expect(sent[0].model).toBe("claude-opus-5-5");
-    expect(sent[0].fallbacks).toEqual([{ model: "claude-opus-4-8" }]);
+    expect(sent[0].model).toBe("claude-haiku-5-5");
+    expect(sent[0].fallbacks).toBeUndefined();
+    expect(sent[1].model).toBe("claude-opus-5-5");
+    expect(sent[1].fallbacks).toEqual([{ model: "claude-opus-4-8" }]);
   });
 
   it("comes back with no line from Tiff, even when the app asks which Lyle", async () => {
@@ -265,11 +268,11 @@ describe("a read that fails", () => {
     said.mockRestore();
   });
 
-  it("isn't tried again when the API itself said no, and says why", async () => {
+  it("isn't tried again when the API itself said no to Opus too, and says why", async () => {
     const said = jest.spyOn(console, "error").mockImplementation(() => {});
     const read = await readNote("tell Lyle to order the grilles", card);
     expect(read.ok).toBe(false);
-    expect(sent).toHaveLength(1);
+    expect(sent.map((b) => b.model)).toEqual(["claude-haiku-5-5", "claude-opus-5-5"]);
     expect(String(said.mock.calls[0]?.[0])).toMatch(/^\[note-read\] attempt 1 failed .* 400/);
     said.mockRestore();
   });
@@ -292,7 +295,7 @@ describe("a request the model won't compile", () => {
       }
       return answer(body.model, [grilles]);
     }) as typeof fetch;
-    const read = await readNote("tell Lyle to order the grilles", modal);
+    const read = await readNote("tell Lyle to order the grilles", { ...modal, model: "claude-opus-5-5" });
     expect(read.ok).toBe(true);
     expect(sent.map((b) => b.model)).toEqual(["claude-opus-5-5", "claude-opus-4-8"]);
     expect(sent[1]!.fallbacks).toBeUndefined();

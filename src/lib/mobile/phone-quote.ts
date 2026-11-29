@@ -1,4 +1,5 @@
 import { answerWord, leftOn, priceWord } from "@/lib/quotes/quote-left";
+import { stopsAfterTurn } from "@/lib/quotes/session/stopped";
 import type { OptionPrice, QuotePrice } from "@/lib/quotes/quote-price-server";
 import { labourOf, unitsOf } from "@/lib/quotes/quote-sum";
 import { plainWords, type LinesProposal } from "@/lib/quotes/lines-proposal";
@@ -147,7 +148,8 @@ export function phoneTurns(events: readonly Thread[], names: Record<string, stri
   const open = new Set<number>();
   const seen = new Map<number, PhoneAsked>();
   const followed = new Set<number>();
-  for (const e of events) {
+  /* a Stop after the last of the work it stopped, as the web shows it (bug 139) */
+  for (const e of stopsAfterTurn(events)) {
     if (e.kind === "question") {
       const a = asked.get(e.id);
       if (a) {

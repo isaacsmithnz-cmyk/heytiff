@@ -289,20 +289,21 @@ function CalculatorApp({ initial, onPersist, onReset, saveState, xeroConnected, 
     const service = calc.recSvc != null ? Math.round(calc.recSvc) : s.currentRates.service;
     setUsing(true);
     setUseError(null);
+    // no `finally`: React Compiler can't lower one, and skips the whole component
+    let res: { ok: true } | { ok: false; reason: string };
     try {
-      const res = await (await actions()).putRatesOnQuotes(install);
-      if (!res.ok) { setUseError(res.reason); return; }
-      setQuoting(install);
-      patch({
-        currentRates: { install, service },
-        quotedWages: Object.fromEntries(s.staff.map(p => [String(p.id), p.hourly_wage])),
-        reviewState: { ...s.reviewState, lastReviewed: new Date().toISOString() },
-      });
+      res = await (await actions()).putRatesOnQuotes(install);
     } catch {
-      setUseError("Quoting's rate couldn't be saved. Try again.");
-    } finally {
-      setUsing(false);
+      res = { ok: false, reason: "Quoting's rate couldn't be saved. Try again." };
     }
+    setUsing(false);
+    if (!res.ok) { setUseError(res.reason); return; }
+    setQuoting(install);
+    patch({
+      currentRates: { install, service },
+      quotedWages: Object.fromEntries(s.staff.map(p => [String(p.id), p.hourly_wage])),
+      reviewState: { ...s.reviewState, lastReviewed: new Date().toISOString() },
+    });
   };
 
   return (

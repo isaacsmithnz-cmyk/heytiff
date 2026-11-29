@@ -288,27 +288,21 @@ export function VehiclePage({
 
   return (
     <div className="page in">
-      <div className="wrap vp">
-        <header className="vp-head">
-          <div className="vp-top">
-            {/* the photo square: the photo, or its shape until one is
-                taken; for whoever may change it, a press opens the same
-                picker as Actions › Change photo */}
+      <div className="wrap vp vp2">
+        {/* THE HEAD, A PERSON'S (29 November 2026): one white card, the
+            photo square at 40, the make and model with the plate beside it,
+            and one line, where it stands first in its colour, then the
+            year, the nickname and who drives it. The tabs under it, Add and
+            Actions at their end. */}
+        <header className="jp-head vp-phead">
+          <div className="jp-words">
             {register ? (
-              <button
-                type="button"
-                className="vp-photo"
-                aria-label={photo?.own ? "Change photo" : undefined}
-                onClick={() => photoInput.current?.click()}
-              >
+              <button type="button" className="vp-photo" aria-label={photo?.own ? "Change photo" : "Add a photo"} onClick={() => photoInput.current?.click()}>
                 {photo?.own ? (
                   /* eslint-disable-next-line @next/next/no-img-element -- a signed, expiring URL, as on the card */
                   <img src={photo.src} alt="" />
                 ) : (
-                  <>
-                    <VehicleOutline type={shape} />
-                    <span className="vp-photo-add">Add a photo</span>
-                  </>
+                  <VehicleOutline type={shape} />
                 )}
               </button>
             ) : (
@@ -316,21 +310,21 @@ export function VehiclePage({
                 <VehicleOutline type={shape} />
               </span>
             )}
-            <div className="vp-id">
-              <div className="vp-title">
-                <h1 className="vp-name">
-                  <Fade>{title}</Fade>
-                </h1>
-                {vehicle.plate.trim() && <Plate plate={vehicle.plate} state={vehicle.plateState} size="xl" />}
-              </div>
-              <p className="vp-line">
-                <Fade className="vp-facts-line">{`${headFacts(vehicle, driver)}.`}</Fade>
-                <StateWord tone={state.tone} className="vp-stage">
-                  {state.word}
-                </StateWord>
-              </p>
-            </div>
-            <div className="vp-acts">
+            <h1 className="jp-name vp-name">
+              <Fade>{title}</Fade>
+            </h1>
+            {vehicle.plate.trim() && <Plate plate={vehicle.plate} state={vehicle.plateState} size="xl" />}
+            <p className="vp-line">
+              <StateWord tone={state.tone} className="vp-stage">
+                {state.word}
+              </StateWord>
+              <Fade className="vp-facts-line">{headFacts(vehicle, driver)}</Fade>
+            </p>
+          </div>
+
+          <div className="jp-tabrow">
+            <SectionTabs items={tabs} current={section} onGo={goSection} ariaLabel="The vehicle" idPrefix="vp-tab" panelPrefix="vp-panel" />
+            <div className="jp-acts">
               {addItems.length > 0 && (
                 <>
                   <Button
@@ -441,7 +435,6 @@ export function VehiclePage({
               )}
             </div>
           </div>
-          <SectionTabs items={tabs} current={section} onGo={goSection} ariaLabel="The vehicle" idPrefix="vp-tab" panelPrefix="vp-panel" />
         </header>
 
         {error && (
@@ -450,7 +443,7 @@ export function VehiclePage({
           </p>
         )}
 
-        <section className="vp-body" id={`vp-panel-${section}`} role="tabpanel" aria-labelledby={`vp-tab-${section}`}>
+        <section className={section === "overview" ? "vp-body" : "vp-body vp-sheet"} id={`vp-panel-${section}`} role="tabpanel" aria-labelledby={`vp-tab-${section}`}>
           {section === "service" ? (
             <Service view={view} doors={doors} />
           ) : section === "issues" ? (
@@ -462,7 +455,7 @@ export function VehiclePage({
           ) : section === "money" ? (
             <Money view={view} doors={doors} />
           ) : (
-            <Overview view={view} doors={doors} />
+            <Overview view={view} doors={doors} driver={driver} />
           )}
         </section>
       </div>

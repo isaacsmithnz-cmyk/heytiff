@@ -1,4 +1,4 @@
-import { askLine, calendarRows, firstName, lastTiff, planView, tiffSince, whenOf } from "../plan-view";
+import { askLine, calendarRows, firstName, lastTiff, planView, saidBeforeAsking, tiffSince, whenOf } from "../plan-view";
 import type { NoteProposal } from "@/lib/workboard/note-brain";
 
 /* The plan as Tiff says it: who, then what, then when. The words are the
@@ -130,5 +130,20 @@ describe("calendar rows", () => {
       },
     ]);
     expect(rows.some((r) => "kb" in r)).toBe(false);
+  });
+});
+
+describe("saidBeforeAsking", () => {
+  const t = (who: "you" | "tiff", text: string) => ({ who, text, at: "2026-11-29T01:00:00Z" });
+
+  /* Isaac's walk, 29 November 2026: "Mark it Unsuccessful?" drawn twice */
+  it("leaves out the question she ends on, which the ask draws", () => {
+    const turns = [t("you", "3611 lost it, and 2 m of conduit used"), t("tiff", "On the job's Used: Conduit, 2 m."), t("tiff", "Mark it Unsuccessful?")];
+    expect(saidBeforeAsking(turns, "Mark it Unsuccessful?")).toBe("On the job's Used: Conduit, 2 m.");
+  });
+
+  it("is nothing when the question is all she said, and only says since the person spoke", () => {
+    expect(saidBeforeAsking([t("tiff", "Earlier."), t("you", "make the job"), t("tiff", "Make the job?")], "Make the job?")).toBe("");
+    expect(saidBeforeAsking(undefined, "Make the job?")).toBe("");
   });
 });

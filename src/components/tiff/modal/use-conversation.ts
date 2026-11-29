@@ -35,7 +35,7 @@ import { filesNothing } from "@/lib/workboard/note-draft";
 import type { NoteDoor, NoteDoorKind } from "@/lib/workboard/note-applied";
 import { KEPT_AS_SAID, WHICH_JOB, earlierTurns, type EarlierTurn, type TiffRoom, type WhoAsk } from "@/lib/workboard/note-turns";
 import { notedLine } from "@/lib/calendar/line";
-import { askLine, calendarRows, lastTiff, planView, tiffSince, withVariationCards, type PlanRowView } from "./plan-view";
+import { askLine, calendarRows, lastTiff, planView, saidBeforeAsking, tiffSince, withVariationCards, type PlanRowView } from "./plan-view";
 import { quietLimit } from "./quiet";
 import { openRecordByName, type OpenResult } from "@/app/actions/tiff-open";
 import { addQuickPriceToQuote, type AddQuickResult } from "@/app/actions/quick-price";
@@ -451,13 +451,16 @@ export function useConversation({
       /* a variation's row says what it became, and opens on the quote */
       const rows = withVariationCards(planView(n.proposal, n.staff, false).filter((row) => !gone.has(row.key)), res.variations);
       return settle(() => {
-        tiffSays(lastTiff(res.turns) || "Done.", "filed", {
-          rows,
-          doors: res.doors,
-          noteId: n.id,
-          undo: "ready",
-          filed: true,
-        });
+        /* what she filed, said once: the question she ends on is the ask's */
+        const filedLine = res.ask ? saidBeforeAsking(res.turns, res.ask.question) : lastTiff(res.turns) || "Done.";
+        if (filedLine || !res.ask)
+          tiffSays(filedLine, "filed", {
+            rows,
+            doors: res.doors,
+            noteId: n.id,
+            undo: "ready",
+            filed: true,
+          });
         /* A visit with no clear time is asked once the rest is filed
            (decision 13): "which time?", the person's free starts tapped. */
         if (res.ask) {
@@ -1101,7 +1104,8 @@ export function useConversation({
     return settle(() => {
       if (res.ask) {
         n.waiting = true;
-        return asks(n, line || res.ask.question, res.ask.options, res.ask.who);
+        /* what the answer did, then the next question, each once */
+        return asks(n, tiffSince(res.turns) || line || res.ask.question, res.ask.options, res.ask.who);
       }
       n.waiting = false;
       tiffSays(line, res.ok ? "filed" : "failed", res.ok && res.visit ? { noteId: n.id } : {});

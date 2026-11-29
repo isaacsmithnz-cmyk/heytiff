@@ -37,7 +37,8 @@ export type JobHistory = {
   issues: { summary: string; equipmentRef: string | null; occurrences: number; lastSeen: string }[];
   /** Active flags still pulsing on the board for this job. */
   flags: { message: string; severity: string }[];
-  /** The last few notes anyone captured against it, newest first. */
+  /** The last few notes anyone captured against it, newest first, each with
+      what came of it: what Tiff did, or that it was set aside or taken back. */
   recentNotes: string[];
   /** Equipment on site (projects carry a register; visits/agreements don't). */
   equipment: string[];
@@ -86,7 +87,7 @@ async function recentNotesOn(orgId: string, kind: string, id: string) {
   const read = (tombstones: boolean) => {
     let q = supabaseAdmin
       .from("workboard_notes")
-      .select("transcript")
+      .select("transcript, status, turns")
       .eq("org_id", orgId)
       .eq("target_kind", kind)
       .eq("target_id", id);
@@ -96,6 +97,34 @@ async function recentNotesOn(orgId: string, kind: string, id: string) {
   const first = await read(true);
   if (first.error?.code === "42703" || first.error?.code === "PGRST204") return read(false);
   return first;
+}
+
+type NoteRead = { transcript: string; status?: string | null; turns?: unknown };
+
+/** A note's words with what came of it. Read alone, "book me Tuesday 2pm to
+    measure up" is a request, and Tiff, asked what's happening on the job,
+    said that booking "isn't in the diary" when it had been made and moved
+    since, and that quote lines were still "asked to add" when they were on
+    the quote (Isaac's walk, 29 November 2026). Filed, it says what she did,
+    in her own last words on it. */
+export function noteWithOutcome(n: NoteRead): string {
+  const said = `"${n.transcript.replace(/\s+/g, " ").trim().slice(0, 300)}"`;
+  const turns = Array.isArray(n.turns) ? (n.turns as { who?: unknown; text?: unknown }[]) : [];
+  const last = turns.filter((t) => t?.who === "tiff" && typeof t.text === "string" && t.text.trim()).at(-1);
+  const did = last ? String(last.text).replace(/\s+/g, " ").trim().slice(0, 240) : "";
+  switch (n.status) {
+    case "applied":
+      return `${said}: filed, already done. Tiff said: ${did || "Done."}`;
+    case "dismissed":
+      return `${said}: set aside, nothing done.`;
+    case "undone":
+      return `${said}: taken back, nothing stands.`;
+    case "pending":
+    case "clarifying":
+      return `${said}: still waiting on an answer.${did ? ` Tiff asked: ${did}` : ""}`;
+    default:
+      return said;
+  }
 }
 
 /** Everything already on record for a job, in one parallel read. This is the
@@ -144,9 +173,7 @@ export async function jobHistory(orgId: string, target: NoteTarget): Promise<Job
       message: f.message,
       severity: f.severity,
     })),
-    recentNotes: ((notesRes.data ?? []) as { transcript: string }[]).map((n) =>
-      n.transcript.slice(0, 300)
-    ),
+    recentNotes: ((notesRes.data ?? []) as NoteRead[]).map(noteWithOutcome),
     equipment: ((equipRes.data ?? []) as { description: string; model: string | null }[]).map((e) =>
       [e.description, e.model].filter(Boolean).join(" ")
     ),

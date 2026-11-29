@@ -1,4 +1,4 @@
-import { confirmAsk, confirms, linesOf, skillGap, skillRow, skillsFromCalls, skillsOf, SKILL_KINDS, SKILL_TOOLS } from "../note-skills";
+import { confirmAsk, confirms, linesOf, skillGap, skillRow, skillsFromCalls, skillsOf, SKILL_KINDS, SKILL_RULES, SKILL_TOOLS } from "../note-skills";
 import { noteTools, rawFromCalls, shapeProposal, type NoteContext } from "../note-brain";
 import { planRows, storedProposal, toDraft, withoutRows } from "../note-draft";
 import { variationFields } from "../note-variation";
@@ -65,6 +65,17 @@ describe("checks", () => {
     expect(skillsFromCalls([{ name: "used", input: { items: [{ what: "", qty: 3, unit: "" }] } }])).toEqual([]);
     expect(skillsFromCalls([{ name: "time_on_job", input: { items: [{ from: "11:00", until: "08:00" }] } }])).toEqual([]);
     expect(skillsFromCalls([{ name: "block_out", input: { items: [{ who_hint: "", day: "Friday", start: "12:00", end: "15:30", what: "dentist" }] } }])).toEqual([]);
+  });
+
+  /* Isaac's walk, 29 November 2026: "On 3611 I spent 45 minutes measuring
+     up today" went on the job as a note line, not as his time on it. */
+  it("takes how long alone as time on the job, ending as it's said", () => {
+    const [t] = skillsFromCalls([{ name: "time_on_job", input: { items: [{ from: "", until: "", minutes: 45 }] } }]);
+    expect(t).toEqual({ kind: "time_on_job", from: "", until: "", minutes: 45 });
+    expect(skillRow(t!, "Isaac").text).toBe("on the job today, 45 minutes");
+    expect(skillsFromCalls([{ name: "time_on_job", input: { items: [{ from: "", until: "", minutes: 0 }] } }])).toEqual([]);
+    expect(skillsFromCalls([{ name: "time_on_job", input: { items: [{ from: "", until: "", minutes: 9000 }] } }])).toEqual([]);
+    expect(SKILL_RULES).toMatch(/never a note line/);
   });
 
   it("asks how many when no number was said", () => {

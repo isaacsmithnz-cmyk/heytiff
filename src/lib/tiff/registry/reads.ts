@@ -233,7 +233,9 @@ export const READS: readonly TiffTool[] = [
     gate: { capability: "workboard" },
     description:
       "Everything already on record for one job: open issues with how often each has recurred, " +
-      "active flags, the last few notes, equipment on site, and the job's own notes. Call this " +
+      "active flags, the last few notes, equipment on site, and the job's own notes. Each note " +
+      "says what came of it: one filed is done already (a booking made, a line added), never " +
+      "an open request, and where it stands now is the job's bookings and quote. Call this " +
       "before answering anything about a specific job. A ServiceM8 job is kind \"job\" — pass " +
       "the kind and id a search_jobs result gives you.",
     inputSchema: {

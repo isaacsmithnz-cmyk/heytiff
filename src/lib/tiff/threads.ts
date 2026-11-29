@@ -30,6 +30,12 @@ export type TiffMsg = {
   sources?: AskSourceItem[];
   /** What Tiff did before she answered, ticked in grey (Conversations). */
   steps?: string[];
+  /** Answered here, in Conversations, with nothing looked up: general
+      knowledge, said as such under it. Only then: a chat kept from Home, a
+      job or Design keeps her words alone, so a leave filed there was tagged
+      "General knowledge, not from your documents" (Isaac's walk, 29
+      November 2026). */
+  general?: boolean;
   /** Photos and PDFs added with these words on the phone, read again for her next answers. */
   files?: { id: string; name: string }[];
   /** The email to Tiff this answer is about (email_in_messages.id): its job
@@ -75,6 +81,7 @@ function msgOf(v: unknown): TiffMsg | null {
   if (m.truncated === true) out.truncated = true;
   if (Array.isArray(m.sources)) out.sources = m.sources as AskSourceItem[];
   if (Array.isArray(m.steps) && m.steps.every((s) => typeof s === "string")) out.steps = m.steps as string[];
+  if (m.general === true) out.general = true;
   if (typeof m.email === "string" && /^[0-9a-f-]{36}$/i.test(m.email)) out.email = m.email;
   if (typeof m.talk === "number" && Number.isFinite(m.talk)) out.talk = m.talk;
   if (Array.isArray(m.files)) {

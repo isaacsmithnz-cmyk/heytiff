@@ -130,7 +130,7 @@ describe("jobHistory", () => {
         },
       ],
       flags: [{ message: "No roof access", severity: "urgent" }],
-      recentNotes: ["swapped the belts"],
+      recentNotes: ['"swapped the belts"'],
       equipment: ["Rooftop package unit PUZ-ZM250"],
       jobNotes: "gate code 4417",
     });

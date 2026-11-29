@@ -236,6 +236,13 @@ export function carried(prior: QuoteReview | null, fresh: ReviewFinding[]): Revi
   return [...kept, ...fixed, ...now];
 }
 
+/** A check's findings, fresh: the rules', then her read's under this
+    check's tag, less a payment finding of hers where the rule has one. */
+export function freshFindings(rules: readonly ReviewFinding[], read: readonly ReviewFinding[], tag: string): ReviewFinding[] {
+  const paid = rules.some((r) => r.id === "rule-payment");
+  return [...rules, ...read.filter((f) => !(paid && f.block === "payment")).map((f) => ({ ...f, id: `${tag}-${f.id}` }))];
+}
+
 /* ── the checks that are counted, not read ── */
 
 const BUILDER = /\b(build|building|builders?|constructions?|construct|developments?|projects?|homes|joinery|carpentry)\b/i;

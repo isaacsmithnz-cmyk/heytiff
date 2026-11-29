@@ -267,60 +267,48 @@ export function stackDay(blocks: readonly Pick<DayBlock, "key" | "startMin" | "e
   return { line, lines: Math.max(1, ends.length), clash };
 }
 
-/** A TEAM ON THE DAY (Isaac, 27 November 2026, "Yes" to the Schedule mock,
-    https://claude.ai/artifact/NzyufStjUFAzFpGpDYxKm7): the people booked on
-    the same job for the same hours sit together, and the booking is drawn
-    once, one card across their rows. `blk` is the first person's booking;
-    `staff` the team's people in the order their rows are drawn. */
-export type DayTeam = { key: string; blk: DayBlock; staff: string[]; names: string[] };
+/** PEOPLE WHOSE BOARD IS THE SAME SHARE A COLUMN (Isaac, 29 November 2026,
+    "Yes, build both" to the calendar mock,
+    https://claude.ai/artifact/M7zszqUKfcaHDYK9PFCS4v): on the Day, the people
+    booked on the same jobs for the same hours are one column, so a team's
+    booking is drawn once; on the Week, the people whose whole week is the
+    same are one row. `rows` are the group's people, A to Z; `key` is its
+    first person's uuid. */
+export type BoardGroup = { key: string; rows: PersonRow[] };
 
-/** The day's rows in the order the day runs, and its teams. Teams first,
-    the largest first (then the earliest, then by job number), each team's
-    people A to Z; then everyone else with something booked, A to Z; then
+/** The board's people in the order it draws them, grouped where their days
+    are the same. Teams first, the largest first (then the earliest, then by
+    job number); then everyone else with something booked, A to Z; then
     whoever has nothing booked, A to Z.
 
-    A person sits in one team at most: where two would take them, the larger
-    (then the longer, then the earlier) does. Someone whose day has two
-    things at once stays out of every team, as their row needs its lines;
-    and a booking of a team's person on the same job at other hours is not
-    the team's (Eli on 3517 at 7 am, outside the team on 3517 all day): it
-    is drawn in their own row, and the team's card counts only its people. */
-export function dayOrder(people: readonly PersonRow[], dayIndex = 0): { rows: PersonRow[]; teams: DayTeam[]; teamOf: Map<string, DayTeam> } {
-  const groups = new Map<string, { blk: DayBlock; rows: PersonRow[] }>();
-  for (const row of people) {
-    const d = row.days[dayIndex];
-    if (!d || stackDay([...d.blocks, ...d.away]).lines > 1) continue;
-    const seen = new Set<string>();
-    for (const b of d.blocks) {
-      const k = `${low(b.jobUuid)}|${b.startMin}|${b.endMin}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const g = groups.get(k);
-      if (g) g.rows.push(row);
-      else groups.set(k, { blk: b, rows: [row] });
-    }
+    Only bookings group people: someone with time off or a block out on the
+    board stands alone, as that is theirs, and so does someone with nothing
+    booked, as each is somewhere a job can go. */
+export function sameDays(people: readonly PersonRow[]): BoardGroup[] {
+  const sig = (r: PersonRow) =>
+    r.days.some((d) => d.away.length > 0) || r.days.every((d) => d.blocks.length === 0)
+      ? null
+      : r.days.map((d) => d.blocks.map((b) => `${low(b.jobUuid)}|${b.startMin}|${b.endMin}`).sort().join(",")).join(";");
+  const bySig = new Map<string, PersonRow[]>();
+  const alone: PersonRow[] = [];
+  for (const r of people) {
+    const k = sig(r);
+    if (k === null) alone.push(r);
+    else bySig.set(k, [...(bySig.get(k) ?? []), r]);
   }
-  const num = (b: DayBlock) => Number(b.number ?? Infinity);
-  const ranked = [...groups.entries()]
-    .filter(([, g]) => g.rows.length > 1)
-    .sort(([, a], [, b]) => b.rows.length - a.rows.length || (b.blk.endMin - b.blk.startMin) - (a.blk.endMin - a.blk.startMin) || a.blk.startMin - b.blk.startMin || num(a.blk) - num(b.blk));
-  const taken = new Set<string>();
-  const teams: DayTeam[] = [];
-  for (const [key, g] of ranked) {
-    const free = g.rows.filter((r) => !taken.has(r.staffUuid)).sort((a, b) => a.name.localeCompare(b.name));
-    if (free.length < 2) continue;
-    for (const r of free) taken.add(r.staffUuid);
-    const first = free[0].days[dayIndex].blocks.find((b) => `${low(b.jobUuid)}|${b.startMin}|${b.endMin}` === key)!;
-    teams.push({ key, blk: first, staff: free.map((r) => r.staffUuid), names: free.map((r) => r.name) });
+  const first = (r: PersonRow) => r.days.flatMap((d) => d.blocks).sort((x, y) => x.startMin - y.startMin)[0];
+  const num = (r: PersonRow) => Number(first(r)?.number ?? Infinity);
+  const byName = (x: PersonRow, y: PersonRow) => x.name.localeCompare(y.name);
+  const teams: PersonRow[][] = [];
+  for (const rows of bySig.values()) {
+    if (rows.length > 1) teams.push([...rows].sort(byName));
+    else alone.push(rows[0]);
   }
-  teams.sort((a, b) => b.staff.length - a.staff.length || a.blk.startMin - b.blk.startMin || num(a.blk) - num(b.blk));
-  const byUuid = new Map(people.map((r) => [r.staffUuid, r]));
-  const teamOf = new Map<string, DayTeam>();
-  for (const t of teams) for (const u of t.staff) teamOf.set(u, t);
-  const rest = people.filter((r) => !teamOf.has(r.staffUuid));
-  const booked = (r: PersonRow) => (r.days[dayIndex]?.blocks.length ?? 0) > 0;
-  const rows = [...teams.flatMap((t) => t.staff.map((u) => byUuid.get(u)!)), ...rest.filter(booked), ...rest.filter((r) => !booked(r))];
-  return { rows, teams, teamOf };
+  teams.sort((x, y) => y.length - x.length || (first(x[0])?.startMin ?? 0) - (first(y[0])?.startMin ?? 0) || num(x[0]) - num(y[0]));
+  const booked = (r: PersonRow) => r.days.some((d) => d.blocks.length > 0);
+  const rest = [...alone].sort(byName);
+  const groups = [...teams, ...rest.filter(booked).map((r) => [r]), ...rest.filter((r) => !booked(r)).map((r) => [r])];
+  return groups.map((rows) => ({ key: rows[0].staffUuid, rows }));
 }
 
 /** "Ben", "Ben and Gus", "Ben, Gus and Hamish": a team's people by first name. */
@@ -368,13 +356,15 @@ export function fitWord(f: Fit, start: number, end: number): string {
   return `Free ${spanWord(f.from, f.to)}`;
 }
 
-/** A person's working day: whole days' booked, part days and away, as a
-    line under their name ("Free all day", "Free 6.5 h", "Leave"). Free time
-    under an hour says nothing (Isaac, 22 October: "Free 0.5 h" was under
-    nine names), so the people with room stand out. */
+/** A person's working day, as a line under their name: "Free" with nothing
+    on, "Free from 2 pm" where the rest of the working day is clear, "Free
+    2 h" where the room is between bookings, time off in the business's own
+    word. Free time under an hour says nothing (Isaac, 22 October: "Free
+    0.5 h" was under nine names), so the people with room stand out. */
 export function dayLine(d: { blocks: DayBlock[]; away: DayAway[] }): string {
   const whole = d.away.find((a) => a.whole);
   if (whole) return whole.word;
+  if (d.blocks.length === 0 && d.away.length === 0) return "Free";
   const busy = [...d.blocks, ...d.away]
     .map((x) => [Math.max(x.startMin, WORK_START), Math.min(x.endMin, WORK_END)] as const)
     .filter(([a, b]) => b > a)
@@ -385,19 +375,15 @@ export function dayLine(d: { blocks: DayBlock[]; away: DayAway[] }): string {
     if (a > t) free += a - t;
     t = Math.max(t, b);
   }
+  if (WORK_END - t >= 60) return t === WORK_START ? "Free" : `Free from ${clockWord(t, true)}`;
   if (WORK_END > t) free += WORK_END - t;
-  if (free >= WORK_END - WORK_START) return "Free all day";
   if (free < 60) return "";
   return `Free ${Math.round((free / 60) * 2) / 2} h`;
 }
 
-/** A week's line: how many of its days have nothing booked and no time off. */
-export function weekLine(row: PersonRow): string {
-  const free = row.days.filter((d) => d.blocks.length === 0 && d.away.length === 0).length;
-  if (free === row.days.length) return "Free all week";
-  if (free === 0) return "Booked all week";
-  return `${free} day${free === 1 ? "" : "s"} free`;
-}
+/** How many of the board's people have nothing booked and no time off on a day. */
+export const freeOn = (people: readonly PersonRow[], dayIndex: number) =>
+  people.filter((r) => r.days[dayIndex] && r.days[dayIndex].blocks.length === 0 && r.days[dayIndex].away.length === 0).length;
 
 /** A multi-day drop against one person: which of the days they're free for
     the working day, and why not on the others. Days off the board (a job

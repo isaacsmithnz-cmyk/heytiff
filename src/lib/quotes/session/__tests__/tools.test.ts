@@ -249,7 +249,7 @@ describe("her tools, run", () => {
     saveProposal.mockClear();
     const refused = await run("write_proposal", { payment: "commercial" });
     expect(JSON.stringify(refused)).toContain("A person typed the payment terms");
-    expect(JSON.stringify(refused)).toContain("Home, small job");
+    expect(JSON.stringify(refused)).toContain("Small job");
     expect(saveProposal).not.toHaveBeenCalled();
   });
 

@@ -62,7 +62,7 @@ describe("what stops a save", () => {
       { when: "Deposit, on accepting", percent: 20 },
       { when: "Balance", percent: 70 },
     ];
-    expect(templateProblems("payment_terms", terms)).toEqual(["Home, small job: the stages add up to 90%, not 100%."]);
+    expect(templateProblems("payment_terms", terms)).toEqual(["Small job: the stages add up to 90%, not 100%."]);
     terms.domestic_small.stages[1]!.percent = 80;
     expect(templateProblems("payment_terms", terms)).toEqual([]);
     expect(templateProblems("payment_terms", standardTemplates().paymentTerms)).toEqual([]);

@@ -51,7 +51,7 @@ it("refuses payment terms that don't add up, and says why", async () => {
   const terms = standardTemplates().paymentTerms;
   terms.domestic_construction.stages[0].percent = 15;
   const res = await saveTemplate("payment_terms", terms);
-  expect(res).toEqual({ ok: false, error: "Home, construction: the stages add up to 105%, not 100%." });
+  expect(res).toEqual({ ok: false, error: "Construction: the stages add up to 105%, not 100%." });
   expect(upsert).not.toHaveBeenCalled();
 });
 

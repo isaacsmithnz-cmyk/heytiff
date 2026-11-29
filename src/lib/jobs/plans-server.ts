@@ -136,6 +136,15 @@ export async function readJobPlans(orgId: string, jobUuid: string): Promise<JobP
   });
 }
 
+/** The job's plans as kept, oldest first, for Read the job: what Tiff read
+    off each is on its row, so nothing is signed, measured or read again.
+    Empty when they can't be read. */
+export async function keptJobPlans(orgId: string, jobUuid: string): Promise<JobPlan[]> {
+  const { data, error } = await supabaseAdmin.from("job_plans").select(COLS).eq("org_id", orgId).eq("job_uuid", jobUuid).order("added_at", { ascending: true });
+  if (error) return [];
+  return ((data ?? []) as Row[]).map((r) => planOf(r, new Map()));
+}
+
 /** One plan, for the read and for a poll. */
 export async function readJobPlan(orgId: string, planId: string): Promise<JobPlan | null> {
   const { data } = await supabaseAdmin.from("job_plans").select(COLS).eq("org_id", orgId).eq("id", planId).maybeSingle();

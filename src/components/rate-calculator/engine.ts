@@ -182,6 +182,28 @@ export interface StaffCostBreakdown {
   taxableWages: number;
 }
 
+/** Someone on the team the engine can't price, and what's missing. */
+export interface UnpricedPerson {
+  id: number | string;
+  name: string;
+  why: string;
+}
+
+/** What stops a person being priced, or null when they can be.
+
+    A person with no wage used to be priced anyway: their contracted hours
+    joined the billable hours while their cost was $0, so every one of them
+    pulled the rate down and the page still said it was ready (Isaac, 29
+    November 2026, "Fix the engine first"). Now they stay out of the price,
+    hours and cost alike, and the page names them. */
+export function unpricedWhy(p: StaffMember): string | null {
+  if (!(Number(p.hourly_wage) > 0)) return "No wage";
+  const total = (p.install_pct || 0) + (p.service_pct || 0) + (p.admin_pct || 0);
+  if (total <= 0) return "No split";
+  if (Math.round(total) !== 100) return `Split adds to ${Math.round(total)}%`;
+  return null;
+}
+
 export interface VehicleBreakdown {
   id: string;
   annual: number;
@@ -234,6 +256,8 @@ export interface CalcResult {
   staffBreakdown: StaffCostBreakdown[];
   vehicleBreakdown: VehicleBreakdown[];
   hasStaff: boolean;
+  /** people on the team left out of the price, with what's missing */
+  unpriced: UnpricedPerson[];
 }
 
 export type HealthType = "neutral" | "warning" | "danger" | "success";
@@ -331,18 +355,96 @@ function splitFleet(fleetAnnual: number, vehicles: VehicleRecord[], staff: Staff
   if (vehicles.length > 0) {
     let i = 0, s = 0, a = 0;
     vehicles.forEach(v => {
-      const drv = staff.find(p => p.id === v.assigned_driver_id);
-      i += drv ? (drv.install_pct || 0) : v.allocation === "Install" ? 100 : 0;
-      s += drv ? (drv.service_pct || 0) : v.allocation === "Service" ? 100 : 0;
-      a += drv ? (drv.admin_pct || 0) : 0;
+      const sh = vehicleShare(v, staff, team);
+      i += sh.i; s += sh.s; a += sh.a;
     });
     const tot = (i + s + a) || 100;
     split = { i: i * 100 / tot, s: s * 100 / tot, a: a * 100 / tot };
   } else {
-    const tot = team ? team.i + team.s + team.a : 0;
-    split = team && tot > 0 ? { i: team.i * 100 / tot, s: team.s * 100 / tot, a: team.a * 100 / tot } : { i: 100, s: 0, a: 0 };
+    split = teamOrInstall(team);
   }
   return { inst: fleetAnnual * split.i / 100, svc: fleetAnnual * split.s / 100, admin: fleetAnnual * split.a / 100, split };
+}
+
+/** The team's split as percentages of 100, or all install with no team. */
+function teamOrInstall(team: Split | null): Split {
+  const tot = team ? team.i + team.s + team.a : 0;
+  return team && tot > 0 ? { i: team.i * 100 / tot, s: team.s * 100 / tot, a: team.a * 100 / tot } : { i: 100, s: 0, a: 0 };
+}
+
+/* ONE VEHICLE'S SHARE between install, service and admin: its driver's
+   split, else its allocation, else the team's. A vehicle with neither a
+   driver nor an allocation used to count for nothing, so a fleet with no
+   drivers set dropped out of the rate whole, and a driverless van's own
+   costs vanished (Isaac, 29 November 2026, "Fix the engine first"). A
+   driver the engine can't price counts as no driver. Ids compare as text:
+   the team list's are strings, an older vehicle record's may be numbers. */
+function vehicleShare(v: VehicleRecord, staff: StaffMember[], team: Split | null): Split {
+  const drv = v.assigned_driver_id != null && v.assigned_driver_id !== ""
+    ? staff.find(p => String(p.id) === String(v.assigned_driver_id))
+    : undefined;
+  if (drv) return { i: drv.install_pct || 0, s: drv.service_pct || 0, a: drv.admin_pct || 0 };
+  if (v.allocation === "Install") return { i: 100, s: 0, a: 0 };
+  if (v.allocation === "Service") return { i: 0, s: 100, a: 0 };
+  return teamOrInstall(team);
+}
+
+/** A vehicle's running cost for a year, from its total or its parts. */
+function vehicleAnnual(v: VehicleRecord): number {
+  if (v.simpleTotal != null) return v.simpleTotal;
+  const c = v.costs || {};
+  const cycle = c.cycle_years || 5;
+  return ((c.replacement_value || 0) - (c.resale_value || 0)) / cycle
+    + (c.fuel_per_week || 0) * 52
+    + (c.insurance || 0) + (c.rego || 0) + (c.servicing || 0) + (c.tolls || 0)
+    + (c.fitout || 0) / cycle;
+}
+
+/** The fleet priced vehicle by vehicle. Both labour paths use this. */
+function costVehicles(vehicles: VehicleRecord[], staff: StaffMember[], team: Split | null) {
+  let inst = 0, svc = 0, admin = 0;
+  const breakdown: VehicleBreakdown[] = [];
+  vehicles.forEach(v => {
+    const annual = vehicleAnnual(v);
+    const sh = vehicleShare(v, staff, team);
+    inst += annual * sh.i / 100; svc += annual * sh.s / 100; admin += annual * sh.a / 100;
+    breakdown.push({ id: v.vehicle_id, annual, iPct: sh.i, sPct: sh.s, aPct: sh.a });
+  });
+  return { inst, svc, admin, breakdown };
+}
+
+/* THE OVERHEADS, one way for both labour paths. A year typed as Simple's
+   three months is all shared, and then the itemised list is not read at
+   all: the Detailed staff path used to add the list's install and service
+   lines on top of the three months that already held them. Without the
+   months, each line goes where it's tagged; Simple staff used to pour the
+   install and service lines into the shared pool, so a service-only cost
+   was spread over install too (Isaac, 29 November 2026). */
+function overheadsOf(businessCosts: BusinessCost[], sbd: SimpleBusinessData | null | undefined) {
+  const months = sbd ? (sbd.months || []).filter(m => m > 0) : [];
+  if (months.length > 0) {
+    const year = (months.reduce((a, b) => a + b, 0) / months.length) * 12;
+    return { directInst: 0, directSvc: 0, shared: year, entered: year };
+  }
+  let directInst = 0, directSvc = 0, shared = 0;
+  businessCosts.forEach(c => {
+    if (c.allocated_to === "install") directInst += c.amount;
+    else if (c.allocated_to === "service") directSvc += c.amount;
+    else shared += c.amount;
+  });
+  return { directInst, directSvc, shared, entered: directInst + directSvc + shared };
+}
+
+/* A FULL DAY ON SITE: the two rates blended by billable hours, times the
+   hours in a day. Built from the rates as shown, so a rate too high to
+   show can't come back as a day of $15,647. */
+function dailyOf(rI: number | null, rS: number | null, effI: number, effS: number, hoursPerDay: number | null): number | null {
+  if (hoursPerDay == null) return null;
+  const tot = effI + effS;
+  if (tot <= 0) return null;
+  const share = effI / tot;
+  if ((share > 0 && rI == null) || (share < 1 && rS == null)) return null;
+  return ((rI ?? 0) * share + (rS ?? 0) * (1 - share)) * hoursPerDay;
 }
 
 export function confidenceLabel(weeks: number): Confidence {
@@ -451,7 +553,7 @@ function staffAnnualCost(
  */
 export function calculate(data: EngineData): CalcResult {
   const {
-    staff = [],
+    staff: team = [],
     timesheets = {},
     vehicles = [],
     businessCosts = [],
@@ -463,6 +565,14 @@ export function calculate(data: EngineData): CalcResult {
 
   const weeks = settings.working_weeks || DEFAULT_WORKING_WEEKS;
   const hoursPerDay = settings.working_hours && settings.working_hours > 0 ? settings.working_hours : null;
+
+  // Only the people who can be priced are priced; the rest are named.
+  const staff = team.filter(p => unpricedWhy(p) == null);
+  const unpriced: UnpricedPerson[] = team.flatMap(p => {
+    const why = unpricedWhy(p);
+    return why ? [{ id: p.id, name: p.name, why }] : [];
+  });
+  const overheads = overheadsOf(businessCosts, data.simpleBusinessData);
 
   // Declared here so both simple-mode and normal paths can set/read them
   let utilFromDefault = false;
@@ -517,7 +627,11 @@ export function calculate(data: EngineData): CalcResult {
         weeksSubmitted: 0, burdenPct, taxableWages: taxableWages2,
       }];
       // Skip normal staff loop — jump straight to Step 2
-      const staffCount = sl.staff_count || Math.max(1, Math.round(avgMonthly / 4500));
+      /* The headcount the wage bill paid: as typed, else everyone on the
+         team (priced or not, since the bill paid them all), else a guess
+         from the bill. It used to start at 1 whatever the bill, so a
+         $60,000 month came out at $880 an hour. */
+      const staffCount = sl.staff_count || team.length || Math.max(1, Math.round(avgMonthly / 4500));
       const totalAnnualPaid2 = staffCount * 38 * weeks;
       // Effective hours = allocation × billable %. The owner can set billability
       // in Simple mode (sl.billable_pct); defaults to the 75% industry estimate.
@@ -539,28 +653,15 @@ export function calculate(data: EngineData): CalcResult {
           vehicleBreakdown2.push({ id: "fleet-simple", annual: fleetAnn, iPct: f.split.i, sPct: f.split.s, aPct: f.split.a });
         }
       } else {
-        vehicles.forEach(v => {
-          const ann = v.simpleTotal != null ? v.simpleTotal :
-            ((v.costs?.replacement_value || 0) - (v.costs?.resale_value || 0)) / (v.costs?.cycle_years || 5)
-            + (v.costs?.fuel_per_week || 0) * 52 + (v.costs?.insurance || 0) + (v.costs?.rego || 0)
-            + (v.costs?.servicing || 0) + (v.costs?.tolls || 0) + (v.costs?.fitout || 0) / (v.costs?.cycle_years || 5);
-          const drv = staff.find(s => s.id === v.assigned_driver_id);
-          const iP = drv ? drv.install_pct || 0 : v.allocation === "Install" ? 100 : 0;
-          const sP = drv ? drv.service_pct || 0 : v.allocation === "Service" ? 100 : 0;
-          const aP = drv ? drv.admin_pct || 0 : 0;
-          instVehicle2 += ann * iP / 100; svcVehicle2 += ann * sP / 100; adminVehicle2 += ann * aP / 100;
-          vehicleBreakdown2.push({ id: v.vehicle_id, annual: ann, iPct: iP, sPct: sP, aPct: aP });
-        });
+        const f = costVehicles(vehicles, staff, { i: iPct, s: sPct, a: aPct });
+        instVehicle2 = f.inst; svcVehicle2 = f.svc; adminVehicle2 = f.admin;
+        vehicleBreakdown2.push(...f.breakdown);
       }
-      // enteredBiz2: use simpleBusinessData if provided, else sum businessCosts array
-      const sbm2 = data.simpleBusinessData ? (data.simpleBusinessData.months || []).filter(m => m > 0) : [];
-      const enteredBiz2 = sbm2.length > 0
-        ? (sbm2.reduce((a, b) => a + b, 0) / sbm2.length) * 12
-        : (businessCosts || []).reduce((a, c) => a + c.amount, 0);
-      const pool2 = adminLab + adminVehicle2 + enteredBiz2;
+      const enteredBiz2 = overheads.entered;
+      const pool2 = adminLab + adminVehicle2 + overheads.shared;
       const labRatio2 = safeDiv(instLab, instLab + svcLab);
-      const totalInst2 = instLab + instVehicle2 + pool2 * labRatio2;
-      const totalSvc2  = svcLab + svcVehicle2 + pool2 * (1 - labRatio2);
+      const totalInst2 = instLab + instVehicle2 + overheads.directInst + pool2 * labRatio2;
+      const totalSvc2  = svcLab + svcVehicle2 + overheads.directSvc + pool2 * (1 - labRatio2);
       const iRM = 1 + (risk.warranty + risk.defect) / 100;
       const sRM = 1 + (risk.callback + risk.diagnostic) / 100;
       const beI2 = safeDiv(totalInst2 * iRM, effInst2);
@@ -571,20 +672,19 @@ export function calculate(data: EngineData): CalcResult {
       const aH2 = rS2 * (multipliers.afterHours || 1.5);
       const em2 = rS2 * (multipliers.emergency || 2.0);
       const inc2 = (profit.costIncrease ?? 3) / 100;
-      const iHShare = safeDiv(effInst2, effInst2 + effSvc2);
-      const blended2 = rI2 * iHShare + rS2 * (1 - iHShare);
       const guard2 = (r: number, e: number) => (!r || r === 0 || r > SANITY_CEILING_HR || e <= 0) ? null : r;
+      const recInst2 = guard2(rI2, effInst2), recSvc2 = guard2(rS2, effSvc2);
       return {
-        recInst: guard2(rI2, effInst2), recSvc: guard2(rS2, effSvc2),
+        recInst: recInst2, recSvc: recSvc2,
         beInst: guard2(beI2, effInst2), beSvc: guard2(beS2, effSvc2),
         afterHrs: guard2(aH2, effSvc2), emergency: guard2(em2, effSvc2),
         projInst: guard2(rI2 * (1 + inc2), effInst2), projSvc: guard2(rS2 * (1 + inc2), effSvc2),
         profInst: rI2 - beI2, profSvc: rS2 - beS2,
-        daily: hoursPerDay != null ? blended2 * hoursPerDay : null,
+        daily: dailyOf(recInst2, recSvc2, effInst2, effSvc2, hoursPerDay),
         instLab, svcLab, adminLab, instVehicle: instVehicle2,
         svcVehicle: svcVehicle2, adminVehicle: adminVehicle2,
         totalInst: totalInst2, totalSvc: totalSvc2,
-        pool: pool2, sharedCosts: enteredBiz2, directInst: 0, directSvc: 0,
+        pool: pool2, sharedCosts: overheads.shared, directInst: overheads.directInst, directSvc: overheads.directSvc,
         enteredBiz: enteredBiz2, payrollTax: payrollTax2, totalWages,
         instUtil: instUtil2 * 100, svcUtil: svcUtil2 * 100,
         effInst: effInst2, effSvc: effSvc2, totalAnnualPaid: totalAnnualPaid2,
@@ -592,6 +692,7 @@ export function calculate(data: EngineData): CalcResult {
         weeksSubmitted: 0, confidence: confidenceLabel(0),
         staffBreakdown: bd, vehicleBreakdown: vehicleBreakdown2,
         hasStaff: totalAnnual > 0,
+        unpriced,
       };
     }
   }
@@ -692,49 +793,15 @@ export function calculate(data: EngineData): CalcResult {
     }
   } else {
     // Detailed mode — per-vehicle cost calculation
-    vehicles.forEach(v => {
-      const c = v.costs || {};
-      const annual = v.simpleTotal != null
-        ? v.simpleTotal
-        : ((c.replacement_value || 0) - (c.resale_value || 0)) / (c.cycle_years || 5)
-          + (c.fuel_per_week || 0) * 52
-          + (c.insurance || 0) + (c.rego || 0) + (c.servicing || 0) + (c.tolls || 0)
-          + (c.fitout || 0) / (c.cycle_years || 5);
-      const driver = staff.find(s => s.id === v.assigned_driver_id);
-      let iPct = 0, sPct = 0, aPct = 0;
-      if (driver) { iPct = driver.install_pct || 0; sPct = driver.service_pct || 0; aPct = driver.admin_pct || 0; }
-      else if (v.allocation === "Install") iPct = 100;
-      else if (v.allocation === "Service") sPct = 100;
-      instVehicle  += annual * iPct / 100;
-      svcVehicle   += annual * sPct / 100;
-      adminVehicle += annual * aPct / 100;
-      vehicleBreakdown.push({ id: v.vehicle_id, annual, iPct, sPct, aPct });
-    });
+    const f = costVehicles(vehicles, staff, teamTimeSplit(staff));
+    instVehicle = f.inst; svcVehicle = f.svc; adminVehicle = f.admin;
+    vehicleBreakdown.push(...f.breakdown);
   }
 
   // ── Step 5: business costs pool + division split ───────────────────────
-  let directInst = 0, directSvc = 0, sharedCosts = 0;
-  businessCosts.forEach(c => {
-    if (c.allocated_to === "install") directInst += c.amount;
-    else if (c.allocated_to === "service") directSvc += c.amount;
-    else sharedCosts += c.amount;
-  });
-
-  // Simple business mode: override entered costs with monthly average × 12
-  let enteredBiz: number;
-  if (data.simpleBusinessData) {
-    const sbMonths = (data.simpleBusinessData.months || []).filter(m => m > 0);
-    enteredBiz = sbMonths.length
-      ? (sbMonths.reduce((a, b) => a + b, 0) / sbMonths.length) * 12
-      : directInst + directSvc + sharedCosts;
-  } else {
-    enteredBiz = directInst + directSvc + sharedCosts;
-  }
-
-  // Pool uses enteredBiz when simpleBusinessData is active (all simple overhead is "shared").
-  // In normal mode uses sharedCosts only (directInst/directSvc bypass the pool).
-  const effectiveShared = data.simpleBusinessData ? enteredBiz : sharedCosts;
-  const pool = adminLab + adminVehicle + effectiveShared;
+  // Tagged lines go straight to their side; shared ones join the pool.
+  const { directInst, directSvc, shared: sharedCosts, entered: enteredBiz } = overheads;
+  const pool = adminLab + adminVehicle + sharedCosts;
   const labourRatio = safeDiv(instLab, instLab + svcLab);
   const instPoolShare = pool * labourRatio;
   const svcPoolShare  = pool * (1 - labourRatio);
@@ -761,12 +828,6 @@ export function calculate(data: EngineData): CalcResult {
   const profInst  = recInst - beInst;
   const profSvc   = recSvc - beSvc;
 
-  // blended daily target by billable-hour share
-  const instHrShare = safeDiv(effInst, effInst + effSvc);
-  const svcHrShare  = 1 - instHrShare;
-  const blended = recInst * instHrShare + recSvc * svcHrShare;
-  const daily = hoursPerDay != null ? blended * hoursPerDay : null;
-
   // ── Step 9: next-year projection ────────────────────────────────────────
   const inc = (profit.costIncrease ?? 3) / 100;
   const projInst = recInst * (1 + inc);
@@ -781,10 +842,14 @@ export function calculate(data: EngineData): CalcResult {
     return rate;
   };
 
+  const shownInst = guard(recInst, effInst);
+  const shownSvc = guard(recSvc, effSvc);
+  const daily = dailyOf(shownInst, shownSvc, effInst, effSvc, hoursPerDay);
+
   return {
     // headline rates (null = show "—")
-    recInst: guard(recInst, effInst),
-    recSvc:  guard(recSvc, effSvc),
+    recInst: shownInst,
+    recSvc:  shownSvc,
     beInst:  guard(beInst, effInst),
     beSvc:   guard(beSvc, effSvc),
     afterHrs: guard(afterHrs, effSvc),
@@ -814,6 +879,7 @@ export function calculate(data: EngineData): CalcResult {
     staffBreakdown, vehicleBreakdown,
 
     hasStaff,
+    unpriced,
   };
 }
 
@@ -825,7 +891,8 @@ export function healthStatus(
   calc: CalcResult | null,
   currentRates: Partial<CurrentRates> = {},
 ): HealthStatusResult {
-  if (!calc || !calc.hasStaff || calc.recInst == null) {
+  // A service-only business has no install rate, and is still set up.
+  if (!calc || !calc.hasStaff || (calc.recInst == null && calc.recSvc == null)) {
     return { status: "Setup Incomplete", type: "neutral" };
   }
 
@@ -856,8 +923,8 @@ export function healthStatus(
 
   // Healthy: at or above recommended on both rates (within 5% tolerance)
   const atTarget =
-    (ci == null || (calc.recInst != null && ci >= calc.recInst * 0.95)) &&
-    (cs == null || (calc.recSvc  != null && cs >= calc.recSvc  * 0.95));
+    (ci == null || calc.recInst == null || ci >= calc.recInst * 0.95) &&
+    (cs == null || calc.recSvc  == null || cs >= calc.recSvc  * 0.95);
   if (atTarget) return { status: "Healthy", type: "success" };
 
   // Needs Review: above break-even but below recommended

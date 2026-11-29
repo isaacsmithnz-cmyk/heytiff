@@ -128,7 +128,7 @@ export function StaffStep({ s, patch, calc, showToggle }: StepBodyProps) {
       </div>
       <div className="rc-q">
         <SettingRow name="How many staff in total?">
-          <Amount label="How many staff" unit="people" value={sl.staff_count || 1} clamp={between(1, 999)}
+          <Amount label="How many staff" unit="people" value={sl.staff_count || s.staff.length || 1} clamp={between(1, 999)}
             onChange={n => patch({ simpleLabour: { ...sl, staff_count: n } })} />
         </SettingRow>
       </div>

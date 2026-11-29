@@ -56,12 +56,14 @@ export function toStaffMember(r: Record<string, unknown>): StaffMember {
 
 /** Active staff as calculator inputs. Caller must hold `financials`. */
 export async function rosterForRateCalc(orgId: string): Promise<StaffMember[]> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("staff_profiles")
     .select(ROSTER_COLUMNS)
     .eq("org_id", orgId)
     .eq("status", "Active")
     .order("first_name")
     .order("last_name");
+  // an empty team prices nobody, so say why rather than hand back []
+  if (error) console.error("rosterForRateCalc", orgId, error.message);
   return ((data ?? []) as unknown as Record<string, unknown>[]).map(toStaffMember);
 }

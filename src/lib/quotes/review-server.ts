@@ -1,45 +1,22 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { SONNET_FALLBACK } from "@/lib/tiff/sonnet-fallback";
-import { costOf, type TokenUsage } from "@/lib/tiff/usage";
 import { orgTemplates } from "@/lib/templates/query";
 import { readLines } from "./lines-server";
 import { changeReview, readByHand, saveProposal } from "./lines-job-server";
 import { linesFit, unitSpecsOf } from "./fit-server";
 import { readJobAsks, readJobAsksAndSupplied } from "@/lib/workboard/job-scope-server";
-import { coversOf, requirementsWords } from "./review-covers";
 import { isAskFinding, withAsks } from "./review-asks";
 import { PAYMENT_PRESETS } from "./payment";
-import {
-  REVIEW_SCHEMA,
-  answered,
-  carried,
-  fixesMessage,
-  fixesSent,
-  parseReviewRead,
-  paymentFixOf,
-  quoteStamp,
-  reopened,
-  reviewClear,
-  reviewInput,
-  reviewPrompt,
-  ruleFindings,
-  type QuoteReview,
-  type ReviewFinding,
-} from "./review";
-import type { Cover } from "./review-covers";
+import { answered, carried, fixesMessage, fixesSent, freshFindings, paymentFixOf, quoteStamp, reopened, reviewClear, type QuoteReview } from "./review";
+import { readCheck, type CheckRead } from "./review-read";
 
 /* TIFF'S CHECK, RUN AND ANSWERED (review.ts says what it is). Service
    role, by org; the quote's route gates who may. */
 
-/** The model she checks on: the one she reads email and plans on, and
-    quotes on, at a medium effort, as a check reads rather than builds. */
-const MODEL = "claude-sonnet-5-5";
-
 type Answer<T> = ({ ok: true } & T) | { ok: false; reason: string };
 
-async function factsOf(orgId: string, cardId: string): Promise<{ business: string; client: string | null; site: string | null }> {
+export async function factsOf(orgId: string, cardId: string): Promise<{ business: string; client: string | null; site: string | null }> {
   const [{ data: job }, { data: org }] = await Promise.all([
     supabaseAdmin.from("sm8_jobs").select("company_uuid, job_address").eq("org_id", orgId).eq("uuid", cardId).maybeSingle(),
     supabaseAdmin.from("organizations").select("trading_name, name").eq("id", orgId).maybeSingle(),
@@ -70,46 +47,24 @@ export async function runReview(orgId: string, cardId: string, by: string, clien
   }
 
   const [fits, specs] = await Promise.all([linesFit(lines, orgId).catch(() => []), unitSpecsOf(lines, orgId).catch(() => new Map())]);
-  const rules = ruleFindings({ lines, proposal, client: facts.client, fits });
   const keptBefore = (prior?.findings ?? []).filter((f) => f.state === "kept");
   const fixedBefore = (prior?.findings ?? []).filter((f) => f.state === "sent");
 
-  let read: ReviewFinding[] = [];
-  let usd: number | null = null;
-  let covers: Cover[] = [];
+  let got: CheckRead;
   try {
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 8000,
-      ...SONNET_FALLBACK,
-      output_config: { effort: "medium", format: { type: "json_schema", schema: REVIEW_SCHEMA } },
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: [reviewInput(lines, proposal, byHand.names, (l) => specs.get(l.id)?.coolKw ?? null), requirementsWords(fine)].filter(Boolean).join("\n\n") },
-            { type: "text", text: reviewPrompt({ business: facts.business, client: facts.client, site: facts.site, kept: keptBefore, fixed: fixedBefore, asked: fine.length > 0 }) },
-          ],
-        },
-      ],
-    });
-    usd = costOf(response.model, response.usage as unknown as TokenUsage);
-    if (response.stop_reason !== "refusal") {
-      const block = [...response.content].reverse().find((b) => b.type === "text");
-      if (block && block.type === "text") {
-        const raw = JSON.parse(block.text);
-        read = parseReviewRead(raw, lines);
-        covers = coversOf((raw as { covers?: unknown }).covers, fine.length);
-      }
-    }
+    got = await readCheck(
+      { lines, proposal, names: byHand.names, facts, fits, coolKw: (l) => specs.get(l.id)?.coolKw ?? null, fine },
+      { kept: keptBefore, fixed: fixedBefore },
+      client
+    );
   } catch (err) {
     console.error("[quote-review] Tiff's check failed:", err instanceof Error ? err.message : err);
     return { ok: false, reason: err instanceof Anthropic.RateLimitError ? "Tiff was busy. Try again in a minute." : "Tiff couldn't check the quote just now. Try again." };
   }
+  const { rules, read, covers, usd } = got;
 
   /* her read's ids are this check's own, so a kept one from before keeps its */
-  const tag = stamp.slice(0, 5);
-  const fresh = [...rules, ...read.filter((f) => !(f.block === "payment" && rules.some((r) => r.id === "rule-payment"))).map((f) => ({ ...f, id: `${tag}-${f.id}` }))];
+  const fresh = freshFindings(rules, read, stamp.slice(0, 5));
   const review: QuoteReview = withAsks({ at: new Date().toISOString(), by, stamp, findings: [...carried(prior, fresh), ...(prior?.findings ?? []).filter(isAskFinding)], usd, ...(fine.length ? { covers } : {}) }, asks);
   const saved = await changeReview(orgId, cardId, by, () => review);
   return saved.ok ? { ok: true, review } : saved;

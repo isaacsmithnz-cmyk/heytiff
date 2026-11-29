@@ -77,6 +77,17 @@ describe("RateCalculator — opens on the team, with no dialog", () => {
     expect(screen.getByText("True labour cost").closest("tr")).toHaveTextContent(`$${Math.round(total).toLocaleString("en-AU")}`);
   });
 
+  it("says why there are no rates when the books land on one wage", () => {
+    const gap: StaffMember = { id: "gap", name: "Ben Walsh", hourly_wage: 0, employment_type: "Full time", contracted_hours_per_week: 38, install_pct: 100, service_pct: 0, admin_pct: 0 };
+    const books = saved();
+    books.costsSource = "manual";
+    books.businessCosts = [{ name: "Rent", amount: 5_000_000, allocated_to: "shared" }];
+    render(<RateCalculator initialState={books} orgId="org-a" roster={[team[0]!, gap]} timesheets={weeks} fleet={fleet} quotingRateCents={11800} />);
+    const card = screen.getByRole("heading", { name: "Your rates" }).closest("aside")!;
+    expect(card).toHaveTextContent("These come to over $1,000 an hour: the business's costs all fall on the one person with a wage. Add the other person's wage on Team.");
+    expect(card).not.toHaveTextContent("enter .");
+  });
+
   it("names someone with no wage, opens their card, and leaves them out of the price", () => {
     const gap: StaffMember = { id: "gap", name: "Ben Walsh", hourly_wage: 0, employment_type: "Full time", contracted_hours_per_week: 38, install_pct: 100, service_pct: 0, admin_pct: 0 };
     renderCalc({ roster: [...team, gap] });

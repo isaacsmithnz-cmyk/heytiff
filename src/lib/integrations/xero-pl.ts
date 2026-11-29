@@ -106,6 +106,11 @@ const EXCLUSIONS: { pattern: RegExp; reason: ExclusionReason }[] = [
   { pattern: /\bsuper(annuation)?\b/i, reason: "super" },
   { pattern: /\bwages?\b|\bsalar(y|ies)\b|\bpayroll\b|\bemployee benefit/i, reason: "wages" },
   { pattern: /workers?[\s-]*comp/i, reason: "wages" },
+  /* Leave is part of the wage: the calculator pays permanents every week of
+     the year, leave weeks included, and adds leave loading on top. Books
+     often carry an "Annual Leave Expense" (30 November 2026), which
+     left in would count it twice. */
+  { pattern: /\b(annual|long[\s-]*service|personal|sick)\s+leave\b|\bleave\s+(expense|provision|loading)\b/i, reason: "wages" },
   /* `registration` is NOT here on its own: "Trademark registration" and
      "Company registration" are overheads, and swallowing them as vehicle cost
      would quietly delete them from the pool. The Australian slang `rego` is

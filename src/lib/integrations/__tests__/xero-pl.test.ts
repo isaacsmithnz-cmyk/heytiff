@@ -63,6 +63,9 @@ describe("exclusionFor", () => {
     expect(exclusionFor("Payroll expenses")).toBe("wages");
     expect(exclusionFor("Workers Compensation")).toBe("wages");
     expect(exclusionFor("Workers comp insurance")).toBe("wages");
+    expect(exclusionFor("Annual Leave Expense")).toBe("wages");
+    expect(exclusionFor("Long Service Leave")).toBe("wages");
+    expect(exclusionFor("Leave provision")).toBe("wages");
   });
 
   it("catches super before anything else claims it", () => {

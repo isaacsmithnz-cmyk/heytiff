@@ -1,6 +1,8 @@
 /* Read the job (slice 4.5): every note whole and once, oldest first, each a
    source to untick; past the budget the oldest give way, and it says so. */
-import { BRIEF_BUDGET, briefOf, dayOf, jobSources } from "../job-sources";
+import type { ReadSpace, SheetReading } from "@/lib/studio/reading";
+import type { JobPlan, JobPlanPage } from "@/lib/jobs/plans";
+import { BRIEF_BUDGET, briefOf, dayOf, jobSources, planWords } from "../job-sources";
 
 const note = (id: string, at: string, text: string, by: string | null = "Luke Bennett") => ({ id, at, text, by });
 
@@ -72,4 +74,75 @@ it("brings what the person answered on the old builder, question by question", (
   expect(sources).toEqual([
     { id: "earlier", kind: "earlier", label: "Your answers to the old builder", text: "- Which outside wall do the outdoor unit brackets go on? Rear wall, longer run\n- How are the pipes concealed? Under the floor", at: null },
   ]);
+});
+
+/* bug 138, Isaac, 27 November 2026: "its not reading plans?". Read the job
+   listed the description, the scope and the notes, and never the job's
+   Plans the Scope tab shows; she's given each set with what was read off it */
+describe("the job's plans", () => {
+  const box = (x: number, y: number, w: number, h: number) => [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ];
+  const room = (name: string, outline: { x: number; y: number }[]): ReadSpace => ({ name, named: true, kind: "room", outline, written: "", existing: false, openTo: "", stair: "" });
+  const floor = (n: number, over: Partial<JobPlanPage> = {}): JobPlanPage => ({ n, kind: "floor", name: "Ground floor", level: 0, ref: `org/o1/p${n}.png`, preview: null, width: 1600, height: 900, mmPerPx: null, scale: null, ...over });
+  const sheet = (spaces: ReadSpace[]): SheetReading => ({ sheetId: "p1", spaces, openings: [], marks: [], furniture: [], checklist: [], flags: [], planUp: "" });
+  const plan = (over: Partial<JobPlan>): JobPlan => ({
+    id: "jplan_a",
+    jobUuid: "job-1",
+    documentId: "doc-1",
+    attachmentId: null,
+    name: "14 Sample Rd, Rev B.pdf",
+    sourceRef: null,
+    sourceKind: "pdf",
+    pageCount: 1,
+    pages: [],
+    reading: null,
+    state: "read",
+    said: null,
+    addedBy: null,
+    addedAt: "2026-11-20T00:00:00Z",
+    readAt: "2026-11-20T00:05:00Z",
+    ...over,
+  });
+  const measured = { mmPerPx: 24.4, from: "the 7440 and 3300 mm printed on it", sure: true };
+  const read = plan({
+    id: "jplan_b",
+    pages: [floor(1, { measured })],
+    reading: { at: "2026-11-20T00:05:00Z", model: "claude-opus-5-5", floors: { p1: [sheet([room("BED 1", box(100, 100, 205, 167)), room("LIVING", box(400, 100, 100, 180))])] }, failed: [] },
+    addedAt: "2026-11-21T00:00:00Z",
+  });
+  /* an earlier issue of the same floor, which the later one replaces */
+  const older = { ...read, id: "jplan_old", name: "14 Sample Rd, Rev A.pdf", addedAt: "2026-11-01T00:00:00Z" };
+  const reading = plan({ id: "jplan_c", name: "Garage sketch.jpg", state: "reading", readAt: null });
+  const failed = plan({ id: "jplan_d", name: "Site photos.pdf", state: "failed", said: "The plans couldn't be read: no pages", readAt: null });
+
+  it("lists each set in the job's Plans, named as Scope names it, with the rooms read off it", () => {
+    const { sources } = jobSources({ description: "Ducted, three bedrooms", sm8Quote: null, notes: [], plans: [older, read, reading, failed] });
+    expect(sources.map((s) => [s.id, s.kind, s.label])).toEqual([
+      ["description", "description", "The job's description"],
+      ["plan:jplan_b", "plan", "Plan, 14 Sample Rd, Rev B.pdf"],
+      ["plan:jplan_c", "plan", "Plan, Garage sketch.jpg"],
+      ["plan:jplan_d", "plan", "Plan, Site photos.pdf"],
+    ]);
+    const brief = briefOf(sources, new Set(sources.map((s) => s.id)));
+    expect(brief).toContain("[Plan, 14 Sample Rd, Rev B.pdf]\nRead on ");
+    expect(brief).toContain("Ground floor, page 1 (sizes off the 7440 and 3300 mm printed on it):\n- BED 1, 20.4 m², about 5 × 4.1 m\n- LIVING, 10.7 m², about 4.4 × 2.4 m");
+    expect(brief).not.toContain("Rev A");
+  });
+
+  it("says plainly what happens to a set not read yet, or that couldn't be", () => {
+    expect(planWords(reading)).toBe("Tiff is reading the plans: its rooms aren't in yet. plan_rooms gives them once it's read, in a minute or two.");
+    expect(planWords(failed)).toBe("Couldn't be read: no pages. It can be read again from Read again on the job's Plans, on its Scope tab; till then, ask for the room sizes.");
+  });
+
+  it("gives a specification's words on the air, as they were read", () => {
+    const spec = plan({ id: "jplan_s", name: "Spec.pdf", kind: "spec", spec: { pages: [4], words: "Exhaust fans ducted to outside." } });
+    const { sources } = jobSources({ description: null, sm8Quote: null, notes: [], plans: [spec] });
+    expect(sources).toHaveLength(1);
+    expect(sources[0]!.label).toBe("Specification, Spec.pdf");
+    expect(sources[0]!.text).toMatch(/\nExhaust fans ducted to outside\.$/);
+  });
 });

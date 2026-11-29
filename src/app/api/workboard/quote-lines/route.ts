@@ -25,6 +25,8 @@ import { taskCheck } from "@/lib/quotes/task-hours";
 import { quoteStamp } from "@/lib/quotes/review";
 import { answerReview, applyReviewFixes, runReview } from "@/lib/quotes/review-server";
 import { changesWithoutMoney, lineWithoutMoney, patchWithoutMoney } from "@/lib/quotes/money-hidden";
+import { choiceOp } from "@/lib/quotes/choices-server";
+import { choicesView } from "@/lib/quotes/choices";
 
 /* A quote's kept lines (the engine rebuild, slices 2.1–2.3): read them with
    their history and who made each change, and change them one at a time.
@@ -54,8 +56,36 @@ async function gate(): Promise<Gate> {
   return { ok: true, orgId, userId, money, manage, studio };
 }
 
+/* THE CUSTOMER'S CHOICES (choices.ts; Isaac, 29 November 2026: "Yes, build
+   it"): one build, and pick-one groups of lines that plus or minus its
+   price. Pricing, so money access's, as the loading is. Their shapes:
+     choice-add        {option, name, inName, lineIds}  a choice of the rows ticked, `inName` what's in the price
+     choice-lines      {key, lineIds}                   which rows are the alternative in the price
+     choice-alt        {key, name}                      another alternative, a copy of the one in the price, out of it
+     choice-price      {key, alt, altName?}             alternative `alt` in the price, its lines swapped in for the rows
+     choice-name       {key, alt?, altName?, name}      the choice renamed, or its alternative `alt`
+     choice-remove     {key}                            the choice off; the build keeps what's in the price
+     choice-alt-remove {key, alt, altName?}             an alternative off, never the one in the price
+   `altName` is the alternative's name as the page shows it: a press made on
+   an old copy, where `alt` is now another, is refused rather than done. */
+const CHOICE_OPS = ["choice-add", "choice-lines", "choice-alt", "choice-price", "choice-name", "choice-remove", "choice-alt-remove"];
+
 /* what only someone who sees money may do to a quote, and what only a manager */
-const MONEY_OPS = new Set(["supplier", "proposal", "approve", "review", "review-answer", "review-fix", "unapprove", "loading", "version", "variation", "variation-approve", "variation-accept"]);
+const MONEY_OPS = new Set([
+  "supplier",
+  "proposal",
+  "approve",
+  "review",
+  "review-answer",
+  "review-fix",
+  "unapprove",
+  "loading",
+  "version",
+  "variation",
+  "variation-approve",
+  "variation-accept",
+  ...CHOICE_OPS,
+]);
 const MANAGE_OPS = new Set(["accept"]);
 
 /** The suppliers a job can buy from: the business's own, with items. */
@@ -105,6 +135,9 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     supplier: byHand.supplier,
     researched: byHand.researched,
     variations: byHand.variations,
+    /* the customer's choices, by name and in words: what each does to the
+       price comes with the price (quote-price-server.ts) */
+    choices: choicesView(byHand.choices ?? [], lines),
     /* lines kept past their fit check, as they stood when kept */
     keptFits: byHand.keptFits ?? {},
     /* sent to ServiceM8 as a quote (7.3) */
@@ -333,6 +366,15 @@ export async function POST(req: Request) {
       }
       break;
     }
+    case "choice-add":
+    case "choice-lines":
+    case "choice-alt":
+    case "choice-price":
+    case "choice-name":
+    case "choice-remove":
+    case "choice-alt-remove":
+      result = await choiceOp(g.orgId, jobUuid, body.op, body, g.userId);
+      break;
     case "undo":
       result = await undoChange(g.orgId, jobUuid, typeof body.change === "number" ? body.change : -1, g.userId);
       break;

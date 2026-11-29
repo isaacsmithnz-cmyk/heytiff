@@ -5,6 +5,7 @@ import type { UnitSpecs } from "./lookups";
 import { normaliseDraft, type ProposalDraft, type UnitLine, type UnitRole } from "./proposal";
 import { roomIn } from "./unit-name";
 import { reviewOf, type QuoteReview } from "./review";
+import { choicesOf, type QuoteChoice } from "./choices";
 
 /* A QUOTE BUILT ON ITS KEPT LINES, AS THE JOB READS IT (slice 3.3) — the
    ServiceM8 send, the accepted option's materials, the Installation hours
@@ -57,6 +58,10 @@ export type ByHand = {
   /** the design's systems a person left off the quote, and its units a
       person said go, for the Studio to take out (design-units.ts) */
   designJoin?: DesignJoinMarks;
+  /** the customer's choices: one build, and pick-one groups of lines that
+      swap in and out of it (choices.ts; Isaac, 29 November 2026: "Yes,
+      build it"). Absent: none */
+  choices?: QuoteChoice[];
 };
 
 export type DesignJoinMarks = { leftOff: string[]; drop: string[] };
@@ -242,6 +247,7 @@ export function byHandOf(draft: unknown): ByHand {
   const keptFits: Record<string, string> = {};
   const rawKept = o.keptFits && typeof o.keptFits === "object" ? (o.keptFits as Record<string, unknown>) : {};
   for (const [id, v] of Object.entries(rawKept).slice(0, 200)) if (/^[\w-]{1,60}$/.test(id) && typeof v === "string" && v.length <= 400) keptFits[id] = v;
+  const choices = choicesOf(o.choices);
   return {
     accepted,
     names,
@@ -256,8 +262,12 @@ export function byHandOf(draft: unknown): ByHand {
     ...(review ? { review } : {}),
     ...(Object.keys(keptFits).length ? { keptFits } : {}),
     ...(o.designJoin ? { designJoin: designJoinOf(o.designJoin) } : {}),
+    ...(choices.length ? { choices } : {}),
   };
 }
+
+/** The quote's choices, as a change left them (choices.ts). */
+export const withChoices = (b: ByHand, choices: readonly QuoteChoice[]): ByHand => ({ ...b, choices: [...choices] });
 
 /** A line as a fit check sees it: what it is and how many. Kept against
     this, so changing any of it brings the check back. */

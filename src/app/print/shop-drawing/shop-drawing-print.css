@@ -1,0 +1,30 @@
+/* THE SHOP DRAWING ON PAPER (app/print/shop-drawing): one A4 landscape page a piece,
+   plain white, Jakarta only, sentence case, ink lines; orange only for what is still to check. */
+@page { size: A4 landscape; margin: 0; }
+.sdp-doc { background: #fff; color: #050505; font-family: var(--font-jakarta), sans-serif; margin: 0; }
+.sdp-page { width: 297mm; height: 210mm; padding: 12mm 14mm 9mm; box-sizing: border-box; display: flex; flex-direction: column; gap: 4mm; break-after: page; overflow: hidden; }
+.sdp-page:last-of-type { break-after: auto; }
+.sdp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; padding-bottom: 4mm; border-bottom: 1px solid rgba(5, 5, 5, 0.08); }
+.sdp-title { font-size: 20pt; line-height: 1.3; font-weight: 600; }
+.sdp-meta { margin-top: 1mm; font-size: 9.5pt; line-height: 1.4; font-weight: 500; color: #5f6a79; }
+.sdp-logo { display: flex; align-items: center; gap: 3mm; }
+.sdp-logoimg { max-height: 16mm; max-width: 55mm; object-fit: contain; }
+.sdp-logoimg.org-initials { display: inline-flex; align-items: center; justify-content: center; width: 14mm; height: 14mm; border-radius: 50%; border: 1.5px solid #050505; font-weight: 700; font-size: 12pt; }
+.sdp-name { font-size: 16pt; font-weight: 700; }
+.sdp-piece { display: flex; gap: 3mm; align-items: center; }
+.sdp-n { width: 9mm; height: 9mm; border-radius: 50%; border: 1.5px solid #050505; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11pt; flex: none; }
+.sdp-pname { font-size: 15pt; line-height: 1.3; font-weight: 600; }
+.sdp-psub { font-size: 10pt; line-height: 1.4; color: #5f6a79; }
+.sdp-views { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.15fr 1fr 1fr; border: 1px solid rgba(5, 5, 5, 0.08); border-radius: 10px; overflow: hidden; }
+.sdp-views figure { margin: 0; padding: 2.5mm 3mm; display: flex; flex-direction: column; min-height: 0; }
+.sdp-views figure + figure { border-left: 1px solid rgba(5, 5, 5, 0.08); }
+.sdp-views figcaption { font-size: 8.5pt; font-weight: 500; color: #5f6a79; }
+.sdp-views figure > div { flex: 1; min-height: 0; display: flex; }
+.sdp-views svg { width: 100%; height: 100%; }
+.sdp-strip { margin: 0; display: grid; border: 1px solid rgba(5, 5, 5, 0.08); border-radius: 10px; overflow: hidden; }
+.sdp-strip > div { padding: 2mm 3mm; display: grid; gap: 0.5mm; align-content: start; }
+.sdp-strip > div + div { border-left: 1px solid rgba(5, 5, 5, 0.08); }
+.sdp-strip dt { font-size: 8.5pt; font-weight: 500; color: #5f6a79; }
+.sdp-strip dd { margin: 0; font-size: 9.5pt; font-weight: 600; line-height: 1.35; }
+.sdp-strip dd.sdp-or { color: #b45309; }
+.sdp-foot { display: flex; justify-content: space-between; font-size: 8.5pt; font-weight: 500; color: #5f6a79; }

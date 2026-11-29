@@ -1,0 +1,205 @@
+import { addSpig, change, newPiece, rows, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { told, NOT_UNDERSTOOD } from "../told";
+import { badPieces } from "../validate";
+import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
+import { SAMPLE } from "../sample";
+import type { BoxPiece, ElbowPiece, Piece } from "../types";
+
+const fresh = (): Piece[] => JSON.parse(JSON.stringify(SAMPLE));
+const elbow = () => fresh()[0] as ElbowPiece;
+const box = () => fresh()[1] as BoxPiece;
+const okFollow = (r: ReturnType<typeof change>) => {
+  if ("err" in r) throw new Error(r.err);
+  return r.follow;
+};
+
+describe("a change to one line moves the lines it joins", () => {
+  it("a heel bigger than the height takes the height, and the straight follows", () => {
+    const pc = elbow();
+    const f = okFollow(change(pc, "R", 400));
+    expect(pc.p).toMatchObject({ R: 400, H: 400, L: 745 });
+    expect(f.map((x) => `${x.name} ${x.from}→${x.to}`)).toEqual(["Height 340→400", "Straight 405→345"]);
+  });
+  it("a height under the heel brings the heel down", () => {
+    const pc = elbow();
+    const f = okFollow(change(pc, "H", 300));
+    expect(pc.p.R).toBe(300);
+    expect(f[0]).toMatchObject({ name: "Heel", from: "R340", to: "R300" });
+  });
+  it("a length under the heel brings the heel down and the straight goes to 0", () => {
+    const pc = elbow();
+    const f = okFollow(change(pc, "L", 200));
+    expect(pc.p).toMatchObject({ L: 200, R: 200 });
+    expect(f.find((x) => x.name === "Straight")).toMatchObject({ to: "0", why: "The heel runs to the end" });
+  });
+  it("the straight sets the length, the heel staying put", () => {
+    const pc = elbow();
+    okFollow(change(pc, "S", 100));
+    expect(pc.p).toMatchObject({ L: 440, R: 340 });
+  });
+  it("refuses only what no shape can take", () => {
+    expect(change(elbow(), "W", 0)).toEqual({ err: "Give it a size in mm." });
+    expect(change(elbow(), "W", 4001)).toEqual({ err: "That is longer than a sheet. 4000 at most." });
+    expect(change(elbow(), "W", NaN)).toHaveProperty("err");
+  });
+  it("a box's depth is one line while both ends match", () => {
+    const pc = box();
+    pc.p.D0 = 745;
+    okFollow(change(pc, "D1", 800));
+    expect(pc.p).toMatchObject({ D0: 800, D1: 800 });
+  });
+  it("a tapered box keeps its ends apart", () => {
+    const pc = box();
+    okFollow(change(pc, "D0", 1000));
+    expect(pc.p).toMatchObject({ D0: 1000, D1: 745 });
+  });
+  it("a box with nothing left to taper settles its shape question", () => {
+    const pc = box();
+    okFollow(change(pc, "D0", 745));
+    expect(pc.checks.shape.a).toBeNull();
+    okFollow(change(pc, "H0", 530));
+    expect(pc.checks.shape.a).toBe("no");
+  });
+});
+
+describe("spigots", () => {
+  const ret = () => {
+    const pc = newPiece("Return box", 3) as BoxPiece;
+    pc.unset = [];
+    return pc;
+  };
+  it("a 14 in on a 210 high face becomes an oval of the same perimeter", () => {
+    const pc = ret();
+    addSpig(pc, "back", 14);
+    expect(pc.spig[0]).toMatchObject({ shape: "oval", w: 458, h: 160, d: 350 });
+    expect(spArea(pc.spig[0])).toBe(70);
+    expect(spTooFlat(pc.spig[0])).toBe(true);
+  });
+  it("goes round again when the box grows, and says so", () => {
+    const pc = ret();
+    addSpig(pc, "back", 14);
+    const f = okFollow(change(pc, "H0", 400));
+    expect(pc.spig[0].shape).toBe("round");
+    expect(f[0]).toMatchObject({ name: "Spigot, back", from: "oval 458 × 160", to: "14 in round" });
+  });
+  it("too big for any face is flagged, not dropped", () => {
+    const pc = ret();
+    addSpig(pc, "left", 16);
+    expect(pc.spig[0].shape).toBe("nofit");
+    expect(toCheck(pc)).toBe(1);
+  });
+});
+
+describe("telling Tiff", () => {
+  it("reads a heel and moves the height with it", () => {
+    const r = told(fresh(), "make the heel 400", 0);
+    expect(r.said).toBe("Heel radius R340 → R400, height 340 → 400, straight 405 → 345.");
+    expect((r.pieces[0] as ElbowPiece).p.H).toBe(400);
+  });
+  it("finds the piece by number", () => {
+    const r = told(fresh(), "piece 2 745 deep", 0);
+    expect(r.piece).toBe(1);
+    expect((r.pieces[1] as BoxPiece).p).toMatchObject({ D0: 745, D1: 745 });
+  });
+  it("puts a spigot on, oval when it must be", () => {
+    const ps = fresh();
+    ps.push(newPiece("Return box", 3)!);
+    const r = told(ps, "14 inch spigot on the back", 2);
+    expect(r.said).toBe("14 in spigot on the back, made oval 458 × 160 to fit 210 high.");
+  });
+  it("sets an end, with its turnout size", () => {
+    const r = told(fresh(), "bottom end turnout 25", 0);
+    expect(r.pieces[0].ends.bottom).toBe("Turnout");
+    expect(r.pieces[0].turn.bottom).toBe(25);
+  });
+  it("insulation by kind and place", () => {
+    const r = told(fresh(), "25 fibreglass insulation inside", 0);
+    expect(r.pieces[0].ins).toMatchObject({ mm: 25, type: "Fibreglass", at: "in" });
+    expect(r.pieces[0].checks.insul.a).toBe("in");
+  });
+  it("adds a piece", () => {
+    const r = told(fresh(), "add a straight duct", 0);
+    expect(r.pieces).toHaveLength(3);
+    expect(r.piece).toBe(2);
+  });
+  it("names and notes", () => {
+    expect(told(fresh(), "call it supply plenum", 1).pieces[1].name).toBe("Supply plenum");
+    expect(told(fresh(), "note sits on the elbow", 1).pieces[1].note).toBe("Sits on the elbow");
+  });
+  it("a size already drawn still sets an orange size", () => {
+    const ps = fresh();
+    ps.push(newPiece("Return box", 3)!);
+    const r = told(ps, "200 deep and 210 high", 2);
+    expect(r.pieces[2].unset).toEqual(["W"]);
+  });
+  it("says nothing it didn't understand, and changes nothing", () => {
+    const ps = fresh();
+    const r = told(ps, "hello there", 0);
+    expect(r).toMatchObject({ said: "", changed: false });
+    expect(r.pieces).toBe(ps);
+    expect(NOT_UNDERSTOOD).toMatch(/which line/);
+  });
+});
+
+describe("rows and counts", () => {
+  it("counts what is still to check", () => {
+    expect(totalToCheck(fresh())).toBe(4);
+  });
+  it("lists the make-up in the terms page's words", () => {
+    const r = rows(elbow());
+    expect(r.map((x) => x.t)).toEqual(["Piece", "Bottom end", "Side end", "Heel", "Insulation", "Quantity", "Metal", "Note"]);
+    expect(r.find((x) => x.t === "Insulation")!.w).toBe("To check");
+  });
+});
+
+describe("what may be saved", () => {
+  it("takes the sample", () => expect(badPieces(fresh())).toBeNull());
+  it("refuses a heel past the height", () => {
+    const ps = fresh();
+    (ps[0] as ElbowPiece).p.R = 900;
+    expect(badPieces(ps)).toMatch(/heel/);
+  });
+  it("refuses an end outside the terms", () => {
+    const ps = fresh();
+    (ps[0].ends as Record<string, string>).bottom = "Glued";
+    expect(badPieces(ps)).toMatch(/terms/);
+  });
+  it("refuses too many pieces and non-lists", () => {
+    expect(badPieces({})).toMatch(/list/);
+    expect(badPieces(Array.from({ length: 61 }, () => fresh()[0]))).toMatch(/60/);
+  });
+});
+
+describe("drawing", () => {
+  it("every sized line on every view can be pressed", () => {
+    for (const pc of fresh()) {
+      const o = viewOpts(pc, { hit: true });
+      const tags = new Set<string>();
+      for (const m of iso(pc, 340, 190, o).marks) if (m.k === "hit") tags.add(m.tag);
+      for (const v of views(pc)) for (const m of flat(v, 170, 160, o).marks) if (m.k === "hit") tags.add(m.tag);
+      const want = pc.kind === "elbow" ? ["W", "L", "H", "R", "S"] : ["W", "D0", "D1", "H0", "H1"];
+      for (const t of want) expect(tags).toContain(t);
+    }
+  });
+  it("draws a spigot that can be pressed", () => {
+    const pc = newPiece("Return box", 1) as BoxPiece;
+    addSpig(pc, "back", 14);
+    const o = viewOpts(pc, { hit: true });
+    expect(iso(pc, 340, 190, o).marks.some((m) => m.k === "hit" && m.tag === "SP0")).toBe(true);
+  });
+  it("turns, and knows when it has", () => {
+    const c = dragCam(DEFCAM, 50, -20);
+    expect(turned(c)).toBe(true);
+    expect(turned(DEFCAM)).toBe(false);
+    expect(c.pitch).toBeLessThan(DEFCAM.pitch);
+  });
+  it("writes clean SVG at any angle", () => {
+    for (const cam of [DEFCAM, { yaw: -120, pitch: 70 }, { yaw: 200, pitch: -60 }]) {
+      for (const pc of fresh()) {
+        const s = svgString(iso(pc, 340, 190, viewOpts(pc, { cam })));
+        expect(s).not.toMatch(/NaN|undefined|Infinity/);
+        expect(s.startsWith("<svg")).toBe(true);
+      }
+    }
+  });
+});

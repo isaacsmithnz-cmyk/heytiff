@@ -1,0 +1,376 @@
+/* The rules a piece keeps: what each line is called, what moves when one changes,
+   how a spigot fits its face, and the words for ends and insulation.
+   Framework free: the same file is copied into the phone app. */
+import type { BoxPiece, Check, End, EndKey, Face, Follow, Piece, Spigot, Tag } from "./types";
+
+export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
+  elbow: {
+    W: ["Width", "Across both ends"],
+    L: ["Length", "Along the bottom end"],
+    H: ["Height", "The side end"],
+    R: ["Heel radius", "The curve at the heel"],
+    S: ["Straight", "Top, after the heel"],
+  },
+  box: {
+    W: ["Width", "Left to right"],
+    D0: ["Depth, left end", "Front to back"],
+    D1: ["Depth, right end", "Front to back"],
+    H0: ["Height, left end", "Bottom to top"],
+    H1: ["Height, right end", "Bottom to top"],
+  },
+};
+
+export const MAX_MM = 4000;
+export const CLEAR = 25;
+
+export const linkedD = (pc: Piece) => pc.kind === "box" && pc.p.D0 === pc.p.D1;
+export const linkedH = (pc: Piece) => pc.kind === "box" && pc.p.H0 === pc.p.H1;
+
+export function lineName(pc: Piece, t: Tag): [string, string] {
+  const own = pc.names?.[t];
+  if (own) return own;
+  if (pc.kind === "box" && (t === "D0" || t === "D1") && linkedD(pc)) return ["Depth", "Front to back, both ends"];
+  if (pc.kind === "box" && (t === "H0" || t === "H1") && linkedH(pc)) return ["Height", "Bottom to top, both ends"];
+  return LINES[pc.kind][t] ?? [t, ""];
+}
+
+export function val(pc: Piece, t: Tag): number {
+  if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : (pc.p as Record<string, number>)[t];
+  return (pc.p as Record<string, number>)[t];
+}
+export const txt = (pc: Piece, t: Tag) => (t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : String(val(pc, t)));
+
+/* ---------- ends, in the terms page's words ---------- */
+export const ENDS: [End, string, string][] = [
+  ["TDF", "TDF", "35 frame, corners bolted"],
+  ["Raw", "Raw edge", "Cut edge, nothing formed"],
+  ["Turnout", "Turnout", "Folded out, to fix to a unit or a floor"],
+  ["Turn-in", "Turn-in", "Folded in, for a grille or a rim"],
+  ["Slide", "Slide connection", "Hemmed, a cleat slid on"],
+  ["Swage", "Swage", "Slides into the next piece"],
+  ["Closed", "Closed", "No opening"],
+];
+export const END_NAMES: Record<EndKey, string> = {
+  bottom: "Bottom end",
+  side: "Side end",
+  front: "Front",
+  back: "Back",
+  left: "Left end",
+  right: "Right end",
+  top: "Top",
+};
+export function endTxt(pc: Piece, k: EndKey): string {
+  const e = pc.ends[k];
+  const t = pc.turn?.[k];
+  if (e === "TDF") return "TDF";
+  if (e === "Raw") return "Raw edge";
+  if (e === "Turnout") return `Turnout ${t || 20}`;
+  if (e === "Turn-in") return `Turn-in ${t || 15}`;
+  if (e === "Slide") return "Slide connection";
+  if (e === "Swage") return "Swage";
+  return "Closed";
+}
+export function endShort(pc: Piece, k: EndKey): string {
+  const s = endTxt(pc, k);
+  return s === "Raw edge" ? "Raw" : s === "Slide connection" ? "Slide" : s;
+}
+
+/* ---------- spigots ---------- */
+export const INCH: Record<number, number> = { 6: 150, 8: 200, 10: 250, 12: 300, 14: 350, 16: 400 };
+export const FACES: [Face, string][] = [
+  ["back", "Back"],
+  ["front", "Front"],
+  ["top", "Top"],
+  ["left", "Left end"],
+  ["right", "Right end"],
+];
+export const faceName = (f: Face) => FACES.find((x) => x[0] === f)![1];
+
+/** The face's two sides: [along the spigot's width, along its height]. */
+export function faceUV(pc: BoxPiece, face: Face): [number, number] {
+  const { W, D0, D1, H0, H1 } = pc.p;
+  const Hm = Math.min(H0, H1);
+  const Dm = Math.min(D0, D1);
+  if (face === "top") return [W, Dm];
+  if (face === "left") return [D0, H0];
+  if (face === "right") return [D1, H1];
+  return [W, Hm];
+}
+
+/** Round while it fits the face with 25 clear each side; else an oval of the same perimeter. */
+export function fitSpig(pc: BoxPiece, sp: Spigot): void {
+  const [u, v] = faceUV(pc, sp.face);
+  const aw = u - 2 * CLEAR;
+  const ah = v - 2 * CLEAR;
+  const d = sp.d;
+  if (d <= ah && d <= aw) {
+    sp.shape = "round";
+    sp.w = d;
+    sp.h = d;
+    return;
+  }
+  const h = Math.max(5, Math.floor(ah / 5) * 5);
+  const w = Math.round((Math.PI * d - Math.PI * h) / 2 + h);
+  if (ah < 20 || w > aw) {
+    sp.shape = "nofit";
+    sp.w = d;
+    sp.h = d;
+    return;
+  }
+  sp.shape = "oval";
+  sp.w = w;
+  sp.h = h;
+}
+export const spSize = (sp: Spigot) => (sp.inch ? `${sp.inch} in` : `Ø${sp.d}`);
+export function spDesc(sp: Spigot): string {
+  if (sp.shape === "round") return `${spSize(sp)} round`;
+  if (sp.shape === "oval") return `oval ${sp.w} × ${sp.h}`;
+  return "too big for the face";
+}
+/** An oval's area as a share of the round it stands for. */
+export function spArea(sp: Spigot): number {
+  const w = sp.w ?? sp.d;
+  const h = sp.h ?? sp.d;
+  return Math.round((100 * ((Math.PI * h * h) / 4 + (w - h) * h)) / ((Math.PI * sp.d * sp.d) / 4));
+}
+/** The templates keep an oval at least two thirds of the round's diameter high. */
+export const spTooFlat = (sp: Spigot) => sp.shape === "oval" && (sp.h ?? 0) < (sp.d * 2) / 3;
+
+export function addSpig(pc: BoxPiece, face: Face, inch: number | null, d?: number): number {
+  const sp: Spigot = { face, inch: inch && INCH[inch] ? inch : null, d: d ?? (inch ? INCH[inch] : 250), len: 100 };
+  fitSpig(pc, sp);
+  pc.spig.push(sp);
+  return pc.spig.length - 1;
+}
+
+/* ---------- what is still to check ---------- */
+export const openChecks = (pc: Piece) => Object.values(pc.checks).filter((c) => !c.a);
+export const checkTags = (pc: Piece): Tag[] => [...openChecks(pc).flatMap((c) => c.tags), ...pc.unset];
+export const toCheck = (pc: Piece) =>
+  openChecks(pc).length + pc.unset.length + pc.spig.filter((s) => s.shape === "nofit").length;
+export const totalToCheck = (pieces: Piece[]) => pieces.reduce((a, pc) => a + toCheck(pc), 0);
+
+export function summary(pc: Piece): string {
+  if (pc.kind === "elbow") {
+    const p = pc.p;
+    return `${p.W} × ${p.L} ${endShort(pc, "bottom").toLowerCase()} to ${p.W} × ${p.H} ${endShort(pc, "side").toLowerCase()}`;
+  }
+  const p = pc.p;
+  const d = p.D0 === p.D1 ? `${p.D0}` : `${p.D0} to ${p.D1}`;
+  const h = p.H0 === p.H1 ? `${p.H0}` : `${p.H0} to ${p.H1}`;
+  return `${p.W} ${pc.names?.W ? "long" : "wide"}, ${d} deep, ${h} high`;
+}
+
+/** The box's taper question follows its sizes as they are now. */
+export function shapeQ(pc: BoxPiece): string {
+  const p = pc.p;
+  const b: string[] = [];
+  if (p.D0 !== p.D1) b.push(`${p.D0} deep on the left and ${p.D1} on the right`);
+  if (p.H0 !== p.H1) b.push(`${p.H0} high on the left and ${p.H1} on the right`);
+  const what = p.D0 !== p.D1 && p.H0 !== p.H1 ? "deeper and taller" : p.D0 !== p.D1 ? "deeper" : "taller";
+  return `Is it ${what} at one end? It has ${b.join(", and ")}.`;
+}
+/** Once nothing differs end to end there is no taper to ask about. */
+export function settle(pc: BoxPiece): void {
+  const c = pc.checks.shape;
+  if (!c) return;
+  const p = pc.p;
+  if (!c.a && p.D0 === p.D1 && p.H0 === p.H1) c.a = "no";
+  c.tags = [...(p.D0 !== p.D1 ? (["D0", "D1"] as Tag[]) : []), ...(p.H0 !== p.H1 ? (["H0", "H1"] as Tag[]) : [])];
+  c.opts = [
+    ["Yes, as drawn", "yes"],
+    [`No, ${p.D1} deep and ${p.H1} high all along`, "no"],
+  ];
+  c.q = shapeQ(pc);
+}
+
+/* ---------- a change to one line, and everything it moves ----------
+   Returns an error in words when no shape can take the size; otherwise the lines that moved with it. */
+export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
+  const follow: Follow[] = [];
+  if (!Number.isFinite(v) || v <= 0) return { err: "Give it a size in mm." };
+  if (v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
+  if (pc.kind === "elbow") {
+    const p = pc.p;
+    const mv = (k: "H" | "L" | "R", nv: number, name: string, why: string, pre = "") => {
+      if (p[k] === nv) return;
+      follow.push({ name, from: pre + p[k], to: pre + nv, why });
+      p[k] = nv;
+    };
+    const S0 = p.L - p.R;
+    if (t === "W") p.W = v;
+    if (t === "R") {
+      p.R = v;
+      if (v > p.H) mv("H", v, "Height", "To fit the heel");
+      if (v > p.L) mv("L", v, "Length", "To fit the heel");
+    }
+    if (t === "H") {
+      p.H = v;
+      if (v < p.R) mv("R", v, "Heel", "To fit the height", "R");
+    }
+    if (t === "L") {
+      p.L = v;
+      if (v < p.R) mv("R", v, "Heel", "To fit the length", "R");
+    }
+    if (t === "S") {
+      const nL = p.R + v;
+      if (nL > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
+      follow.push({ name: "Length", from: String(p.L), to: String(nL), why: "The heel stays R" + p.R });
+      p.L = nL;
+    } else {
+      const S1 = p.L - p.R;
+      if (S1 !== S0)
+        follow.push({
+          name: "Straight",
+          from: String(S0),
+          to: String(S1),
+          why: S1 === 0 ? "The heel runs to the end" : "What is left after the heel",
+        });
+    }
+    pc.unset = pc.unset.filter((x) => x !== t && !(t === "S" && x === "L"));
+    return { follow };
+  }
+  const p = pc.p;
+  if (t === "W") p.W = v;
+  if (t === "D0" || t === "D1") {
+    if (linkedD(pc)) {
+      p.D0 = v;
+      p.D1 = v;
+    } else p[t] = v;
+  }
+  if (t === "H0" || t === "H1") {
+    if (linkedH(pc)) {
+      p.H0 = v;
+      p.H1 = v;
+    } else p[t] = v;
+  }
+  const pair = ({ D0: "D1", D1: "D0", H0: "H1", H1: "H0" } as Partial<Record<Tag, Tag>>)[t];
+  pc.unset = pc.unset.filter((x) => x !== t && !(pair && x === pair && val(pc, t) === val(pc, pair)));
+  settle(pc);
+  for (const sp of pc.spig) {
+    const b = spDesc(sp);
+    fitSpig(pc, sp);
+    const a = spDesc(sp);
+    if (a !== b)
+      follow.push({
+        name: "Spigot, " + faceName(sp.face).toLowerCase(),
+        from: b,
+        to: a,
+        why:
+          sp.shape === "oval"
+            ? `${spSize(sp)} is too tall for ${faceUV(pc, sp.face)[1]}, same perimeter as the round`
+            : sp.shape === "round"
+              ? "It fits round again"
+              : "The face is too small for it",
+      });
+  }
+  return { follow };
+}
+export const followWords = (f: Follow[]) => f.map((x) => `${x.name.toLowerCase()} ${x.from} → ${x.to}`).join(", ");
+
+/* ---------- the make-up rows ---------- */
+export type Row = { k: string; t: string; s: string; w?: string | null; red?: boolean; add?: boolean };
+export function insTxt(pc: Piece): string {
+  const c = pc.checks.insul;
+  const i = pc.ins;
+  const at = c ? c.a : i.at;
+  if (at === "none" || !i.mm) return "None";
+  return `${i.mm} mm${i.type ? " " + i.type.toLowerCase() : ""}${at === "in" ? ", inside" : at === "out" ? ", outside" : ""}`;
+}
+/** About R per mm for duct rubber and fibreglass (k ≈ 0.036). */
+export const rValue = (mm: number) => mm / 36;
+export function rows(pc: Piece): Row[] {
+  const R: Row[] = [];
+  const ck = pc.checks;
+  R.push({ k: "name", t: "Piece", s: pc.name });
+  for (const k of Object.keys(pc.ends) as EndKey[]) {
+    let sz: string;
+    if (pc.kind === "elbow") sz = k === "bottom" ? `${pc.p.W} × ${pc.p.L}` : `${pc.p.W} × ${pc.p.H}`;
+    else {
+      const p = pc.p;
+      sz = k === "right" ? `${p.D1} × ${p.H1}` : k === "left" ? `${p.D0} × ${p.H0}` : `${p.W} × ${Math.min(p.H0, p.H1)}`;
+    }
+    R.push({ k: "end:" + k, t: END_NAMES[k], s: pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}` });
+  }
+  if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${pc.p.R}, then ${pc.p.L - pc.p.R} straight` });
+  if (ck.shape) R.push({ k: "check:shape", t: "Shape", s: summary(pc), w: ck.shape.a ? null : "To check" });
+  if (ck.step)
+    R.push({
+      k: "check:step",
+      t: "Step at the TDF end",
+      s: ck.step.a ? ({ step: "30 mm step up", flange: "Part of the flange", off: "None" } as Record<string, string>)[ck.step.a] : "30 mm",
+      w: ck.step.a ? null : "To check",
+    });
+  pc.spig.forEach((sp, i) =>
+    R.push({
+      k: "spig:" + i,
+      t: "Spigot, " + faceName(sp.face).toLowerCase(),
+      s:
+        sp.shape === "oval"
+          ? `${spSize(sp)}, made oval ${sp.w} × ${sp.h}`
+          : sp.shape === "round"
+            ? `${spSize(sp)} round, ${sp.len} long`
+            : `${spSize(sp)}, too big for the face`,
+      w: sp.shape === "nofit" ? "Doesn’t fit" : null,
+      red: sp.shape === "nofit",
+    }),
+  );
+  if (pc.kind === "box") R.push({ k: "spig:new", t: "Add a spigot", s: "", add: true });
+  const insOpen = !!(ck.insul && !ck.insul.a);
+  R.push({ k: insOpen ? "check:insul" : "ins", t: "Insulation", s: insTxt(pc), w: insOpen ? "To check" : null });
+  R.push({ k: "qty", t: "Quantity", s: String(pc.qty) });
+  R.push({ k: "gauge", t: "Metal", s: `Galv, ${pc.gauge ? pc.gauge + " mm" : "gauge not set"}` });
+  R.push({ k: "note", t: "Note", s: pc.note || "None" });
+  return R;
+}
+
+/* ---------- pieces added by hand ---------- */
+export type KindDef = {
+  g: string;
+  name: string;
+  kind?: Piece["kind"];
+  p?: Record<string, number>;
+  ends?: Piece["ends"];
+  turn?: Piece["turn"];
+  names?: Piece["names"];
+  off?: boolean;
+};
+export const KINDS: KindDef[] = [
+  { g: "Boxes", name: "Straight duct", kind: "box", p: { W: 1200, D0: 600, D1: 600, H0: 300, H1: 300 }, ends: { left: "TDF", right: "TDF" }, names: { W: ["Length", "End to end"] } },
+  { g: "Boxes", name: "Plenum box", kind: "box", p: { W: 1150, D0: 300, D1: 300, H0: 300, H1: 300 }, ends: { front: "Raw" } },
+  { g: "Boxes", name: "Return box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
+  { g: "Elbows", name: "Radius heel elbow", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 300 }, ends: { bottom: "TDF", side: "TDF" } },
+  { g: "Elbows", name: "Square bend", off: true },
+  { g: "Changes of size", name: "Transition", off: true },
+  { g: "Changes of size", name: "Offset", off: true },
+  { g: "Round", name: "Boot", off: true },
+  { g: "Own pieces", name: "Roof sleeve", off: true },
+  { g: "Own pieces", name: "Slope box", off: true },
+  { g: "Own pieces", name: "Canvas connection", off: true },
+];
+
+/** A new piece from the list; its sizes start unset (orange) until each is set. */
+export function newPiece(name: string, n: number): Piece | null {
+  const k = KINDS.find((x) => x.name.toLowerCase() === name.toLowerCase() && !x.off);
+  if (!k || !k.kind || !k.p) return null;
+  const common = {
+    n,
+    name: k.name,
+    ends: { ...(k.ends ?? {}) },
+    turn: { ...(k.turn ?? {}) },
+    ins: { mm: 0, type: null, at: "none" as const },
+    qty: 1,
+    gauge: null,
+    note: "",
+    spig: [],
+    checks: {} as Record<string, Check>,
+    ...(k.names ? { names: k.names } : {}),
+  };
+  if (k.kind === "elbow")
+    return { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R }, unset: ["W", "L", "H", "R"] };
+  return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
+}
+export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));
+
+/** The drawing as it is now, to compare with the state at its last share. */
+export const shareState = (pieces: Piece[], note: string) => JSON.stringify(pieces) + note;

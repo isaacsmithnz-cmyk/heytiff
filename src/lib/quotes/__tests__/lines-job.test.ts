@@ -366,6 +366,16 @@ describe("a line kept past its fit check", () => {
   });
 });
 
+/* a person's pick of the kind of job is theirs; Tiff's isn't */
+describe("the payment block, by whom", () => {
+  const none = byHandOf(null);
+  it("is a person's once they pick it, and stays Tiff's when she does", () => {
+    const pay = { payment: { preset: "domestic_construction", stages: [{ when: "Deposit", percent: 10 }] } };
+    expect(withProposal(none, pay, "2026-11-29T01:00:00Z", 1, true).proposal!.typed).toEqual(["payment"]);
+    expect(withProposal(none, pay, "2026-11-29T01:00:00Z", 1, false).proposal!.typed).toEqual([]);
+  });
+});
+
 /* the customer's choices, kept under the draft's byHand (choices.ts) */
 describe("a quote's choices, as the draft keeps them", () => {
   const choice = { key: "vents-k3f9", name: "Vents", option: 0, inPrice: 1, alts: [{ name: "Bar grilles", lines: [{ optionIndex: 0, system: "", group: "Grilles", name: "Linear bar grille", qty: 8, costCents: 4500 }] }, { name: "Double slots", lines: null }] };

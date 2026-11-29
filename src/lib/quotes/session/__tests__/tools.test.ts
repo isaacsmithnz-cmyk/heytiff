@@ -236,6 +236,23 @@ describe("her tools, run", () => {
     expect(saveProposal).toHaveBeenCalled();
   });
 
+  /* the payment switch (29 November 2026): she picks the kind of job, its
+     stages filled from Templates as it's saved; a person's pick stands */
+  it("picks the kind of job, and leaves a person's pick unless the change asked for is in it", async () => {
+    saveProposal.mockClear();
+    expect(await run("write_proposal", { payment: "domestic_construction" })).toMatchObject({ ok: true, said: "payment" });
+    expect(saveProposal).toHaveBeenCalledWith("org-1", "job-1", { payment: { preset: "domestic_construction", stages: [] } }, "tiff", false);
+    expect((SESSION_TOOLS.find((t) => t.name === "write_proposal")!.input_schema as { properties: Record<string, unknown> }).properties.payment).toMatchObject({ enum: ["domestic_small", "domestic_construction", "commercial"] });
+    const picked = { supplier: null, proposal: { payment: { preset: "domestic_small" }, typed: ["payment"] } };
+    const { readByHand } = jest.requireMock("../../lines-job-server") as { readByHand: jest.Mock };
+    readByHand.mockResolvedValueOnce(picked).mockResolvedValueOnce(picked);
+    saveProposal.mockClear();
+    const refused = await run("write_proposal", { payment: "commercial" });
+    expect(JSON.stringify(refused)).toContain("A person typed the payment terms");
+    expect(JSON.stringify(refused)).toContain("Home, small job");
+    expect(saveProposal).not.toHaveBeenCalled();
+  });
+
   it("adds book items at the book's price, labour at the hour, and refuses a code the book hasn't got", async () => {
     const out = await run("add_lines", {
       lines: [

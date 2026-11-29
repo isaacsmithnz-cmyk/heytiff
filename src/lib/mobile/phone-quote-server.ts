@@ -8,6 +8,7 @@ import { GET as sendGet } from "@/app/api/workboard/quote-send/route";
 import { GET as talkGet } from "@/app/api/workboard/quote-session/route";
 import { readEngine, type LineChange } from "@/lib/quotes/lines-server";
 import type { QuoteLine } from "@/lib/quotes/lines";
+import type { PaymentPreset } from "@/lib/quotes/payment";
 import type { BookHit } from "@/lib/quotes/lookups";
 import { namedUnit, unitRoleOf } from "@/lib/quotes/unit-name";
 import type { QuotePrice } from "@/lib/quotes/quote-price-server";
@@ -116,10 +117,13 @@ export function readPhoneSources(ctx: MobileCtx, id: string) {
   });
 }
 
-/** Mark ready to send, its Undo, or Customer accepted: the web's own press. */
-export function pressQuote(ctx: MobileCtx, id: string, body: { op: "approve" } | { op: "unapprove" } | { op: "accept"; option: number }) {
+/** Mark ready to send, its Undo, Customer accepted, or the proposal's kind
+    of job: the web's own press (the kind is the panel's switch, its stages
+    filled from Templates as it's saved). */
+export function pressQuote(ctx: MobileCtx, id: string, body: { op: "approve" } | { op: "unapprove" } | { op: "accept"; option: number } | { op: "payment"; preset: PaymentPreset }) {
   return actAsPhoneUser(ctx, async () => {
-    const r = await linesPost(say("/api/workboard/quote-lines", { job: id, ...body }));
+    const sent = body.op === "payment" ? { op: "proposal", patch: { payment: { preset: body.preset } } } : body;
+    const r = await linesPost(say("/api/workboard/quote-lines", { job: id, ...sent }));
     const a = (await r.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
     if (r.ok && a?.ok !== false) return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
     return Response.json({ error: a?.reason ?? "That didn't go through. Try again." }, { status: r.ok ? 409 : r.status, headers: { "cache-control": "no-store" } });

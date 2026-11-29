@@ -679,10 +679,16 @@ describe("the proposal (7.1)", () => {
     const panel = within(screen.getByRole("complementary", { name: "On this quote" }));
     expect(within(panel.getByRole("region", { name: "The quote" })).queryByText(/^Labour/)).toBeNull();
     const choices = within(panel.getByRole("region", { name: "The proposal's choices" }));
-    expect(choices.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer picksOne option", "PaymentHome, small job", "NotesNone"]);
-    /* a row opens the paper's own editor */
-    fireEvent.click(choices.getByRole("button", { name: /^Payment/ }));
-    expect(screen.getByRole("combobox", { name: "The payment stages" })).toBeInTheDocument();
+    expect(choices.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer picksOne option", "NotesNone"]);
+    expect(choices.getAllByRole("radio").map((b) => b.textContent)).toEqual(["Home, small job", "Home, construction", "Business"]);
+    /* the kind of job is one of three, the one it is checked, and a press
+       sends the kind alone: its stages come from Templates as it's saved
+       (the payment switch, 29 November 2026) */
+    const pay = within(choices.getByRole("radiogroup", { name: "Payment" }));
+    expect(pay.getByRole("radio", { name: "Home, small job" })).toHaveAttribute("aria-checked", "true");
+    const posts = (global as unknown as { fetch: jest.Mock }).fetch;
+    fireEvent.click(pay.getByRole("radio", { name: "Home, construction" }));
+    await waitFor(() => expect(posts.mock.calls.some((c) => typeof c[1]?.body === "string" && c[1].body.includes('"payment":{"preset":"domestic_construction"}'))).toBe(true));
     fireEvent.click(within(tabs).getByRole("tab", { name: "Breakdown" }));
     expect(screen.queryByRole("article", { name: "The proposal" })).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "On this quote" })).toBeInTheDocument();

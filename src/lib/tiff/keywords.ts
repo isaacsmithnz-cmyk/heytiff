@@ -40,7 +40,13 @@ import { mapCapped } from "./fanout";
    full of part numbers, and a cheaper model reliably hallucinates plausible
    model numbers that were never on the page. Low effort is the lever that
    makes tagging a 300-page manual affordable. */
-const MODEL = "claude-opus-5";
+/* SONNET 5.5 SINCE 29 NOVEMBER 2026 (Isaac: "wed go broke on api"; tagging
+   was US$8.27 of a week's US$11.50 of logged spend). On 200 real chunks from
+   52 documents, against the keywords Opus 5 had stored: Sonnet 12.1% of its
+   keywords not in the text and 51 of 552 model codes (Opus 10.9%, 46 of 444);
+   Haiku 5.5 42.9% and 138 of 342, the made-up model numbers warned of above.
+   At $2/$10 a million against $5/$25. */
+const MODEL = "claude-sonnet-5-5";
 const MAX_TOKENS = 16_000;
 
 /** Chunks per call. Twenty-five 1,400-character chunks is ~9k tokens in — a
@@ -192,7 +198,7 @@ type Attempt =
   | { ok: true; keywords: string[][]; rows: number }
   | { ok: false; error: string };
 
-async function tagOne(chunks: readonly string[]): Promise<Attempt> {
+async function tagOne(chunks: readonly string[], model: string = MODEL): Promise<Attempt> {
   const client = new Anthropic();
   const content = chunks
     .map((text, i) => `<excerpt index="${i}">\n${text}\n</excerpt>`)
@@ -200,7 +206,7 @@ async function tagOne(chunks: readonly string[]): Promise<Attempt> {
 
   try {
     const response = await client.messages.create({
-      model: MODEL,
+      model,
       max_tokens: MAX_TOKENS,
       output_config: {
         effort: "low",
@@ -217,7 +223,7 @@ async function tagOne(chunks: readonly string[]): Promise<Attempt> {
        line that says what an upload was worth. It is also the input to the
        question of whether this call needs an Opus: measure the output tokens
        here before moving the model, not after. */
-    logUsage("tag", MODEL, response.usage);
+    logUsage("tag", model, response.usage);
 
     /* A refusal is a content outcome, not an error — check it before reading
        content, which is empty or partial in that case. */
@@ -247,8 +253,8 @@ async function tagOne(chunks: readonly string[]): Promise<Attempt> {
    show up in the log too, it isn't, and `effort` is the next one.
 
    A retry that ERRORS loses the retry, never the answer already in hand. */
-async function tagBatch(slice: readonly string[], where: string): Promise<KeywordResult> {
-  const first = await tagOne(slice);
+async function tagBatch(slice: readonly string[], where: string, model: string): Promise<KeywordResult> {
+  const first = await tagOne(slice, model);
   if (!first.ok) return first;
   if (first.rows >= slice.length) return { ok: true, keywords: first.keywords };
 
@@ -257,7 +263,7 @@ async function tagBatch(slice: readonly string[], where: string): Promise<Keywor
 
   const retried: string[][] = [];
   for (const half of [slice.slice(0, mid), slice.slice(mid)]) {
-    const attempt = await tagOne(half);
+    const attempt = await tagOne(half, model);
     if (!attempt.ok) {
       logKeywordShortfall(where, half.length, 0, `Retry failed — ${attempt.error}`);
       break;
@@ -299,7 +305,9 @@ async function tagBatch(slice: readonly string[], where: string): Promise<Keywor
     traceable to the manual it came from. */
 export async function tagChunks(
   chunks: readonly string[],
-  documentId?: string
+  documentId?: string,
+  /** the model that tags; the comparison runs pass another */
+  model: string = MODEL,
 ): Promise<KeywordResult> {
   if (chunks.length === 0) return { ok: true, keywords: [] };
   if (offline()) return { ok: true, keywords: chunks.map(() => []) };
@@ -309,7 +317,7 @@ export async function tagChunks(
 
   const results = await mapCapped(slices, KEYWORD_CONCURRENCY, (slice, at) => {
     const from = at * KEYWORD_BATCH;
-    return tagBatch(slice, `${documentId ?? "unknown document"} chunks ${from}–${from + slice.length - 1}`);
+    return tagBatch(slice, `${documentId ?? "unknown document"} chunks ${from}–${from + slice.length - 1}`, model);
   });
 
   const failed = results.find((r) => !r.ok);

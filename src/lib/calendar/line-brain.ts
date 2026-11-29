@@ -22,6 +22,7 @@
    puts the rows in. Never throws: a failed read keeps the words, which the
    modal files as said. */
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { RECORD_IN_ENGLISH } from "@/lib/lang/policy";
 import { dayName, toDay } from "./days";
@@ -234,7 +235,7 @@ export async function readCalendarLine(
   const said = line.trim();
   if (!said) return { ok: false, error: "There was nothing in that line." };
 
-  const client = new Anthropic();
+  const client = meteredClient("calendar-line", { cheapFirst: true });
   try {
     const response = await client.messages.create({
       model: MODEL,

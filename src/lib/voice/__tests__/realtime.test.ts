@@ -186,6 +186,11 @@ describe("keyterms on the live transport", () => {
     for (const name of NAMES) expect(terms).toContain(name);
   });
 
+  /* 29 November 2026: "PUMA" for PUMY, with no brand on the list */
+  it("puts the brands and ranges ahead of the rest of the trade words", () => {
+    expect(TRADE_KEYTERMS.slice(0, 7)).toEqual(["PUMY", "Daikin", "Fujitsu", "Mitsubishi", "ActronAir", "City Multi", "VRF"]);
+  });
+
   it("keeps every shipped trade keyterm inside the socket's character limit", () => {
     const kept = prepareKeyterms(TRADE_KEYTERMS, { maxChars: REALTIME_KEYTERM_MAX_CHARS });
     expect(kept).toEqual(prepareKeyterms(TRADE_KEYTERMS));

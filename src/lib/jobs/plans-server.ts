@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -1109,7 +1110,7 @@ async function readSpec(orgId: string, planId: string, file: FileAt): Promise<Re
     roof and the site off the set, the row written as it goes. Only what is
     missing is done: a plan whose pages are drawn goes straight to the read,
     a plan read before is left as it is. */
-export async function readPlan(orgId: string, planId: string, origin: string, client: Anthropic = new Anthropic()): Promise<ReadPlanOutcome> {
+export async function readPlan(orgId: string, planId: string, origin: string, client: Anthropic = meteredClient("plans")): Promise<ReadPlanOutcome> {
   const plan = await readJobPlan(orgId, planId);
   if (!plan) return { ok: false, error: "That plan isn't on the job." };
   if (plan.reading && plan.state !== "reading") return { ok: true, state: plan.state };

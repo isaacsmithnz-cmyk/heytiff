@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import { plainWords } from "@/lib/quotes/lines-proposal";
 import { suppliedNow } from "@/lib/jobs/supplied-scope-server";
 import { suppliedOf, type SuppliedScope } from "@/lib/jobs/supplied-scope";
@@ -157,7 +158,7 @@ const REPLIES_AT_ONCE = 5;
     goes on its ask for the person to take (Take the answer), and the emails
     are marked read whatever she finds. No ask open, no read: they're marked
     read with nothing spent. */
-export async function readReplies(orgId: string, remoteId: string, client: Anthropic = new Anthropic()): Promise<ScopeRefreshResult> {
+export async function readReplies(orgId: string, remoteId: string, client: Anthropic = meteredClient("job-scope")): Promise<ScopeRefreshResult> {
   const { parentRemoteId: jobUuid } = await resolveJobCard(orgId, remoteId);
   const row = await readRow(orgId, jobUuid);
   const scope = asScope(row);
@@ -293,7 +294,7 @@ async function siteOf(orgId: string, jobUuid: string): Promise<string | null> {
   return ((data as { job_address: string | null } | null)?.job_address ?? "").trim() || null;
 }
 
-export async function refreshJobScope(orgId: string, remoteId: string, client: Anthropic = new Anthropic()): Promise<ScopeRefreshResult> {
+export async function refreshJobScope(orgId: string, remoteId: string, client: Anthropic = meteredClient("job-scope")): Promise<ScopeRefreshResult> {
   const read = await readJobStoryForSummary(orgId, remoteId);
   if (!read) return { ok: false, reason: "That job isn't in the mirror." };
 

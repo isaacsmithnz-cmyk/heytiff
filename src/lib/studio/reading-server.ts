@@ -1,3 +1,4 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import sharp from "sharp";
@@ -386,7 +387,7 @@ async function ask(image: Buffer, text: string, schema: Json, maxTokens: number,
     started in that time, and goes again only up to its tries (the SDK's own
     retries off, so they don't multiply); without, as the SDK and three goes. */
 export async function askWith(blocks: Block[], text: string, schema: Json, maxTokens: number, wait?: Wait, effort: "high" | "medium" = "high"): Promise<Raw> {
-  client = client ?? new Anthropic();
+  client = client ?? meteredClient("plan-read");
   let tries = 0;
   let room = maxTokens;
   for (;;) {

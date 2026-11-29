@@ -1,5 +1,6 @@
 "use server";
 
+import { meteredClient } from "@/lib/ai/client";
 import Anthropic from "@anthropic-ai/sdk";
 import { auth0 } from "@/lib/auth0";
 import { getDbRole } from "@/lib/permissions-server";
@@ -67,7 +68,7 @@ export async function readOrgCredentialDocument(
   }
 
   try {
-    const client = new Anthropic();
+    const client = meteredClient("credential", { cheapFirst: true });
     const response = await client.messages.create({
       model: MODEL,
       max_tokens: 16000,

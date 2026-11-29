@@ -29,7 +29,7 @@
    translated by the same model that wrote it. The person confirming sees
    the English and can edit it — as they can every other field on the card. */
 
-import Anthropic from "@anthropic-ai/sdk";
+import { meteredClient } from "@/lib/ai/client";
 import { checkEnglish } from "@/lib/lang/english";
 import { RECORD_IN_ENGLISH, RECORD_LANGUAGE } from "@/lib/lang/policy";
 import type { NoteProposal } from "./note-brain";
@@ -213,7 +213,7 @@ async function translate(
   strings: readonly string[],
   request?: { timeout: number; maxRetries: number },
 ): Promise<Map<string, string>> {
-  const client = new Anthropic();
+  const client = meteredClient("note-english", { cheapFirst: true });
   const numbered = strings.map((s, i) => `${i + 1}. ${s}`).join("\n");
 
   const response = await client.messages.create(

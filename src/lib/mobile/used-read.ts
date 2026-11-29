@@ -1,6 +1,6 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 
-import Anthropic from "@anthropic-ai/sdk";
 import { SONNET_FALLBACK } from "@/lib/tiff/sonnet-fallback";
 import { searchWords } from "@/lib/quotes/price-book";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -122,7 +122,7 @@ const PICK_SCHEMA = {
 } as const;
 
 async function ask<T>(system: string, schema: { [key: string]: unknown }, content: string, maxTokens: number): Promise<T | null> {
-  const response = await new Anthropic().beta.messages.create({
+  const response = await meteredClient("used-read", { cheapFirst: true }).beta.messages.create({
     model: MODEL,
     max_tokens: maxTokens,
     ...SONNET_FALLBACK,

@@ -1,5 +1,5 @@
+import { meteredClient } from "@/lib/ai/client";
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
 import { withCache, type Block, type Effort, type ModelCall } from "./model";
 
 /* THE REAL MODEL (model.ts says why it sits behind a door). Only a route
@@ -45,7 +45,7 @@ export const writeUpFirst = () => (process.env.QUOTE_SESSION_WRITE_UP ?? "").tri
    begins, so the page can show them before the round is saved. The reply
    handed back is the same whole message a plain call returns. */
 export function anthropicModel(): ModelCall {
-  const client = new Anthropic();
+  const client = meteredClient("quote-builder");
   return async (req, signal, live) => {
     const r = withCache(req);
     const stream = client.beta.messages.stream(

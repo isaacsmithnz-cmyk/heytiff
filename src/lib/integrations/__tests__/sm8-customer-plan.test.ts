@@ -18,12 +18,12 @@ describe("a customer save's changes", () => {
       ...base,
       company: { uuid: C, name: "Placewood Hotel", address: "2 Placewood Rd" },
       billingAddress: "1 Placewood Rd",
-      contacts: [{ ...jeff, type: "Site Contact" }, kim],
+      contacts: [{ ...jeff, type: "Property Owner" }, kim],
     });
     expect(r.ok && r.changes.map((c) => [c.object, c.op, c.uuid, c.fields])).toEqual([
       ["company", "update", C, { address: "2 Placewood Rd" }],
       ["job", "update", J, { billing_address: "1 Placewood Rd" }],
-      ["jobcontact", "update", P1, { type: "Site Contact" }],
+      ["jobcontact", "update", P1, { type: "Property Owner" }],
     ]);
   });
 

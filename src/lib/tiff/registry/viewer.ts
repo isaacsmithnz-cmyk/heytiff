@@ -15,10 +15,12 @@ import type { Role } from "@/lib/roles-shared";
 import { staffIdFor } from "@/lib/workboard/projects-query";
 import { getSm8Timezone } from "@/lib/workboard/query";
 import { todayInZone } from "@/lib/workboard/dates";
+import { NAME_COLUMNS } from "@/lib/dashboard/tasks-query";
+import { fullNameOf } from "@/lib/staff/name";
 import type { Viewer } from "./types";
 
 export async function viewerForUser(orgId: string, userId: string): Promise<Viewer> {
-  const [membership, staffId, tz] = await Promise.all([
+  const [membership, staffId, tz, card] = await Promise.all([
     supabaseAdmin
       .from("memberships")
       .select("role, permissions")
@@ -27,13 +29,18 @@ export async function viewerForUser(orgId: string, userId: string): Promise<View
       .maybeSingle(),
     staffIdFor(orgId, userId),
     getSm8Timezone(orgId),
+    /* who "me" is (Isaac, 29 November 2026: asked "when am I there next",
+       she answered "if you're not Isaac, you're not booked there yet") */
+    supabaseAdmin.from("staff_profiles").select(NAME_COLUMNS).eq("org_id", orgId).eq("user_id", userId).limit(1).maybeSingle(),
   ]);
+  const name = card.error || !card.data ? null : fullNameOf(card.data as Record<string, unknown>) || null;
   const row = membership.error ? null : (membership.data as { role: Role | null; permissions: unknown } | null);
   const role = row?.role ?? null;
   return {
     orgId,
     userId,
     staffId,
+    name,
     role,
     caps: row ? resolve(role, row.permissions) : new Set(),
     tz,

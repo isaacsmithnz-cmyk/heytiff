@@ -564,7 +564,16 @@ async function sendBooking(
          at the job's first edit and every change since our own bookings) */
       const ours = await lastLandedStatus(orgId, jobUuid, row.id);
       if (ours === "failed") return checkFailed();
-      if (!ours || !sameEditDate(job.editDate, ours)) return done("cancelled", BOOKING_WORDS.row.changed);
+      if (!ours || !sameEditDate(job.editDate, ours)) {
+        /* or one of our own notes, sent seconds before: a note on the job
+           moves its edit time and reads nothing back (29 November 2026, a
+           second walk: "Testy went with someone else, mark 3612 as
+           unsuccessful" sent its note at 23:47:35, and the Unsuccessful it
+           asked for was cancelled "Changed in ServiceM8" over it) */
+        const note = await ourWriteAt(orgId, jobUuid, job.editDate, zone);
+        if (note === "failed") return checkFailed();
+        if (!note) return done("cancelled", BOOKING_WORDS.row.changed);
+      }
     }
     const seen = job;
 
@@ -1355,6 +1364,30 @@ async function lastLandedStatus(orgId: string, jobUuid: string, exceptId: string
   /* the latest that read the job back: a write that couldn't left none */
   const prior = ((data ?? []) as { id: string; landed_edit_date: string | null }[]).find((r) => r.id !== exceptId && r.landed_edit_date);
   return prior?.landed_edit_date ?? null;
+}
+
+/** How near our own write's send must be to the job's edit time to be the
+    write that made it: SM8 stamps the edit as the POST lands, and our
+    sent_at is written as it returns. */
+const OWN_EDIT_MS = 10_000;
+
+/** Whether one of our own writes on this job that went (a note, a
+    contact, anything) was sent at the job's edit time, on the account's
+    clock, give or take OWN_EDIT_MS. "failed" when it couldn't be read. */
+async function ourWriteAt(orgId: string, jobUuid: string, editDate: string | null, zone: string): Promise<boolean | "failed"> {
+  const edit = wallInstant(editDate, zone, "earliest");
+  if (edit === null) return false;
+  const { data, error } = await supabaseAdmin
+    .from(TABLE)
+    .select("id")
+    .in("sm8_job_uuid", spellings(jobUuid))
+    .eq("org_id", orgId)
+    .eq("status", "sent")
+    .gte("sent_at", new Date(edit - OWN_EDIT_MS).toISOString())
+    .lte("sent_at", new Date(edit + OWN_EDIT_MS).toISOString())
+    .limit(1);
+  if (error) return "failed";
+  return ((data ?? []) as unknown[]).length > 0;
 }
 
 /** The job's fields a change to Work Order may move, logged and never

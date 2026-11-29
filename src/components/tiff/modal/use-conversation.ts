@@ -35,7 +35,7 @@ import { filesNothing } from "@/lib/workboard/note-draft";
 import type { NoteDoor, NoteDoorKind } from "@/lib/workboard/note-applied";
 import { KEPT_AS_SAID, WHICH_JOB, earlierTurns, type EarlierTurn, type TiffRoom, type WhoAsk } from "@/lib/workboard/note-turns";
 import { notedLine } from "@/lib/calendar/line";
-import { askLine, calendarRows, lastTiff, planView, saidBeforeAsking, tiffSince, withVariationCards, type PlanRowView } from "./plan-view";
+import { askLine, calendarRows, filedSaid, lastTiff, planView, tiffSince, withVariationCards, type PlanRowView } from "./plan-view";
 import { quietLimit } from "./quiet";
 import { openRecordByName, type OpenResult } from "@/app/actions/tiff-open";
 import { addQuickPriceToQuote, type AddQuickResult } from "@/app/actions/quick-price";
@@ -452,7 +452,7 @@ export function useConversation({
       const rows = withVariationCards(planView(n.proposal, n.staff, false).filter((row) => !gone.has(row.key)), res.variations);
       return settle(() => {
         /* what she filed, said once: the question she ends on is the ask's */
-        const filedLine = res.ask ? saidBeforeAsking(res.turns, res.ask.question) : lastTiff(res.turns) || "Done.";
+        const filedLine = res.ask ? filedSaid(res.turns, res.ask.question) : filedSaid(res.turns) || "Done.";
         if (filedLine || !res.ask)
           tiffSays(filedLine, "filed", {
             rows,

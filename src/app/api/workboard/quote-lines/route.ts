@@ -26,7 +26,7 @@ import { quoteStamp } from "@/lib/quotes/review";
 import { answerReview, applyReviewFixes, runReview } from "@/lib/quotes/review-server";
 import { changesWithoutMoney, lineWithoutMoney, patchWithoutMoney } from "@/lib/quotes/money-hidden";
 import { choiceOp } from "@/lib/quotes/choices-server";
-import { choicesView } from "@/lib/quotes/choices";
+import { approvalTimes, choicesView } from "@/lib/quotes/choices";
 
 /* A quote's kept lines (the engine rebuild, slices 2.1–2.3): read them with
    their history and who made each change, and change them one at a time.
@@ -155,7 +155,8 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     /* the proposal's words, whether an approval of them still stands, and
        the business's notes and payment terms it's set from (7.1) */
     proposal: byHand.proposal,
-    approved: byHand.proposal ? approvalStands(byHand.proposal, lines.map((l) => l.updatedAt)) : false,
+    /* a swap made while it stood, to what the customer ticked, leaves it standing (approvalTimes) */
+    approved: byHand.proposal ? approvalStands(byHand.proposal, approvalTimes(lines, byHand.choices)) : false,
     /* Tiff's check before it's marked ready to send, and the quote's
        fingerprint now: a check made of anything else is run again (review.ts) */
     review: money && byHand.review ? withAsks(byHand.review, asks) : null,

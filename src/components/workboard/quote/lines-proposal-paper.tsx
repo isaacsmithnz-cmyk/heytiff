@@ -5,6 +5,7 @@ import { Letterhead } from "@/components/org/letterhead";
 import { useOrgBrand } from "@/components/studio/summary/use-org-brand";
 import type { OrgBrand } from "@/lib/org/brand";
 import { capacityOf } from "@/lib/quotes/brands";
+import type { ChoiceNames } from "@/lib/quotes/choices";
 import { againstFirst, type QuoteLine } from "@/lib/quotes/lines";
 import { proposalOf, stageAmounts, type LinesProposal } from "@/lib/quotes/lines-proposal";
 import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset, type PaymentStage } from "@/lib/quotes/payment";
@@ -21,8 +22,9 @@ import { Typed, TypedList } from "./typed";
 
    Option by option, price last: each option's summary, the work by area,
    what's included, its equipment (the unit lines, a change from option 1
-   tagged), then its price; then the choice, what isn't included, payment by
-   stage with each option's amount, the business's notes, and the sign-off.
+   tagged), the customer's choices on it, then its price; then the choice,
+   what isn't included, payment by stage with each option's amount, the
+   business's notes, and the sign-off.
 
    The words are the quote's own (lines-proposal.ts), each block edited in
    place; every figure is the lines', read as the paper is drawn. */
@@ -34,6 +36,9 @@ type Props = {
       pack or the price book (fit-server.ts coolingOf), by line id */
   coolKw?: Readonly<Record<string, number>> | null;
   price: QuotePrice | null | undefined;
+  /** the customer's choices, by name (choices.ts): what each does to the
+      price comes with the price, as `price.choices` */
+  choices?: readonly ChoiceNames[] | null;
   optionNames: string[];
   noteLibrary: QuoteNote[];
   paymentTerms: Record<PaymentPreset, { label: string; stages: PaymentStage[] }> | null;
@@ -81,6 +86,10 @@ function Editable({ label, editing, onEdit, children, editor, readOnly = false }
 
 const quiet = (words: string) => <p className="lp-none">{words}</p>;
 
+/** What an alternative out of the price does to it, as the paper says
+    money: "+$419.10", "−$1,899.50". */
+const altFigure = (cents: number | undefined) => (cents == null ? "" : cents > 0 ? `+${fmtAud(cents)}` : cents < 0 ? `−${fmtAud(-cents)}` : "No change");
+
 export function LinesProposalPaper(props: Props) {
   const { lines, price, busy, onSave } = props;
   const ro = !!props.readOnly;
@@ -114,6 +123,11 @@ export function LinesProposalPaper(props: Props) {
   const setOption = (i: number, change: Partial<LinesProposal["options"][number]>) =>
     save({ options: Array.from({ length: options }, (_, j) => (j === i ? { ...optionWords(j), ...change } : optionWords(j))) });
   const nameOf = (i: number) => props.optionNames[i] || priced[i]?.name || `Option ${i + 1}`;
+  const choices = props.choices ?? [];
+  const diffs = price && price.ok ? (price.choices?.diffs ?? null) : null;
+  /* one option and its own choices: what the customer picks is in those,
+     and a table to choose one option of one says nothing */
+  const choiceTable = options > 1 || !choices.some((c) => c.option === 0);
   const terms = props.paymentTerms ?? PAYMENT_PRESETS;
   const photosKnown = props.photos != null;
   const photoUrl: PhotoUrl = (id) => props.photos?.find((ph) => ph.id === id)?.url ?? null;
@@ -244,6 +258,43 @@ export function LinesProposalPaper(props: Props) {
                 </tbody>
               </table>
             )}
+            {choices.some((c) => c.option === i) && (
+              /* THE CUSTOMER'S CHOICES (Isaac, 29 November 2026: "Yes, build
+                 it" to the Proposal board): each choice a small label over
+                 its alternatives, the one in the price ticked and Included,
+                 each other what it adds or takes off, ex GST. Drawn, never
+                 pressed: a price changes only in Breakdown (decision 4) */
+              <section
+                className="lp-chs"
+                aria-label={`Option ${i + 1}'s choices`}
+                /* the panel's Customer picks brings them into view, with no table of options to edit */
+                data-block={choiceTable ? `choices-${i}` : "choice"}
+              >
+                <h4 className="lp-oh">Your choices</h4>
+                {choices
+                  .filter((c) => c.option === i)
+                  .map((c) => (
+                    <div key={c.key} className="lp-chg" role="group" aria-label={c.name}>
+                      <b>{c.name}</b>
+                      <ul>
+                        {c.alts.map((a, j) => (
+                          <li key={j} className={j === c.inPrice ? "on" : undefined}>
+                            <i className={j === c.inPrice ? "lp-tick on" : "lp-tick"} aria-hidden="true" />
+                            <span>{a.name}</span>
+                            <em>{j === c.inPrice ? "Included" : altFigure(diffs?.[c.key]?.[j])}</em>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                <div className="lp-chtot">
+                  <span>Your total, as ticked</span>
+                  <b>
+                    {o ? fmtAud(o.build.exGstCents) : "–"} <small>+ GST</small>
+                  </b>
+                </div>
+              </section>
+            )}
             <footer className="lp-price">
               <span>{`Option ${i + 1}`}</span>
               <b>
@@ -255,52 +306,54 @@ export function LinesProposalPaper(props: Props) {
         );
       })}
 
-      <section className={`lp-sec${spotted("choice")}`} aria-label="Your choice" data-block="choice">
-        <Editable
-          readOnly={ro}
-          label="how the client chooses"
-          editing={editing === "choice"}
-          onEdit={() => setEditing("choice")}
-          editor={
-            <div className="lp-box">
-              <select className="wb2-fi" value={p.choice} aria-label="How the client chooses" onChange={(e) => save({ choice: e.target.value === "any" ? "any" : "one" })}>
-                <option value="one">They choose one option</option>
-                <option value="any">They tick any they want</option>
-              </select>
-            </div>
-          }
-        >
-          <h3 className="lp-ph">
-            Your choice <span>{p.choice === "any" ? "Tick any you want" : "Choose one"}</span>
-          </h3>
-        </Editable>
-        <table className="lp-table">
-          <thead>
-            <tr>
-              <th aria-label="Pick" />
-              <th>Option</th>
-              <th className="r">Ex GST</th>
-              <th className="r">GST</th>
-              <th className="r">Inc GST</th>
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: options }, (_, i) => (
-              <tr key={i}>
-                <td>
-                  <i className={p.choice === "any" ? "lp-pick tick" : "lp-pick"} aria-hidden="true" />
-                </td>
-                <td>{`${i + 1}. ${nameOf(i)}`}</td>
-                <td className="r">{priced[i] ? fmtAud(priced[i]!.build.exGstCents) : "–"}</td>
-                <td className="r">{priced[i] ? fmtAud(priced[i]!.build.gstCents) : "–"}</td>
-                <td className="r">
-                  <b>{priced[i] ? fmtAud(priced[i]!.build.incGstCents) : "–"}</b>
-                </td>
+      {choiceTable && (
+        <section className={`lp-sec${spotted("choice")}`} aria-label="Your choice" data-block="choice">
+          <Editable
+            readOnly={ro}
+            label="how the client chooses"
+            editing={editing === "choice"}
+            onEdit={() => setEditing("choice")}
+            editor={
+              <div className="lp-box">
+                <select className="wb2-fi" value={p.choice} aria-label="How the client chooses" onChange={(e) => save({ choice: e.target.value === "any" ? "any" : "one" })}>
+                  <option value="one">They choose one option</option>
+                  <option value="any">They tick any they want</option>
+                </select>
+              </div>
+            }
+          >
+            <h3 className="lp-ph">
+              Your choice <span>{p.choice === "any" ? "Tick any you want" : "Choose one"}</span>
+            </h3>
+          </Editable>
+          <table className="lp-table">
+            <thead>
+              <tr>
+                <th aria-label="Pick" />
+                <th>Option</th>
+                <th className="r">Ex GST</th>
+                <th className="r">GST</th>
+                <th className="r">Inc GST</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+            </thead>
+            <tbody>
+              {Array.from({ length: options }, (_, i) => (
+                <tr key={i}>
+                  <td>
+                    <i className={p.choice === "any" ? "lp-pick tick" : "lp-pick"} aria-hidden="true" />
+                  </td>
+                  <td>{`${i + 1}. ${nameOf(i)}`}</td>
+                  <td className="r">{priced[i] ? fmtAud(priced[i]!.build.exGstCents) : "–"}</td>
+                  <td className="r">{priced[i] ? fmtAud(priced[i]!.build.gstCents) : "–"}</td>
+                  <td className="r">
+                    <b>{priced[i] ? fmtAud(priced[i]!.build.incGstCents) : "–"}</b>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className={`lp-sec${spotted("notIncluded")}`} aria-label="Not included" data-block="notIncluded">
         <h3 className="lp-ph">Not included</h3>

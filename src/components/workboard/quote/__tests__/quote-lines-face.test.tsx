@@ -1687,7 +1687,7 @@ describe("the customer's choices", () => {
       { name: "16 kW", lines: ["Ducted indoor, 16 kW"] },
     ],
   };
-  const withChoices: QuotePrice = { ...price, ok: true, options: price.ok ? price.options : [], chargeOutCents: 14000, choices: { diffs: { [KEY]: [0, 41900] }, ranges: { 0: { lowCents: 133500, highCents: 175500, every: true } } } };
+  const withChoices: QuotePrice = { ...price, ok: true, options: price.ok ? price.options : [], chargeOutCents: 14000, choices: { diffs: { [KEY]: [0, 41900] }, ranges: { 0: { lowCents: 133500, highCents: 175500, every: true, low: { [KEY]: 0 }, high: { [KEY]: 1 }, lowBuyCents: 106750 } } } };
   const answering = (choices: unknown[], lines: QuoteLine[]) => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn(async (url: string, init?: { body?: string }) => {
       if (init?.body) posted.push(JSON.parse(init.body));
@@ -1800,6 +1800,26 @@ describe("the customer's choices", () => {
     });
     expect(posted).toContainEqual({ job: "job-3377", op: "choice-name", key: KEY, alt: 1, altName: "16 kW", name: "16 kW, PEA-M160" });
     expect(posted).toContainEqual({ job: "job-3377", op: "choice-lines", key: KEY, lineIds: ["l1", "l2"] });
+  });
+
+  /* Isaac, 29 November 2026: the office puts in the price what the customer
+     ticked, then presses Customer accepted, which says what it accepts */
+  it("says under Customer accepted, and beside it in the head's Actions, the option as built", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => ({ ...view([sized]), approved: true, proposal: null, choices: [unitSize] }) }));
+    const onStage = jest.fn();
+    render(<QuoteLinesFace job="job-3377" price={{ ...withChoices, options: pricedWhole.ok ? pricedWhole.options : [] }} onPriced={jest.fn()} onStage={onStage} />);
+    const group = within(await screen.findByRole("group", { name: "The next step" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer accepted"]);
+    expect(group.getByText("As built: 14 kW")).toBeInTheDocument();
+  });
+
+  it("says it in the head's Actions while Send to ServiceM8 is the panel's step", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => ({ ...view([sized]), approved: true, proposal: null, choices: [unitSize] }) }));
+    const onStage = jest.fn();
+    const sendQuote = () => <button type="button">Send to ServiceM8</button>;
+    render(<QuoteLinesFace job="job-3377" price={{ ...withChoices, options: pricedWhole.ok ? pricedWhole.options : [] }} onPriced={jest.fn()} onStage={onStage} sendQuote={sendQuote} />);
+    expect(await within(await screen.findByRole("group", { name: "The next step" })).findByRole("button", { name: "Send to ServiceM8" })).toBeInTheDocument();
+    await waitFor(() => expect(headActs(onStage)).toContainEqual({ key: "accept", label: "Customer accepted", hint: "As built: 14 kW" }));
   });
 
   it("shows a tech no choices: they're priced", async () => {

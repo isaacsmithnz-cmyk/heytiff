@@ -3,6 +3,7 @@ import { optionHeading, type ProposalDraft } from "./proposal";
 import { areasText, listText, plainWords, type LinesProposal } from "./lines-proposal";
 import { namedByRole } from "./unit-name";
 import { billsForIt } from "./sm8-quote-brief";
+import type { ChoiceNames, ChoicesPrice } from "./choices";
 
 /* THE ACCEPTED QUOTE, AS SERVICEM8 WILL HOLD IT (Isaac, 2026-10-05: "if a
    quote is accepted, then it can turn that into the work order for service
@@ -94,6 +95,85 @@ const SENDABLE = ["Quote", "Work Order"];
 /** The approved proposal's words, as far as ServiceM8 is sent them. */
 export type ProposalWords = Pick<LinesProposal, "title" | "intro" | "options" | "notIncluded" | "payment">;
 
+/* THE CUSTOMER'S CHOICES, IN PLAIN WORDS (Isaac, 29 November 2026: "maybe
+   just have a way to write the options out in plain text. provide lowest
+   price for as per quote"). ServiceM8 holds plain text and one line a
+   price, so a quote with choices goes as its lowest way of picking, named
+   ("As Per Quote, from: 14 kW, bar grilles"), and the quote's description
+   writes each choice out under its option's scope, each alternative said
+   against that choice's own in the from price. Once it's accepted, the rows
+   are what the customer picked, and the description says which. */
+
+/** The customer's choices, as a send reads them: each one's words, and
+    what each does to its option's price (choices.ts priceChoices). */
+export type SendChoices = { list: readonly ChoiceNames[]; price?: ChoicesPrice | null };
+
+/** Money as ServiceM8's text says it: cents, and the thousands. */
+const money = (cents: number) => {
+  const c = Math.round(Math.abs(cents));
+  return `$${Math.floor(c / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${String(c % 100).padStart(2, "0")}`;
+};
+
+const choicesOn = (choices: SendChoices | null | undefined, i: number) => (choices?.list ?? []).filter((c) => c.option === i && c.alts.length > 0);
+
+/** A choice's name as it's said mid-sentence: "Unit size" is "unit size",
+    an "AC brand" stays as it's written. */
+const midSentence = (name: string) => (/^[A-Z][A-Z]/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1));
+
+/** A way of picking, in its alternatives' names: "14 kW, bar grilles". */
+const pickWords = (list: readonly ChoiceNames[], picks: Readonly<Record<string, number>>) =>
+  list
+    .map((c) => c.alts[picks[c.key] ?? c.inPrice]?.name ?? "")
+    .filter(Boolean)
+    .join(", ");
+
+/** Option `i`'s choices written out, ex GST, each alternative against that
+    choice's own in the from price, then from what to what; "" with none. */
+export function choicesText(choices: SendChoices | null | undefined, i: number): string {
+  const list = choicesOn(choices, i);
+  if (list.length === 0) return "";
+  const range = choices?.price?.ranges[i];
+  const rows = list.flatMap((c) => {
+    const d = choices?.price?.diffs[c.key];
+    const base = range?.low[c.key] ?? c.inPrice;
+    const said = (j: number) => {
+      if (!d || d[j] == null || d[base] == null) return "";
+      if (j === base) return ": in the from price";
+      const by = d[j]! - d[base]!;
+      return by > 0 ? `: add ${money(by)}` : by < 0 ? `: take off ${money(by)}` : ": the same price";
+    };
+    return [`${c.name}, pick one:`, ...c.alts.map((a, j) => `- ${a.name}${said(j)}`)];
+  });
+  const span =
+    range && range.highCents !== range.lowCents ? `From ${money(range.lowCents)} (${pickWords(list, range.low)}) to ${money(range.highCents)} (${pickWords(list, range.high)}).` : "";
+  return [["Your choices, ex GST", ...rows].join("\n"), span].filter(Boolean).join("\n\n");
+}
+
+/** The choices an option's summary names: "Choices: unit size, vents."; "" with none. */
+export const choicesNamed = (choices: SendChoices | null | undefined, i: number): string => {
+  const list = choicesOn(choices, i);
+  return list.length ? `Choices: ${list.map((c) => midSentence(c.name)).join(", ")}.` : "";
+};
+
+/** What the customer picked, once it's accepted: the rows are the build as
+    they ticked it, and this says which; "" with none. */
+export function asChosenText(choices: SendChoices | null | undefined, i: number): string {
+  const list = choicesOn(choices, i);
+  if (list.length === 0) return "";
+  return ["As chosen:", ...list.map((c) => `- ${c.name}: ${c.alts[c.inPrice]?.name ?? ""}`)].join("\n");
+}
+
+/** An option's line sent as a quote, with choices: at its lowest way of
+    picking, said in its words; null with none, or none priced. */
+function fromLine(choices: SendChoices | null | undefined, i: number): { words: string; exGstCents: number; buyCents: number } | null {
+  const list = choicesOn(choices, i);
+  const range = choices?.price?.ranges[i];
+  if (list.length === 0 || !range) return null;
+  return { words: pickWords(list, range.low), exGstCents: range.lowCents, buyCents: range.lowBuyCents };
+}
+
 /** An option's scope as ServiceM8 holds it: the approved proposal's words
     for it where there is one (its summary, the work by area, what's
     included), else the draft's lines. 3446, 2026-10-21: the approved
@@ -113,10 +193,11 @@ const scopeOf = (draft: ProposalDraft, i: number, proposal?: ProposalWords | nul
     proposal's title and introduction, each option's scope, what isn't
     included and the payment stages; the options' scopes alone with no
     proposal. */
-export function quoteDescription(draft: ProposalDraft, indices: readonly number[], formatted?: ProposalWords | null): string {
+export function quoteDescription(draft: ProposalDraft, indices: readonly number[], formatted?: ProposalWords | null, choices?: SendChoices | null): string {
   /* ServiceM8 holds plain words: the proposal's formatting stays on the paper */
   const proposal = formatted ? plainWords(formatted) : formatted;
-  const scopes = indices.map((i) => scopeOf(draft, i, proposal));
+  /* each option's scope, then its choices written out */
+  const scopes = indices.map((i) => [scopeOf(draft, i, proposal), choicesText(choices, i)].filter(Boolean).join("\n\n"));
   if (!proposal) return scopes.join("\n\n");
   const pay = proposal.payment.stages.map((s) => `- ${s.when}${s.percent != null ? `: ${s.percent}%` : ""}`);
   return [
@@ -137,12 +218,13 @@ export function quoteDescription(draft: ProposalDraft, indices: readonly number[
     2026: "Job description is a summary. Quote description is the full
     proposal"). The introduction is left out: it's a letter to the
     customer ("Hi Josh, …"), not what the job is. */
-export function quoteSummary(draft: ProposalDraft, indices: readonly number[], formatted?: ProposalWords | null): string {
+export function quoteSummary(draft: ProposalDraft, indices: readonly number[], formatted?: ProposalWords | null, choices?: SendChoices | null): string {
   const proposal = formatted ? plainWords(formatted) : formatted;
   const several = indices.length > 1;
-  if (!proposal) return indices.map((i) => optionHeading(draft, i)).join("\n");
+  if (!proposal) return indices.map((i) => [optionHeading(draft, i), choicesNamed(choices, i)].filter(Boolean).join("\n")).join("\n");
   const options = indices.map((i) => {
-    const summary = proposal.options[i]?.summary ?? "";
+    /* "… 5 zones. Choices: unit size, vents." */
+    const summary = [proposal.options[i]?.summary ?? "", choicesNamed(choices, i)].filter(Boolean).join(" ");
     return several ? [optionHeading(draft, i), summary].filter(Boolean).join("\n") : summary;
   });
   return [proposal.title, ...options].filter(Boolean).join("\n\n");
@@ -198,6 +280,8 @@ export function sendPlan(input: {
   proposal?: ProposalWords | null;
   /** the business's As Per Quote item (asPerQuoteItem) */
   asPerQuote?: string | null;
+  /** the customer's choices: the rows are what they ticked, and the scope says which */
+  choices?: SendChoices | null;
 }): SendPlan {
   const { draft, accepted, showLines, job } = input;
   if (accepted.length === 0) return { ok: false, why: NONE_ACCEPTED };
@@ -215,7 +299,7 @@ export function sendPlan(input: {
   return {
     ok: true,
     status: status === "Quote" ? { from: "Quote", to: "Work Order" } : null,
-    workDone: accepted.map((a) => scopeOf(draft, a.index, input.proposal)).join("\n\n"),
+    workDone: accepted.map((a) => [scopeOf(draft, a.index, input.proposal), asChosenText(input.choices, a.index)].filter(Boolean).join("\n\n")).join("\n\n"),
     lines: accepted.flatMap((a) => optionLines(draft, a.index, a.build, showLines, input.asPerQuote)),
     remove: kept(input.existing),
     taxRateUuid: input.taxRateUuid,
@@ -251,6 +335,8 @@ export function sendAsQuotePlan(input: {
   proposal?: ProposalWords | null;
   /** the business's As Per Quote item (asPerQuoteItem) */
   asPerQuote?: string | null;
+  /** the customer's choices: an option with some goes at its lowest */
+  choices?: SendChoices | null;
 }): SendPlan {
   const { draft, options, job } = input;
   if (!input.approved) return { ok: false, why: NOT_APPROVED };
@@ -262,21 +348,23 @@ export function sendAsQuotePlan(input: {
   if (left > 0) return { ok: false, why: `${left} still to price: ServiceM8 must get the whole quote.` };
   if (!input.taxRateUuid) return { ok: false, why: "No tax rate to put the lines on: ServiceM8 has none on this business's lines yet." };
   const one = options.length === 1;
+  const lines = options.map((o): SendLine => {
+    const name = one ? "As Per Quote" : `${optionHeading(draft, o.index)}, as per quote`;
+    /* with the customer's choices, its lowest: "As Per Quote, from: 14 kW, bar grilles" */
+    const from = fromLine(input.choices, o.index);
+    return from
+      ? { name: `${name}, from: ${from.words}`, quantity: 1, unitPriceCents: from.exGstCents, unitCostCents: from.buyCents, ...onItem(input.asPerQuote) }
+      : { name, quantity: 1, unitPriceCents: o.build.exGstCents, unitCostCents: o.build.buyCents, ...onItem(input.asPerQuote) };
+  });
   return {
     ok: true,
     status: status === "Work Order" ? { from: "Work Order", to: "Quote" } : null,
-    workDone: quoteDescription(draft, options.map((o) => o.index), input.proposal),
-    jobDescription: quoteSummary(draft, options.map((o) => o.index), input.proposal),
-    lines: options.map((o) => ({
-      name: one ? "As Per Quote" : `${optionHeading(draft, o.index)}, as per quote`,
-      quantity: 1,
-      unitPriceCents: o.build.exGstCents,
-      unitCostCents: o.build.buyCents,
-      ...onItem(input.asPerQuote),
-    })),
+    workDone: quoteDescription(draft, options.map((o) => o.index), input.proposal, input.choices),
+    jobDescription: quoteSummary(draft, options.map((o) => o.index), input.proposal, input.choices),
+    lines,
     remove: kept(input.existing),
     taxRateUuid: input.taxRateUuid,
-    exGstCents: options.reduce((s, o) => s + o.build.exGstCents, 0),
+    exGstCents: lines.reduce((s, l) => s + l.unitPriceCents, 0),
   };
 }
 

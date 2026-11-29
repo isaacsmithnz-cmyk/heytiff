@@ -80,7 +80,7 @@ export type QuoteStage = {
   good?: boolean;
   undo?: (() => void) | null;
   /** what moved off the panel's one-button foot, for the head's Actions */
-  actions?: { key: string; label: string }[];
+  actions?: { key: string; label: string; hint?: string }[];
   act?: (key: string) => void;
 };
 
@@ -949,7 +949,8 @@ export function QuoteLinesFace({
       <section className="qx-sec" aria-label="The proposal's choices">
         <h2 className="qx-head">The proposal</h2>
         <div className="qx-card qx-rows">
-          {paperRow("choice", "Customer picks", words.choice === "any" ? "Any they want" : "One option")}
+          {/* one option with its own choices: those are what the customer picks, and the row brings them into view */}
+          {paperRow("choice", "Customer picks", options === 1 && allChoices.some((c) => c.option === 0) ? "Their choices" : words.choice === "any" ? "Any they want" : "One option")}
           {paperRow("payment", "Payment", (view?.paymentTerms ?? PAYMENT_PRESETS)[words.payment.preset]?.label ?? "")}
           {paperRow("notes", "Notes", notesOn === 0 ? "None" : `${notesOn} ${notesOn === 1 ? "note" : "notes"}`)}
         </div>
@@ -1005,6 +1006,8 @@ export function QuoteLinesFace({
         }).moved
       : [];
   const movedLabel: Record<Moved, string> = { accept: acceptWords, update: "Update quote" };
+  /* Customer accepted, from the head, says what it accepts where the option has choices */
+  const movedHint: Partial<Record<Moved, string>> = asBuilt ? { accept: `As built: ${asBuilt}` } : {};
   const moveAct = useRef<(key: string) => void>(() => undefined);
   useEffect(() => {
     moveAct.current = (key) => {
@@ -1016,14 +1019,14 @@ export function QuoteLinesFace({
   /* where it's up to, and no title: the proposal's title is written to the
      customer ("Air conditioning for your apartment…"), and the head beside
      the client's name says plain facts (Isaac, 20 November 2026, bug 57) */
-  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}` : "";
+  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}|${asBuilt}` : "";
   const tellStage = useEffectEvent(() =>
     onStage?.(
       stage
         ? {
             ...stage,
             undo: undoable ? () => void acceptNow.current() : null,
-            actions: moved.map((k) => ({ key: k, label: movedLabel[k] })),
+            actions: moved.map((k) => ({ key: k, label: movedLabel[k], ...(movedHint[k] ? { hint: movedHint[k] } : {}) })),
             act: (key) => moveAct.current(key),
           }
         : null,
@@ -1107,6 +1110,7 @@ export function QuoteLinesFace({
         options={options}
         at={at}
         accepted={accepted.includes(at)}
+        asBuilt={asBuilt}
         sent={!!sentAt}
         onApprove={() => void (variation ? markVariation("variation-approve", variation.option, true) : act({ op: "approve" }))}
         onUpdate={() => setUpdating("")}
@@ -1214,6 +1218,7 @@ export function QuoteLinesFace({
                     lines={all.filter((l) => !(view?.variations ?? []).some((v) => v.option === l.optionIndex))}
                     coolKw={view?.coolKw ?? null}
                     price={price}
+                    choices={view?.choices ?? null}
                     optionNames={view?.optionNames ?? []}
                     noteLibrary={view?.noteLibrary ?? []}
                     paymentTerms={view?.paymentTerms ?? null}

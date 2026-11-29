@@ -14,6 +14,7 @@ import { Icon } from "@/components/shell/icon";
 import { WindowsContext } from "@/components/records/records-context";
 import { jobPageHref } from "@/lib/shell/links";
 import { mintPressId } from "@/lib/workboard/press-id";
+import { wordsMatch } from "@/lib/workboard/work-search";
 import { bookJobIn, readBookInContext, takeBackBooking } from "@/app/actions/booking-sm8";
 import { loadSchedulePanel } from "@/app/actions/schedule-panel";
 import type { TeamDay } from "@/lib/schedule/month-team";
@@ -1211,7 +1212,7 @@ function JobsPanel({
   const all = useMemo(() => jobs ?? [], [jobs]);
   const byUuid = useMemo(() => new Map(all.map((j) => [j.uuid.toLowerCase(), j])), [all]);
   const list = useMemo(() => {
-    const words = q.trim().toLowerCase();
+    const words = q.trim();
     let base: PanelJob[];
     if (tab === "recent") {
       base = (host?.recent ?? [])
@@ -1219,7 +1220,7 @@ function JobsPanel({
         .map((r) => byUuid.get(r.ref.id.toLowerCase()))
         .filter((j): j is PanelJob => !!j);
     } else base = tab === "book" ? all.filter((j) => j.toBook) : all;
-    return (words ? base.filter((j) => j.words.toLowerCase().includes(words)) : base).slice(0, SHOWN);
+    return (words ? base.filter((j) => wordsMatch(j.words, words)) : base).slice(0, SHOWN);
   }, [tab, q, all, host?.recent, byUuid]);
 
   return (

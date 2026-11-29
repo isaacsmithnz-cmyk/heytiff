@@ -36,6 +36,7 @@ import {
   type AllJobsMirrorJob,
 } from "./all-jobs";
 import { plusDays } from "./dates";
+import { wordsMatch } from "./work-search";
 import { jobHue } from "./job-hue";
 import { quoteWorklist, type QuoteItem } from "./quote-worklist";
 
@@ -596,9 +597,7 @@ export function matchesWho(row: JobsListRow, who: string): boolean {
 
 /** Every typed word has to land, taken literally (work-search's rule). */
 export function matchesSearch(row: JobsListRow, q: string): boolean {
-  const needle = q.trim().toLowerCase();
-  if (!needle) return true;
-  return needle.split(/\s+/).every((word) => row.words.includes(word));
+  return wordsMatch(row.words, q);
 }
 
 /** The rows a view shows, for this person and this search. */

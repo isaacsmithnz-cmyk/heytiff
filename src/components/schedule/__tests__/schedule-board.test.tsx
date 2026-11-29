@@ -138,6 +138,20 @@ describe("Jobs, to drag", () => {
     await userEvent.type(within(box).getByRole("textbox", { name: "Find a job, client or site" }), "nothing like it");
     expect(within(jobs).getByText("No job matches that.")).toBeInTheDocument();
   });
+
+  /* bug 133 (Isaac, 27 November 2026: "whats going on with search?"): the
+     search took what was typed as one piece, so a town before the client
+     found nothing. Each word lands anywhere, in any order, as the Jobs
+     list's search does. */
+  it("(F) finds a job by each word typed, in any order, on every tab", async () => {
+    render(<ScheduleBoard data={page()} />);
+    const jobs = screen.getByRole("complementary", { name: "Jobs" });
+    await waitFor(() => within(jobs).getByRole("button", { name: /QRS Build/ }));
+    await userEvent.click(within(jobs).getByRole("radio", { name: "All" }));
+    await userEvent.type(within(jobs).getByRole("textbox", { name: "Find a job, client or site" }), "Fakesford qrs 3450");
+    expect(within(jobs).getByRole("button", { name: /QRS Build/ })).toBeInTheDocument();
+    expect(within(jobs).queryByText("No job matches that.")).toBeNull();
+  });
 });
 
 /* Block out time (Isaac, 6 November 2026, "Build it" on option B): a block

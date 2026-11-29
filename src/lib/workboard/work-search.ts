@@ -18,3 +18,13 @@ const JOB_LEAD = /^(?:jobs?(?=[\s#\d]|$)\s*(?:(?:number|no\.?)(?=[\s#\d]|$)\s*)?
 export function jobSearchTerm(query: string): string {
   return query.trim().replace(JOB_LEAD, "").trim();
 }
+
+/** Every typed word lands somewhere in these words, in any order and taken
+    literally: "urunga smith" finds Smith's job in Urunga. The Jobs list's
+    search and the Schedule's Jobs panel ask the same way (bug 133). */
+export function wordsMatch(words: string, q: string): boolean {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return true;
+  const hay = words.toLowerCase();
+  return needle.split(/\s+/).every((word) => hay.includes(word));
+}

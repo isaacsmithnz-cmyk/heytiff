@@ -44,10 +44,13 @@ export type JobsListData = {
       asked for (the Schedule's Jobs panel says it under each job; Isaac, 27
       November 2026), so the Jobs page sends none */
   about?: Record<string, string>;
+  /** ServiceM8 job uuid → its written address on one line: only where it
+      was asked for (the Schedule's Jobs panel searches it, bug 133) */
+  addresses?: Record<string, string>;
 };
 
 
-export async function loadJobsList(opts: { about?: boolean } = {}): Promise<JobsListData | null> {
+export async function loadJobsList(opts: { about?: boolean; address?: boolean } = {}): Promise<JobsListData | null> {
   const session = await auth0.getSession();
   const orgId = session?.orgId as string | undefined;
   if (!orgId) return null;
@@ -72,7 +75,7 @@ export async function loadJobsList(opts: { about?: boolean } = {}): Promise<Jobs
   const [board, projectsBoard, allJobs, sync, ready, stars] = await Promise.all([
     loadMaintenanceBoard(orgId, today),
     loadProjectsBoard(orgId, today, { includeMoney: false }),
-    connected ? loadAllJobs(orgId, today, { includeMoney: moneyVisible, crew: true }) : Promise.resolve(EMPTY_ALL_JOBS),
+    connected ? loadAllJobs(orgId, today, { includeMoney: moneyVisible, crew: true, address: opts.address }) : Promise.resolve(EMPTY_ALL_JOBS),
     connected ? listSm8SyncStatus(orgId) : Promise.resolve(null),
     connected ? readReadyToSend(orgId, zone) : Promise.resolve({}),
     connected && userId ? readStars({ orgId, userId }, 500).catch(() => []) : Promise.resolve([]),
@@ -143,6 +146,7 @@ export async function loadJobsList(opts: { about?: boolean } = {}): Promise<Jobs
     syncing: connected && !(sync?.objects.find((o) => o.object === "jobs")?.backfillDone ?? false),
     truncated: allJobs.truncated,
     ...(stars.length ? { starred: stars.map((s) => s.job) } : {}),
+    ...(opts.address && allJobs.addresses ? { addresses: allJobs.addresses } : {}),
     ...(opts.about ? { about: Object.fromEntries(allJobs.jobs.filter((j) => j.description?.trim()).map((j) => [j.remoteId, j.description!.trim()])) } : {}),
   };
 }

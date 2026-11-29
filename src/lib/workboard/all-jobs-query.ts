@@ -89,6 +89,10 @@ export type AllJobsData = {
   crew?: Record<string, string[]>;
   /** Asked for with `crew`: the day each work order was won, by job uuid. */
   wonOn?: Record<string, string>;
+  /** Asked for with `address`: each job's written address on one line, by
+      job uuid, where it has one (the Schedule's Jobs panel searches it, as
+      ⌘K does; bug 133) */
+  addresses?: Record<string, string>;
 };
 
 export const EMPTY_ALL_JOBS: AllJobsData = { jobs: [], truncated: false, projectLinks: [] };
@@ -106,6 +110,8 @@ type JobRow = {
   completion_date: string | null;
   /** read for the Jobs list's won date only */
   work_order_date?: string | null;
+  /** read for the Schedule's Jobs panel search only */
+  job_address?: string | null;
   total_invoice_amount?: string | null;
   invoice_sent?: number | null;
   invoice_date?: string | null;
@@ -249,14 +255,19 @@ export async function loadAllJobs(
     /** the Jobs list's crew and won dates, read in the same waits as the
         rest rather than after them */
     crew?: boolean;
+    /** each job's written address, for a search that reaches the street
+        and the town as ⌘K's does (the Schedule's Jobs panel, bug 133) */
+    address?: boolean;
   } = {}
 ): Promise<AllJobsData> {
   const includeMoney = opts.includeMoney ?? true;
   const withCrew = opts.crew === true;
+  const withAddress = opts.address === true;
   const base =
     "uuid, generated_job_id, status, company_uuid, geo_city, category_uuid, " +
     "job_description, date, quote_date, completion_date" +
-    (withCrew ? ", work_order_date" : "");
+    (withCrew ? ", work_order_date" : "") +
+    (withAddress ? ", job_address" : "");
   const columns = includeMoney ? `${base}, ${SM8_JOB_MONEY_COLUMNS}` : base;
 
   /* ASKED NOW, BESIDE THE LISTS, because nothing about them waits on the
@@ -464,6 +475,16 @@ export async function loadAllJobs(
             today,
           ),
           wonOn,
+        }
+      : {}),
+    ...(withAddress
+      ? {
+          addresses: Object.fromEntries(
+            rows.flatMap((r) => {
+              const line = oneLine(r.job_address ?? null, 300);
+              return line ? [[r.uuid, line]] : [];
+            })
+          ),
         }
       : {}),
   };

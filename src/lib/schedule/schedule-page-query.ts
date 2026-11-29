@@ -15,6 +15,7 @@ import { teamDay, type TeamDay } from "./month-team";
 import { loadCapacityWindow } from "@/lib/workboard/capacity-query";
 import { CAPACITY_WINDOW_DAYS, capacityWindow, daysFrom, type CapacityDay } from "@/lib/workboard/capacity";
 import { loadJobsList } from "@/lib/workboard/jobs-list-query";
+import { panelJobsOf } from "./panel-jobs";
 import { sm8BookingsAllowed } from "@/lib/integrations/sm8-kinds";
 import { readSm8WriteState } from "@/lib/integrations/sm8-writes";
 import { offersSend } from "@/lib/integrations/sm8-write-plan";
@@ -61,8 +62,6 @@ export type SchedulePage = {
   /** may block out time: make blocks in Jobs and put them on people (lib/schedule/blocks) */
   canBlock: boolean;
 };
-
-const SM8 = "sm8:";
 
 async function mayPressBookings(): Promise<boolean> {
   try {
@@ -186,21 +185,5 @@ export async function loadSchedulePage(params: Record<string, string | string[] 
     its days and the panel reads this once, kept in the browser between
     switches and read again behind them (app/actions/schedule-panel). */
 export async function schedulePanelJobs(): Promise<PanelJob[]> {
-  const list = await loadJobsList({ about: true });
-  const about = list?.about ?? {};
-  return (list?.rows ?? [])
-    .filter((r) => r.key.startsWith(SM8))
-    .map((r) => ({
-      uuid: r.key.slice(SM8.length),
-      number: r.number,
-      client: r.client,
-      site: r.site,
-      kind: r.kind,
-      hue: r.hue,
-      state: r.state,
-      tone: r.tone,
-      toBook: r.views.includes("to-book"),
-      words: r.words,
-      about: about[r.key.slice(SM8.length)] ?? null,
-    }));
+  return panelJobsOf(await loadJobsList({ about: true, address: true }));
 }

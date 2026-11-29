@@ -146,7 +146,7 @@ describe("a person's page", () => {
     expect(sm8StaffLinkMap).not.toHaveBeenCalled();
     caps.add("workboard");
     const d = await dataOf();
-    expect(d.crew).toEqual({ staffUuid: "sm8-lyle", included: true, dailyMinutes: 480 });
+    expect(d.crew).toEqual({ staffUuid: "sm8-lyle", included: true, dailyMinutes: 480, works: { kind: "team", days: [0, 1, 2, 3, 4] } });
     expect(d.canManageCrew).toBe(false);
     caps.add("workboard_manage");
     expect((await dataOf()).canManageCrew).toBe(true);

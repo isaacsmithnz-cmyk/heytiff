@@ -7,6 +7,9 @@ import { getPaySettings, shiftDefaultsFor } from "@/lib/timepay/query";
 import { normalHours, type NormalHours } from "@/components/timepay/logic";
 import { freeAfter } from "./free-after";
 import type { SchedulePayload } from "@/lib/workboard/schedule-query";
+import { DEFAULT_DAILY_MINUTES } from "@/lib/workboard/capacity-query";
+import { readWhoWorks } from "@/lib/schedule/who-works-query";
+import { expectedOn } from "@/lib/schedule/who-works";
 
 /* WHO ISN'T BOOKED, for the phone's Schedule (Isaac, 27 October 2026: "I
    want to see if anyone has been unassigned. Or not booked anywhere").
@@ -53,7 +56,7 @@ export async function crewNotBooked(
   tenant: () => Promise<string | null>
 ): Promise<{ free: CrewFree[]; off: CrewOff[]; later: CrewLater[] }> {
   const none = { free: [], off: [], later: [] };
-  const crew = await crewOf(orgId);
+  const crew = await crewOf(orgId, day.dayISO);
   if (!crew || crew.length === 0) return none;
   const people = crew.map((p) => ({ uuid: p.uuid, name: p.name }));
 
@@ -111,18 +114,27 @@ export async function crewNotBooked(
   return { free, off, later };
 }
 
-/** The crew: Schedule capacity's people, active in ServiceM8, by name, with
-    their day's minutes there. Null where it couldn't be read. */
-export async function crewOf(orgId: string): Promise<{ uuid: string; name: string; dailyMinutes: number }[] | null> {
-  const [{ data: crewRows, error: crewError }, { data: staffRows, error: staffError }] = await Promise.all([
-    supabaseAdmin.from("schedule_capacity_staff").select("sm8_staff_uuid, daily_minutes").eq("org_id", orgId).eq("included", true),
+/** The crew: active in ServiceM8, and the team as their page says (lib/
+    schedule/who-works), or switched on to count where they have no page; by
+    name, with their day's minutes there. With a day, only those expected on
+    it: a part-timer isn't free on a day they don't work. Null where it
+    couldn't be read. */
+export async function crewOf(orgId: string, dayISO?: string): Promise<{ uuid: string; name: string; dailyMinutes: number }[] | null> {
+  const [{ data: crewRows, error: crewError }, { data: staffRows, error: staffError }, who] = await Promise.all([
+    supabaseAdmin.from("schedule_capacity_staff").select("sm8_staff_uuid, included, daily_minutes").eq("org_id", orgId),
     supabaseAdmin.from("sm8_staff").select("uuid, first, last, active").eq("org_id", orgId).eq("active", 1),
+    readWhoWorks(orgId),
   ]);
   if (crewError || staffError) return null;
-  const dayOf = new Map(((crewRows ?? []) as { sm8_staff_uuid: string; daily_minutes: number | null }[]).map((r) => [low(r.sm8_staff_uuid), r.daily_minutes ?? 0]));
+  const rows = new Map(((crewRows ?? []) as { sm8_staff_uuid: string; included: boolean; daily_minutes: number | null }[]).map((r) => [low(r.sm8_staff_uuid), r]));
+  const counts = (uuid: string) => {
+    const w = who.get(low(uuid));
+    if (w) return w.kind === "team" && (!dayISO || expectedOn(w, dayISO));
+    return !!rows.get(low(uuid))?.included;
+  };
   return ((staffRows ?? []) as { uuid: string; first: string | null; last: string | null }[])
-    .filter((s) => dayOf.has(low(s.uuid)))
-    .map((s) => ({ uuid: s.uuid, name: [s.first, s.last].filter(Boolean).join(" ").trim(), dailyMinutes: dayOf.get(low(s.uuid)) ?? 0 }))
+    .filter((s) => counts(s.uuid))
+    .map((s) => ({ uuid: s.uuid, name: [s.first, s.last].filter(Boolean).join(" ").trim(), dailyMinutes: rows.get(low(s.uuid))?.daily_minutes ?? DEFAULT_DAILY_MINUTES }))
     .filter((s) => s.name !== "")
     .sort((a, b) => a.name.localeCompare(b.name));
 }

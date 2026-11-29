@@ -117,7 +117,7 @@ function dataFor(over: Partial<PersonPageData> = {}): PersonPageData {
     activity: ACTIVITY,
     notes: { notes: "Asked for more commissioning work" },
     week: { start: "7:00 AM", end: "3:30 PM", days: [0, 1, 2, 3, 4], perDay: 8, breakMinutes: 30, breakPaid: false, weekHours: 40, ownHours: false, ownDays: false },
-    crew: { staffUuid: "sm8-1", included: true, dailyMinutes: 480 },
+    crew: { staffUuid: "sm8-1", included: true, dailyMinutes: 480, works: { kind: "team", days: [0, 1, 2, 3, 4] } },
     canManageCrew: true,
     linkedToSm8: true,
     showCrew: true,
@@ -327,27 +327,43 @@ describe("Normal week", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it("switches Counts toward the schedule by itself, through the crew's own save", async () => {
+  /* Isaac, 29 November 2026: "fix it so one setting fixes all, including
+     timesheets": whether someone counts is their Status and Employment type,
+     so there is no switch of its own here, only what it makes them */
+  it("says what their type makes them on the Schedule, with no switch of its own; the hours a day save themselves", async () => {
     const { user } = setup();
     await go(user, "Hours");
-    await user.click(screen.getByRole("switch", { name: "Counts toward the schedule" }));
-    expect(setScheduleCapacity).toHaveBeenCalledWith([{ staffUuid: "sm8-1", included: false, dailyMinutes: 480 }]);
+    expect(screen.queryByRole("switch", { name: "Counts toward the schedule" })).toBeNull();
+    expect(screen.getByText("On the Schedule and counted toward the day, on their working days")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /Hours a day/ }));
+    await user.click(screen.getByRole("option", { name: "7.5 hours a day" }));
+    expect(setScheduleCapacity).toHaveBeenCalledWith([{ staffUuid: "sm8-1", included: true, dailyMinutes: 450 }]);
   });
 
-  it("puts the switch back and says why when the save is refused", async () => {
+  it("a subcontractor or casual is on it only when booked, and someone inactive not at all", async () => {
+    const a = setup({ crew: { staffUuid: "sm8-1", included: true, dailyMinutes: 480, works: { kind: "booked", days: [] } } });
+    await go(a.user, "Hours");
+    expect(screen.getByText(/Only on the Schedule on a day they're booked, and not counted toward a day/)).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /Hours a day/ })).toBeNull();
+    cleanup();
+    const b = setup({ crew: { staffUuid: "sm8-1", included: true, dailyMinutes: 480, works: { kind: "gone", days: [] } } });
+    await go(b.user, "Hours");
+    expect(screen.getByText(/Inactive: not on the Schedule/)).toBeInTheDocument();
+  });
+
+  it("puts the hours back and says why when the save is refused", async () => {
     setScheduleCapacity.mockResolvedValue({ ok: false, error: "You can't change the crew." });
     const { user } = setup();
     await go(user, "Hours");
-    const sw = screen.getByRole("switch", { name: "Counts toward the schedule" });
-    await user.click(sw);
+    await user.click(screen.getByRole("combobox", { name: /Hours a day/ }));
+    await user.click(screen.getByRole("option", { name: "7.5 hours a day" }));
     expect(await screen.findByText("You can't change the crew.")).toBeInTheDocument();
-    expect(sw).toHaveAttribute("aria-checked", "true");
   });
 
   it("reads the crew row without `workboard_manage`, and says when they aren't linked", async () => {
     const a = setup({ canManageCrew: false });
     await go(a.user, "Hours");
-    expect(screen.getByRole("switch", { name: "Counts toward the schedule" })).toBeDisabled();
+    expect(screen.queryByRole("combobox", { name: /Hours a day/ })).toBeNull();
     expect(screen.getByText("8 hours a day")).toBeInTheDocument();
     cleanup();
     const b = setup({ crew: null, linkedToSm8: false });

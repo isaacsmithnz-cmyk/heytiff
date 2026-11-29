@@ -24,6 +24,9 @@ import type { Hue, Tone } from "@/components/parts/state";
 import { awayOnDay, withRegular } from "@/lib/team/regular-days-off";
 import { readRegularDaysOff, sm8StaffByProfile } from "@/lib/team/regular-days-off-query";
 import { daysFor, isDay, type ScheduleView } from "./board";
+import { expectedOn, scheduledPeople, type WorksAs } from "./who-works";
+import { readCountedSwitch, readWhoWorks } from "./who-works-query";
+import type { ScheduleAway } from "@/lib/workboard/away";
 
 /** A job the panel offers: a ServiceM8 job, which is what Book in books. */
 export type PanelJob = {
@@ -82,11 +85,30 @@ export function readScheduleParams(params: Record<string, string | string[] | un
   return { view, day };
 }
 
-/** The day's people with everyone active added, each once (ServiceM8's
+/** The day's people with everyone expected added, each once (ServiceM8's
     uuids differ in case between its tables). */
 export function withEveryone<T extends { uuid: string; name: string }>(staff: readonly T[], everyone: readonly { uuid: string; name: string }[]): (T | { uuid: string; name: string })[] {
   const seen = new Set(staff.map((s) => s.uuid.toLowerCase()));
   return [...staff, ...everyone.filter((s) => !seen.has(s.uuid.toLowerCase()))];
+}
+
+const nextDay = (day: string) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/** A day of the week shown that isn't one of someone's working days, said as
+    a whole day off, where nothing is booked on them: a part-timer's Friday
+    reads "Not working", never Free. */
+export function notWorking(day: SchedulePayload, people: readonly { uuid: string }[], who: ReadonlyMap<string, WorksAs>): ScheduleAway[] {
+  const booked = new Set(day.activities.map((a) => (a.staffUuid ?? "").toLowerCase()));
+  return people.flatMap((p) => {
+    const u = p.uuid.toLowerCase();
+    const w = who.get(u);
+    if (!w || w.kind !== "team" || expectedOn(w, day.dayISO) || booked.has(u)) return [];
+    return [{ uuid: `notworking-${u}-${day.dayISO}`, staffUuid: p.uuid, name: "Not working", start: `${day.dayISO} 00:00:00`, end: `${nextDay(day.dayISO)} 00:00:00` }];
+  });
 }
 
 export async function loadSchedulePage(params: Record<string, string | string[] | undefined>): Promise<SchedulePage | null> {
@@ -146,7 +168,7 @@ export async function loadSchedulePage(params: Record<string, string | string[] 
     return { view, day, today, days, payloads: [], canBook: false, capacity: all.filter((d) => shown.has(d.dayISO)), team, profiles: {}, canTeam: false, canBlock: false };
   }
 
-  const [mayPress, rules, links, canTeam, canBlock, read, everyone] = await Promise.all([
+  const [mayPress, rules, links, canTeam, canBlock, read, active, who, counted] = await Promise.all([
     booking ? mayPressBookings() : Promise.resolve(false),
     readRegularDaysOff(orgId),
     sm8StaffByProfile(orgId),
@@ -154,13 +176,24 @@ export async function loadSchedulePage(params: Record<string, string | string[] 
     can("workboard_manage").catch(() => false),
     Promise.all(days.map((d) => loadScheduleDay(orgId, d, state ? { state, away: true } : { away: true }))),
     readActiveStaff(orgId),
+    readWhoWorks(orgId),
+    readCountedSwitch(orgId),
   ]);
-  /* regular days off (TAFE, RDOs) laid over ServiceM8's own time off, and
-     everyone active a row, whether or not anything is on */
-  const payloads = read.map((p, i) => ({
+  /* WHO HAS A ROW, FROM ONE SETTING (Isaac, 29 November 2026: "there are
+     staff here that are in active or contractors/part time", then "fix it
+     so one setting fixes all"): the team, on their working days, as their
+     page's Status, Employment type and Normal week say (lib/schedule/
+     who-works); anyone booked or off that day whatever they are; and, for
+     someone in ServiceM8 with no HeyTiff person, the Schedule's own switch.
+     Regular days off (TAFE, RDOs) lie over ServiceM8's own time off, and a
+     part-timer's day off in the week says Not working. */
+  const everyone = scheduledPeople(active, days, who, counted);
+  /* every day carries everyone, so a day's time off is laid on each of
+     them; a day with only its own people drops the rest's */
+  const payloads = read.map((p) => ({
     ...p,
-    away: withRegular(p.away ?? [], awayOnDay(rules, p.dayISO, links)),
-    ...(i === 0 ? { staff: withEveryone(p.staff, everyone) } : {}),
+    away: withRegular([...(p.away ?? []), ...(view === "week" ? notWorking(p, everyone, who) : [])], awayOnDay(rules, p.dayISO, links)),
+    staff: withEveryone(p.staff, everyone),
   }));
   const profiles = Object.fromEntries([...links.entries()].map(([profile, sm8]) => [sm8.toLowerCase(), profile]));
 

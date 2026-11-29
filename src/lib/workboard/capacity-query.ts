@@ -24,6 +24,7 @@
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { CAPACITY_WINDOW_DAYS, daysFrom, type CapacityAllocation } from "./capacity";
 import { type ScheduleActivity } from "./schedule";
+import { readWhoWorks } from "@/lib/schedule/who-works-query";
 
 /** The default day for somebody who has never been set: eight hours. */
 export const DEFAULT_DAILY_MINUTES = 480;
@@ -55,7 +56,7 @@ export async function loadCapacityWindow(
   const floor = `${startISO} 00:00:00`;
   const ceil = `${daysFrom(startISO, CAPACITY_WINDOW_DAYS + 1)[CAPACITY_WINDOW_DAYS]} 00:00:00`;
 
-  const [{ data: actRows }, { data: staffRows }, { data: allocRows }] = await Promise.all([
+  const [{ data: actRows }, { data: staffRows }, { data: allocRows }, who] = await Promise.all([
     /* ONLY DISPATCHED BOOKINGS, the rail's single most important filter. The
        `= 0` rows are recorded time on site and OVERLAP the booked hour on the
        same job — summing both would report a day at roughly double its load,
@@ -74,6 +75,7 @@ export async function loadCapacityWindow(
       .from("schedule_capacity_staff")
       .select("sm8_staff_uuid, included, daily_minutes")
       .eq("org_id", orgId),
+    readWhoWorks(orgId),
   ]);
 
   const acts = (actRows ?? []) as {
@@ -136,6 +138,20 @@ export async function loadCapacityWindow(
   const allocation: CapacityAllocation[] = uuids
     .map((uuid) => {
       const row = saved.get(uuid);
+      /* WHO COUNTS IS THEIR PAGE'S ANSWER where they have one (Isaac, 29
+         November 2026: "fix it so one setting fixes all"): the team on
+         their working days, never a casual, a subcontractor or someone
+         inactive. Only the unlinked keep the switch below. */
+      const works = who.get(uuid.toLowerCase());
+      if (works) {
+        return {
+          staffUuid: uuid,
+          name: nameOf.get(uuid) ?? "",
+          included: works.kind === "team",
+          dailyMinutes: row?.daily_minutes ?? DEFAULT_DAILY_MINUTES,
+          days: works.days,
+        };
+      }
       return {
         staffUuid: uuid,
         name: nameOf.get(uuid) ?? "",

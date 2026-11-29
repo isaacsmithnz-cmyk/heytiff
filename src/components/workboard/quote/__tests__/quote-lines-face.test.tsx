@@ -689,6 +689,13 @@ describe("the proposal (7.1)", () => {
     const posts = (global as unknown as { fetch: jest.Mock }).fetch;
     fireEvent.click(pay.getByRole("radio", { name: "Construction" }));
     await waitFor(() => expect(posts.mock.calls.some((c) => typeof c[1]?.body === "string" && c[1].body.includes('"payment":{"preset":"domestic_construction"}'))).toBe(true));
+    /* the price broken down, off as every quote starts, one press to show it
+       (Isaac, 30 November 2026, on 3569: "Client wants a breakdown of quote") */
+    const breakdown = choices.getByRole("switch", { name: "Not shown" });
+    expect(breakdown).toHaveAttribute("aria-checked", "false");
+    await waitFor(() => expect(breakdown).not.toBeDisabled());
+    fireEvent.click(breakdown);
+    await waitFor(() => expect(posts.mock.calls.some((c) => typeof c[1]?.body === "string" && c[1].body.includes('"breakdown":true'))).toBe(true));
     fireEvent.click(within(tabs).getByRole("tab", { name: "Breakdown" }));
     expect(screen.queryByRole("article", { name: "The proposal" })).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "On this quote" })).toBeInTheDocument();

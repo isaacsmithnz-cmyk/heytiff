@@ -47,6 +47,7 @@ import { Field } from "@/components/parts/field";
 import { NoteToken } from "@/components/notes/note-token";
 import { SectionTabs, type TabItem } from "@/components/parts/tabs";
 import { StateWord } from "@/components/parts/state";
+import { Switch } from "@/components/parts/tick";
 import { fmtAuTime } from "@/lib/au-dates";
 
 /* THE QUOTE, ON THE JOB'S OWN TAB, laid out as an iPad and an iPhone
@@ -951,6 +952,19 @@ export function QuoteLinesFace({
         <div className="qx-card qx-rows">
           {/* one option with its own choices: those are what the customer picks, and the row brings them into view */}
           {paperRow("choice", "Customer picks", options === 1 && allChoices.some((c) => c.option === 0) ? "Their choices" : words.choice === "any" ? "Any they want" : "One option")}
+          {/* THE PRICE, BROKEN DOWN (Isaac, 30 November 2026, on 3569: "Client
+              wants a breakdown of quote", then "1" to
+              https://claude.ai/artifact/FigfyefNeEEcHLGPrm1zso): off until
+              it's turned on, and then the paper and ServiceM8 have its rows */}
+          <div className="qx-row">
+            <b>Price breakdown</b>
+            <Switch
+              checked={words.breakdown}
+              label={words.breakdown ? "Shown" : "Not shown"}
+              disabled={busy}
+              onChange={(on) => void act({ op: "proposal", patch: { breakdown: on } }).then((v) => v?.ok && setSavedAt(new Date().toISOString()))}
+            />
+          </div>
           {/* THE KIND OF JOB, ONE OF THREE (Isaac, 29 November 2026: "payment
               terms comes up a lot. should this be a switch to select at
               proposal stage?", then "Yes, build it" to

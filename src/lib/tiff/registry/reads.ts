@@ -38,6 +38,32 @@ export type JobSearchResult = { kind: "job"; id: string } & Pick<
 >;
 
 /** A ServiceM8 job as the board names it: number, stage, client, site. */
+type JobBooking = { who: string; start: string; end: string };
+
+/** The job's bookings from today on, soonest first, as the diary holds them
+    now: what a note booked may have been moved or taken off since (the
+    second walk, 29 November 2026: asked about 3612 she read "Booked:
+    Tuesday" off a note and said it "isn't on the diary any more", the
+    booking moved to Wednesday by a later note). */
+async function jobBookings(orgId: string, uuid: string, today: string): Promise<JobBooking[]> {
+  const { data } = await supabaseAdmin
+    .from("sm8_job_activities")
+    .select("staff_uuid, start_date, end_date")
+    .eq("org_id", orgId)
+    .eq("job_uuid", uuid)
+    .eq("active", 1)
+    .eq("activity_was_scheduled", 1)
+    .gte("start_date", `${today} 00:00:00`)
+    .order("start_date", { ascending: true })
+    .limit(8);
+  const rows = ((data ?? []) as { staff_uuid: string | null; start_date: string | null; end_date: string | null }[]).filter((r) => r.start_date);
+  if (!rows.length) return [];
+  const staff = [...new Set(rows.map((r) => r.staff_uuid).filter((u): u is string => !!u))];
+  const { data: people } = staff.length ? await supabaseAdmin.from("sm8_staff").select("uuid, first, last").eq("org_id", orgId).in("uuid", staff) : { data: [] };
+  const name = new Map(((people ?? []) as { uuid: string; first: string | null; last: string | null }[]).map((p) => [p.uuid.toLowerCase(), [p.first, p.last].filter(Boolean).join(" ")]));
+  return rows.map((r) => ({ who: (r.staff_uuid && name.get(r.staff_uuid.toLowerCase())) || "someone", start: r.start_date!, end: r.end_date ?? "" }));
+}
+
 async function jobCard(orgId: string, uuid: string): Promise<{ number: string | null; status: string | null; client: string | null; site: string | null } | null> {
   const { data } = await supabaseAdmin.from("sm8_jobs").select("generated_job_id, status, job_address, company_uuid").eq("org_id", orgId).eq("uuid", uuid).maybeSingle();
   const j = data as { generated_job_id: string | null; status: string | null; job_address: string | null; company_uuid: string | null } | null;
@@ -235,7 +261,9 @@ export const READS: readonly TiffTool[] = [
       "Everything already on record for one job: open issues with how often each has recurred, " +
       "active flags, the last few notes, equipment on site, and the job's own notes. Each note " +
       "says what came of it: one filed is done already (a booking made, a line added), never " +
-      "an open request, and where it stands now is the job's bookings and quote. Call this " +
+      "an open request. A ServiceM8 job's bookingsFromToday are its diary now, and the " +
+      "only word on when anyone is there: a booking a note made may have been moved or taken " +
+      "off since, so never call one missing. Call this " +
       "before answering anything about a specific job. A ServiceM8 job is kind \"job\" — pass " +
       "the kind and id a search_jobs result gives you.",
     inputSchema: {
@@ -249,11 +277,16 @@ export const READS: readonly TiffTool[] = [
     },
     run: async (viewer, input) => {
       const target = { kind: input.kind as NoteTarget["kind"], id: String(input.id ?? "") };
-      const [history, job] = await Promise.all([jobHistory(viewer.orgId, target), target.kind === "job" ? jobCard(viewer.orgId, target.id) : null]);
+      const [history, job, bookings] = await Promise.all([
+        jobHistory(viewer.orgId, target),
+        target.kind === "job" ? jobCard(viewer.orgId, target.id) : null,
+        /* the diary is a nicety beside the history: a read that fails is none */
+        target.kind === "job" ? jobBookings(viewer.orgId, target.id, viewer.today).catch(() => null) : null,
+      ]);
       /* a ServiceM8 job's number, stage, client and site with its history
          (29 November 2026: asked "where's job 3610?", Haiku read the history,
          which had no address, and said it couldn't tell) */
-      return result(job ? { job, ...history } : history);
+      return result(job ? { job: { ...job, bookingsFromToday: bookings ?? [] }, ...history } : history);
     },
   },
   {

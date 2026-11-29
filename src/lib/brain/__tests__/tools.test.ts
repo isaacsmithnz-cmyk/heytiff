@@ -29,6 +29,7 @@ jest.mock("@/lib/supabase-server", () => ({
         return chain;
       };
       chain.order = self;
+      chain.gte = self;
       chain.limit = self;
       chain.maybeSingle = async () => ({ data: rows[table] ?? null });
       chain.then = (res: (v: { data: unknown[] }) => unknown) =>

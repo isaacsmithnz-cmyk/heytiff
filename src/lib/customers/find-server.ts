@@ -37,7 +37,7 @@ export async function findCustomers(orgId: string, said: string): Promise<Custom
      and each client's latest job */
   const jobUuids = [...new Set(jobContactHits.map((x) => x.c.job_uuid).filter((u): u is string => !!u))];
   const { data: jobRows } = jobUuids.length
-    ? await supabaseAdmin.from("sm8_jobs").select(JOB_COLS).eq("org_id", orgId).in("uuid", jobUuids)
+    ? await supabaseAdmin.from("sm8_jobs").select(JOB_COLS).eq("org_id", orgId).eq("active", 1).in("uuid", jobUuids)
     : { data: [] };
   const jobs = new Map(((jobRows ?? []) as Job[]).map((j) => [j.uuid, j]));
   const clientUuids = [
@@ -49,7 +49,7 @@ export async function findCustomers(orgId: string, said: string): Promise<Custom
   ];
   const [{ data: clientRows }, { data: latestRows }] = clientUuids.length
     ? await Promise.all([
-        supabaseAdmin.from("sm8_companies").select("uuid, name, address, parent_company_uuid, is_individual").eq("org_id", orgId).in("uuid", clientUuids),
+        supabaseAdmin.from("sm8_companies").select("uuid, name, address, parent_company_uuid, is_individual").eq("org_id", orgId).eq("active", 1).in("uuid", clientUuids),
         supabaseAdmin.from("sm8_jobs").select(JOB_COLS).eq("org_id", orgId).eq("active", 1).in("company_uuid", clientUuids).order("date", { ascending: false }).limit(200),
       ])
     : [{ data: [] }, { data: [] }];
@@ -57,19 +57,27 @@ export async function findCustomers(orgId: string, said: string): Promise<Custom
   const latest = new Map<string, Job>();
   for (const j of (latestRows ?? []) as Job[]) if (j.company_uuid && !latest.has(j.company_uuid)) latest.set(j.company_uuid, j);
 
+  /* A CONTACT OUTLIVES ITS JOB OR CLIENT in the mirror: deleted in
+     ServiceM8, a job goes inactive and its contacts stay as they were, so
+     "Testy Tiffington" was "already a customer: job 3611" a day after 3611
+     and its client were deleted (the second walk, 29 November 2026). A
+     contact counts only under a job or client still there. */
+  const jobContactsLive = jobContactHits.filter((x) => !!x.c.job_uuid && jobs.has(x.c.job_uuid));
+  const contactsLive = contactHits.filter((x) => !!x.c.company_uuid && clients.has(x.c.company_uuid));
+
   const hits: CustomerHit[] = [
     ...companyHits.map(({ c, fit }): CustomerHit => {
       const j = latest.get(c.uuid);
       return { name: c.name ?? said, via: "client", client: null, address: c.address ?? j?.job_address ?? null, job: jobOf(j), fit, clientUuid: c.uuid };
     }),
-    ...contactHits.map(({ c, fit }): CustomerHit => {
+    ...contactsLive.map(({ c, fit }): CustomerHit => {
       const co = c.company_uuid ? clients.get(c.company_uuid) : undefined;
       const j = c.company_uuid ? latest.get(c.company_uuid) : undefined;
       /* a person's own client is one kept as an individual: a company's contact is the company's */
       const own = co && Number(co.is_individual) === 1 ? co.uuid : null;
       return { name: fullName(c), via: "contact", client: co?.name ?? null, address: co?.address ?? j?.job_address ?? null, job: jobOf(j), fit, clientUuid: own };
     }),
-    ...jobContactHits.map(({ c, fit }): CustomerHit => {
+    ...jobContactsLive.map(({ c, fit }): CustomerHit => {
       const j = c.job_uuid ? jobs.get(c.job_uuid) : undefined;
       const co = j?.company_uuid ? clients.get(j.company_uuid) : undefined;
       return { name: fullName(c), via: "job contact", client: co?.name ?? null, address: j?.job_address ?? co?.address ?? null, job: jobOf(j), fit };

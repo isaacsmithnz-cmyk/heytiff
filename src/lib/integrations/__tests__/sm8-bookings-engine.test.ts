@@ -1135,6 +1135,61 @@ describe("the status change itself (B-4)", () => {
     expect(postSm8JobStatus).toHaveBeenCalledTimes(1);
   });
 
+  /* a second walk, 29 November 2026: a note on the job moves its edit time
+     and reads nothing back, and the Unsuccessful asked in the same breath
+     was cancelled "Changed in ServiceM8" over our own note */
+  it("(F) an edit time our own note made as it was sent is as seen; one well before it isn't", async () => {
+    const note = (sentAt: string) => ({
+      id: randomUUID(),
+      org_id: ORG,
+      tenant_id: TENANT,
+      kind: "note",
+      op: "create",
+      sm8_job_uuid: JOB,
+      subject: `jobnote:${randomUUID()}`,
+      payload: { name: "Note" },
+      status: "sent",
+      sent_at: sentAt,
+      attempts: 1,
+      next_attempt_at: new Date().toISOString(),
+      created_at: sentAt,
+      updated_at: sentAt,
+      landed_edit_date: null,
+    });
+    /* 16:30:00 in Sydney on 27 September 2026 is 06:30 UTC */
+    const q = await bookIn([slot()], { seen: SEEN });
+    sm8.jobs.get(JOB)!.editDate = "2026-09-27 16:30:00";
+    fake.db.sm8_writes.push(note("2026-09-27T06:30:01.500Z"));
+    await run();
+    expect(byId(q.ok && q.statusRowId)).toMatchObject({ status: "sent" });
+    expect(postSm8JobStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("(F) a note sent minutes before the job's edit doesn't make the edit ours", async () => {
+    const q = await bookIn([slot()], { seen: SEEN });
+    sm8.jobs.get(JOB)!.editDate = "2026-09-27 16:30:00";
+    fake.db.sm8_writes.push({
+      id: randomUUID(),
+      org_id: ORG,
+      tenant_id: TENANT,
+      kind: "note",
+      op: "create",
+      sm8_job_uuid: JOB,
+      subject: `jobnote:${randomUUID()}`,
+      payload: { name: "Note" },
+      status: "sent",
+      sent_at: "2026-09-27T06:25:00.000Z",
+      attempts: 1,
+      next_attempt_at: new Date().toISOString(),
+      created_at: "2026-09-27T06:25:00.000Z",
+      updated_at: "2026-09-27T06:25:00.000Z",
+      landed_edit_date: null,
+    });
+    await run();
+    expect(byId(q.ok && q.statusRowId)).toMatchObject({ status: "cancelled", last_error: BOOKING_WORDS.row.changed });
+    expect(postSm8JobStatus).not.toHaveBeenCalled();
+  });
+
   it("(F) a job already a Work Order is sent with no POST, and its booking goes", async () => {
     const q = await bookIn([slot()], { seen: SEEN });
     Object.assign(sm8.jobs.get(JOB)!, { status: "Work Order", editDate: "2026-09-27 16:40:00" });

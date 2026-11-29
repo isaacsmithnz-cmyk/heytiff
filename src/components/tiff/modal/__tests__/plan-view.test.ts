@@ -1,4 +1,4 @@
-import { askLine, calendarRows, firstName, lastTiff, planView, saidBeforeAsking, tiffSince, whenOf } from "../plan-view";
+import { askLine, calendarRows, firstName, lastTiff, filedSaid, planView, tiffSince, whenOf } from "../plan-view";
 import type { NoteProposal } from "@/lib/workboard/note-brain";
 
 /* The plan as Tiff says it: who, then what, then when. The words are the
@@ -133,17 +133,43 @@ describe("calendar rows", () => {
   });
 });
 
-describe("saidBeforeAsking", () => {
+describe("filedSaid", () => {
   const t = (who: "you" | "tiff", text: string) => ({ who, text, at: "2026-11-29T01:00:00Z" });
 
   /* Isaac's walk, 29 November 2026: "Mark it Unsuccessful?" drawn twice */
   it("leaves out the question she ends on, which the ask draws", () => {
     const turns = [t("you", "3611 lost it, and 2 m of conduit used"), t("tiff", "On the job's Used: Conduit, 2 m."), t("tiff", "Mark it Unsuccessful?")];
-    expect(saidBeforeAsking(turns, "Mark it Unsuccessful?")).toBe("On the job's Used: Conduit, 2 m.");
+    expect(filedSaid(turns, "Mark it Unsuccessful?")).toBe("On the job's Used: Conduit, 2 m.");
+  });
+
+  it("says her last line only, never her plan and its Done again", () => {
+    const turns = [
+      t("you", "mark 3612 unsuccessful, and 1 m of conduit"),
+      t("tiff", "I'm marking 3612 as unsuccessful and logging 1 m of conduit."),
+      t("tiff", "Done. I'm marking 3612 as unsuccessful and logging 1 m of conduit."),
+      t("tiff", "On the job's Used: Conduit 20 mm, 1 m."),
+      t("tiff", "Mark #3612 Unsuccessful?"),
+    ];
+    expect(filedSaid(turns, "Mark #3612 Unsuccessful?")).toBe("On the job's Used: Conduit 20 mm, 1 m.");
+  });
+
+  it("says every part filed after her Done, a part refused too", () => {
+    const turns = [
+      t("you", "On 3612 I spent 45 minutes measuring up and used 2 m of conduit"),
+      t("tiff", "I'm logging 45 minutes and 2 m of conduit on 3612."),
+      t("tiff", "Done. I'm logging 45 minutes and 2 m of conduit on 3612."),
+      t("tiff", "Your time wasn't added: Your day isn't on. Clock on first."),
+      t("tiff", "On the job's Used: Conduit 20 mm, 2 m."),
+    ];
+    expect(filedSaid(turns)).toBe("Your time wasn't added: Your day isn't on. Clock on first. On the job's Used: Conduit 20 mm, 2 m.");
+  });
+
+  it("is her Done line when nothing follows it", () => {
+    expect(filedSaid([t("you", "remind me at 9"), t("tiff", "I'm setting a reminder."), t("tiff", "Done. A reminder at 9.")])).toBe("Done. A reminder at 9.");
   });
 
   it("is nothing when the question is all she said, and only says since the person spoke", () => {
-    expect(saidBeforeAsking([t("tiff", "Earlier."), t("you", "make the job"), t("tiff", "Make the job?")], "Make the job?")).toBe("");
-    expect(saidBeforeAsking(undefined, "Make the job?")).toBe("");
+    expect(filedSaid([t("tiff", "Earlier."), t("you", "make the job"), t("tiff", "Make the job?")], "Make the job?")).toBe("");
+    expect(filedSaid(undefined, "Make the job?")).toBe("");
   });
 });

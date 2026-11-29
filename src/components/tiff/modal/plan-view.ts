@@ -174,15 +174,23 @@ export function tiffSince(turns: readonly Turn[] | undefined): string {
   return out.join(" ");
 }
 
-/** What she said since the person last spoke, without the question she ends
-    on: filed with something still to ask (Make the job? Move the visit?
-    Mark it Unsuccessful?), the server's last turn is that question, which
-    the ask itself draws, so said as the filed line too it was drawn twice
-    (Isaac's walk, 29 November 2026). "" when the question is all she said. */
-export function saidBeforeAsking(turns: readonly Turn[] | undefined, question: string): string {
+/** What she says filed, since the person last spoke: each line after her
+    "Done." (what each part came to), or her last line when nothing follows
+    it. Her last line alone hid a part refused: "On 3612 I spent 45 minutes
+    measuring up and used 2 m of conduit" said only the conduit, with "Your
+    time wasn't added: Your day isn't on" kept and never shown (the second
+    walk, 29 November 2026). A question she ends on (Make the job? Move the
+    visit? Mark it Unsuccessful?) is left out: the ask draws it, and said here
+    too it was drawn twice. "" when the question is all she said. */
+export function filedSaid(turns: readonly Turn[] | undefined, question?: string): string {
   const all = turns ?? [];
   const last = all.at(-1);
-  return tiffSince(last?.who === "tiff" && last.text === question ? all.slice(0, -1) : all);
+  const upTo = question && last?.who === "tiff" && last.text === question ? all.slice(0, -1) : all;
+  const since: string[] = [];
+  for (let i = upTo.length - 1; i >= 0 && upTo[i]!.who === "tiff"; i--) since.unshift(upTo[i]!.text);
+  const done = since.findLastIndex((t) => t === "Done." || t.startsWith("Done. "));
+  const after = done >= 0 ? since.slice(done + 1) : [];
+  return after.length ? after.join(" ") : (since.at(-1) ?? "");
 }
 
 /** Tiff's last line in what a server call returned — the diary's line under

@@ -153,7 +153,8 @@ export function LogScreen({
   };
 
   /* The same checks the server makes, said here before Save is pressed. */
-  const odoLow = f.odo.trim() !== "" && num(f.odo) < vehicle.odometer;
+  /* only for a reading on today: an earlier day's is checked by the server against the readings around it */
+  const odoLow = f.odo.trim() !== "" && num(f.odo) < vehicle.odometer && (!scans || !f.on.trim() || f.on.trim() >= today);
   const gstOver = f.gst.trim() !== "" && f.cost.trim() !== "" && num(f.gst) > num(f.cost) / 11 + 0.01;
   const abnBad = f.abn.trim() !== "" && f.abn.replace(/\D/g, "").length !== 11;
   const owingNoCost = kind === "fuel" && f.paidWith === "own" && f.cost.trim() === "";

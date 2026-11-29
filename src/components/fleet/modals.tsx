@@ -284,7 +284,8 @@ export function LogModal({
   };
 
   const scan = scans ? SCAN_COPY[kind] : null;
-  const odoLow = odo.trim() !== "" && num(odo) < target.odometer;
+  /* only for a reading on today: an earlier day's is checked by the server against the readings around it */
+  const odoLow = odo.trim() !== "" && num(odo) < target.odometer && (!scans || !bought.trim() || bought.trim() >= today);
   /* The two tax figures get checked HERE as well as on the server, because
      these are the ones somebody types from a photo they are squinting at.
      The server still refuses either one. */

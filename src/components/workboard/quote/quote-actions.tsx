@@ -165,6 +165,8 @@ export function QuoteActions({
           <Button kind="main" disabled={busy || !ready} onClick={onApprove}>
             {variation ? "Approve variation" : "Mark ready to send"}
           </Button>
+          {/* checked, and nothing left in it: quality control's answer most of the time (29 November 2026) */}
+          {!variation && ready && review?.step === "clear" && <StateWord tone="good">Nothing to fix</StateWord>}
           {!variation && ready && review?.step === "check" && onCheck && (
             <Button kind="quiet" disabled={busy || checking} onClick={onCheck}>
               {checking ? "Checking the quote" : review.again ? "Check with Tiff again" : "Check with Tiff"}

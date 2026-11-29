@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { casePasses, isTheSlip, parseCheckCase, parsePlant, planted, scoreRun, summarise, type CaseScore, type CheckCase, type Found, type Plant } from "../check-score";
+import { casePasses, isTheSlip, parseCheckCase, parseKnown, parsePlant, planted, scoreRun, summarise, type CaseScore, type CheckCase, type Found, type Plant } from "../check-score";
 import type { ReviewFinding } from "../../review";
 
 const example = JSON.parse(readFileSync(path.resolve(process.cwd(), "evals/check/cases/example.json"), "utf8")) as { case: unknown; plants: unknown[] };
@@ -99,6 +99,14 @@ describe("scoring", () => {
     expect(scoreRun([theirs, rule, noise], p)).toEqual({ extra: [noise], caughtBy: "rule" });
     expect(scoreRun([theirs, noise], p)).toEqual({ extra: [noise], caughtBy: "read" });
     expect(scoreRun([noise], p)).toEqual({ extra: [noise], caughtBy: null });
+  });
+
+  it("counts a known finding as expected, not against the check, on its quote and its plants", () => {
+    const known = [{ case: "c", why: "a builder on a home's terms", expect: { blocks: ["payment"] } }];
+    expect(scoreRun([rule, noise], null, undefined, known)).toEqual({ extra: [noise], caughtBy: null, known: 1 });
+    const p: Plant = { id: "p", from: "c", kind: "twice", slip: [{ op: "drop", lineId: "x" }], expect: { blocks: ["notIncluded"] } };
+    expect(scoreRun([rule, noise], p, undefined, known)).toEqual({ extra: [], caughtBy: "read", known: 1 });
+    expect(() => parseKnown({ case: "c", expect: {} }, "known.json")).toThrow(/says nowhere/);
   });
 
   it("passes a case only when every run is clean and, planted, caught", () => {

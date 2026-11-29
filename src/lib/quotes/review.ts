@@ -2,7 +2,7 @@ import type { QuoteLine } from "./lines";
 import type { LinesProposal } from "./lines-proposal";
 import type { Fit } from "./fit";
 import { PAYMENT_PRESETS, type PaymentPreset } from "./payment";
-import { COVERS_RULE, COVERS_SCHEMA, coversOf, type Cover } from "./review-covers";
+import { coversOf, type Cover } from "./review-covers";
 
 /* TIFF CHECKS THE QUOTE BEFORE IT CAN BE MARKED READY TO SEND (Isaac, 26
    November 2026: "should there be a review pass before it can be marked
@@ -16,10 +16,21 @@ import { COVERS_RULE, COVERS_SCHEMA, coversOf, type Cover } from "./review-cover
    comes one at a time beside the spot it's about. Doesn't match is fixed,
    or kept with a reason you write; Worth a look is fixed or kept. A reason
    goes on the paper under Qualifications. The fixes go to her as one
-   message, and anything changed after the check needs it again. Pure. */
+   message, and anything changed after the check needs it again.
 
-/** "ask": one of the job's asks still open on its To ask (review-asks.ts) */
-export type ReviewKind = "mismatch" | "look" | "ask";
+   REBUILT AS QUALITY CONTROL (Isaac, 29 November 2026: "the review turned
+   out to be a bit shit", then "so quality control"): the paper the customer
+   reads matches what's priced, and nothing on the quote is a slip. Her read
+   matches the paper to the lines and code says what doesn't
+   (review-match.ts), every finding a Doesn't match; the rules count the
+   slips. Nothing is Worth a look any more, and nothing asks for a thing to
+   be confirmed: hours, part choices, lengths, terms and the site are the
+   estimator's. Pure. */
+
+/** "mismatch": the paper and the lines don't agree (her read, review-match.ts);
+    "slip": a slip the rules count; "ask": one of the job's asks still open
+    on its To ask (review-asks.ts); "look": a check's from before the rebuild */
+export type ReviewKind = "mismatch" | "slip" | "look" | "ask";
 export type ReviewTab = "proposal" | "breakdown";
 /** a fix: its button's words, and what's done. "op:payment:<preset>" is
     done here; anything else is what Tiff is asked to do */
@@ -92,7 +103,7 @@ export function findingOf(raw: unknown, lineIds?: ReadonlySet<string>): ReviewFi
   const picked = typeof o.picked === "number" && Number.isInteger(o.picked) && o.picked >= 0 && o.picked < answers.length ? o.picked : null;
   return {
     id: text(o.id, 40) || `f${Math.abs(hash(topic + words)).toString(36)}`,
-    kind: o.kind === "mismatch" ? "mismatch" : o.kind === "ask" ? "ask" : "look",
+    kind: o.kind === "mismatch" || o.kind === "slip" || o.kind === "ask" ? o.kind : "look",
     option,
     topic,
     words,
@@ -229,131 +240,133 @@ export const MAX_FIXED = 24;
 export function carried(prior: QuoteReview | null, fresh: ReviewFinding[]): ReviewFinding[] {
   /* the job's asks are the job's, kept in step by review-asks.ts withAsks, not here */
   const kept = (prior?.findings ?? []).filter((f) => f.state === "kept" && f.kind !== "ask");
-  const keptTopics = new Set(kept.map((f) => f.topic.toLowerCase()));
-  const now = fresh.filter((f) => !keptTopics.has(f.topic.toLowerCase())).slice(0, MAX_FINDINGS);
+  /* a finding's topic is one of a few fixed words now, so it's the same
+     finding when it says the same thing at the same spot */
+  const same = (f: ReviewFinding) => `${f.topic}|${f.block}|${f.put}|${[...f.lineIds].sort().join(",")}`.toLowerCase().replace(/\s+/g, " ");
+  const keptKeys = new Set(kept.map(same));
+  const now = fresh.filter((f) => !keptKeys.has(same(f))).slice(0, MAX_FINDINGS);
   const ids = new Set([...kept, ...now].map((f) => f.id));
   const fixed = (prior?.findings ?? []).filter((f) => f.state === "sent" && f.kind !== "ask" && !ids.has(f.id)).slice(-MAX_FIXED);
   return [...kept, ...fixed, ...now];
 }
 
-/** A check's findings, fresh: the rules', then her read's under this
-    check's tag, less a payment finding of hers where the rule has one. */
+/** A check's findings, fresh: the rules', then her read's under this check's tag. */
 export function freshFindings(rules: readonly ReviewFinding[], read: readonly ReviewFinding[], tag: string): ReviewFinding[] {
-  const paid = rules.some((r) => r.id === "rule-payment");
-  return [...rules, ...read.filter((f) => !(paid && f.block === "payment")).map((f) => ({ ...f, id: `${tag}-${f.id}` }))];
+  return [...rules, ...read.map((f) => ({ ...f, id: `${tag}-${f.id}` }))];
 }
 
-/* ── the checks that are counted, not read ── */
-
-const BUILDER = /\b(build|building|builders?|constructions?|construct|developments?|projects?|homes|joinery|carpentry)\b/i;
+/* ── the slips that are counted, not read ── */
 
 export type RuleInput = {
   lines: readonly QuoteLine[];
-  proposal: LinesProposal | null;
-  client: string | null;
   fits: readonly Fit[];
 };
 
-/** How many visits each option's labour runs over. */
-export function visitsOf(lines: readonly QuoteLine[], option: number): number {
-  const names = new Set(lines.filter((l) => l.optionIndex === option && l.kind === "labour").map((l) => (l.visit ? `${l.name}` : null)).filter(Boolean));
-  return names.size;
-}
+const qtyWords = (l: QuoteLine) => `${l.qty}${l.unit ? ` ${l.unit}` : ""}`;
+const lineName = (l: QuoteLine) => (l.code && !l.name.toLowerCase().includes(l.code.toLowerCase()) ? `${l.name} ${l.code}` : l.name);
+const slip = (over: Partial<ReviewFinding> & Pick<ReviewFinding, "id" | "topic" | "words" | "answers">): ReviewFinding => ({
+  kind: "slip",
+  option: null,
+  put: "",
+  tab: "breakdown",
+  block: "",
+  lineIds: [],
+  state: "open",
+  picked: null,
+  reason: "",
+  ...over,
+});
 
-export function ruleFindings({ lines, proposal, client, fits }: RuleInput): ReviewFinding[] {
+/** The slips: a part that doesn't fit, a line with no price, a quantity of
+    0, and the same thing twice in one group of one option. Each is on the
+    quote to see; none is a judgement. Payment terms aren't the check's:
+    they're picked by the kind of job on the Proposal (Isaac, 29 November
+    2026, "Yes, build it" to the payment switch). */
+export function ruleFindings({ lines, fits }: RuleInput): ReviewFinding[] {
   const out: ReviewFinding[] = [];
-  const options = Math.max(0, ...lines.map((l) => l.optionIndex + 1));
-  const visits = Math.max(0, ...Array.from({ length: options }, (_, i) => visitsOf(lines, i)));
-  const builder = !!client && BUILDER.test(client);
-  if (proposal && proposal.payment.preset === "domestic_small" && (builder || visits > 1)) {
-    const who = builder ? `${client} is a builder` : "it's a staged job";
-    out.push({
-      id: "rule-payment",
-      kind: "look",
-      option: null,
-      topic: "Payment terms",
-      words: `Payment is ${PAYMENT_PRESETS.domestic_small.label}: 10% on accepting and 90% at the end. ${who}${visits > 1 ? `, and the work runs over ${visits} visits` : ""}.`,
-      put: PAYMENT_PRESETS.domestic_small.label,
-      tab: "proposal",
-      block: "payment",
-      lineIds: [],
-      answers: [
-        { label: `Use ${PAYMENT_PRESETS.domestic_construction.label}`, fix: "op:payment:domestic_construction" },
-        { label: `Use ${PAYMENT_PRESETS.commercial.label}`, fix: "op:payment:commercial" },
-      ],
-      state: "open",
-      picked: null,
-      reason: "",
-    });
-  }
   for (const f of fits) {
     if (f.state !== "misfit") continue;
     const l = lines.find((x) => x.id === f.key);
     if (!l) continue;
-    out.push({
-      id: `rule-fit-${l.id}`.slice(0, 40),
-      kind: "look",
-      option: l.optionIndex,
-      topic: l.name.slice(0, 80),
-      words: `${l.name} doesn't fit as quoted: ${f.why}.`,
-      put: `${l.qty}${l.unit ? ` ${l.unit}` : ""}`,
-      tab: "breakdown",
-      block: "",
-      lineIds: [l.id],
-      answers: [{ label: "Ask Tiff to fix it", fix: `${l.name} doesn't fit (${f.why}): change it to one that does, or tell me why it's right.` }],
-      state: "open",
-      picked: null,
-      reason: "",
-    });
+    out.push(
+      slip({
+        id: `rule-fit-${l.id}`.slice(0, 40),
+        option: l.optionIndex,
+        topic: l.name.slice(0, 80),
+        words: `${l.name} doesn't fit as quoted: ${f.why}.`,
+        put: qtyWords(l),
+        lineIds: [l.id],
+        answers: [{ label: "Ask Tiff to fix it", fix: `${l.name} doesn't fit (${f.why}): change it to one that does, or tell me why it's right.` }],
+      })
+    );
+  }
+  for (const l of lines) {
+    const opt = `option ${l.optionIndex + 1}`;
+    if (l.sellCents == null && l.costCents <= 0) {
+      out.push(
+        slip({
+          id: `rule-price-${l.id}`.slice(0, 40),
+          option: l.optionIndex,
+          topic: "No price",
+          words: `${lineName(l)} has no price.`,
+          put: qtyWords(l),
+          lineIds: [l.id],
+          answers: [
+            { label: "Price it from the book", fix: `Price ${lineName(l)} on ${opt}'s lines, from the book.` },
+            { label: "Take the line off", fix: `Take ${lineName(l)} off ${opt}'s lines.` },
+          ],
+        })
+      );
+    }
+    if (l.qty === 0) {
+      out.push(
+        slip({
+          id: `rule-qty-${l.id}`.slice(0, 40),
+          option: l.optionIndex,
+          topic: "Quantity 0",
+          words: `${lineName(l)} is on the lines at 0.`,
+          put: qtyWords(l),
+          lineIds: [l.id],
+          answers: [
+            { label: "Set its quantity", fix: `Set ${lineName(l)} on ${opt}'s lines to the quantity the paper and the job need.` },
+            { label: "Take the line off", fix: `Take ${lineName(l)} off ${opt}'s lines.` },
+          ],
+        })
+      );
+    }
+  }
+  /* the same thing twice: one code under one name twice in one group of one
+     option (3608's removal, priced twice on 26 November). Four P20VMX for
+     four rooms are four units, each under its room's name */
+  const twice = new Map<string, QuoteLine[]>();
+  for (const l of lines) {
+    const what = `${(l.code ?? "").toLowerCase().replace(/\s+/g, "")}|${l.name.toLowerCase().replace(/\s+/g, " ").trim()}`;
+    const key = `${l.optionIndex}|${l.group.toLowerCase()}|${what}`;
+    twice.set(key, [...(twice.get(key) ?? []), l]);
+  }
+  for (const ls of twice.values()) {
+    if (ls.length < 2) continue;
+    const l = ls[0]!;
+    const opt = `option ${l.optionIndex + 1}`;
+    out.push(
+      slip({
+        id: `rule-twice-${l.id}`.slice(0, 40),
+        option: l.optionIndex,
+        topic: "Priced twice",
+        words: `${lineName(l)} is on ${opt}'s ${l.group} ${ls.length === 2 ? "twice" : `${ls.length} times`}.`,
+        put: ls.map(qtyWords).join(" and "),
+        lineIds: ls.map((x) => x.id),
+        answers: [
+          { label: "Take one off", fix: `Take one ${lineName(l)} off ${opt}'s ${l.group}, so it's priced once.` },
+          { label: "Make them one line", fix: `Make the ${lineName(l)} lines on ${opt}'s ${l.group} one line, with their quantities added.` },
+        ],
+      })
+    );
   }
   return out;
 }
 
-/* ── Tiff's read ── */
-
-export const REVIEW_SCHEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["findings", "covers"],
-  properties: {
-    covers: COVERS_SCHEMA,
-    findings: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["kind", "option", "topic", "words", "put", "tab", "block", "lineIds", "answers"],
-        properties: {
-          kind: { type: "string", enum: ["mismatch", "look"] },
-          option: { type: "integer", description: "0-based option it's about; -1 for the whole quote" },
-          topic: { type: "string" },
-          words: { type: "string" },
-          put: { type: "string" },
-          tab: { type: "string", enum: ["proposal", "breakdown"] },
-          block: { type: "string" },
-          lineIds: { type: "array", items: { type: "string" } },
-          answers: {
-            type: "array",
-            items: { type: "object", additionalProperties: false, required: ["label", "fix"], properties: { label: { type: "string" }, fix: { type: "string" } } },
-          },
-        },
-      },
-    },
-  },
-} as const;
-
-/** Tiff's findings as she wrote them, made safe against the quote's own lines. */
-export function parseReviewRead(raw: unknown, lines: readonly QuoteLine[]): ReviewFinding[] {
-  const ids = new Set(lines.map((l) => l.id));
-  const list = Array.isArray(obj(raw).findings) ? (obj(raw).findings as unknown[]) : [];
-  return list
-    .map((f, i) => {
-      const o = obj(f);
-      return findingOf({ ...o, id: `t${i + 1}`, option: typeof o.option === "number" && o.option >= 0 ? o.option : null, state: "open" }, ids);
-    })
-    .filter((f): f is ReviewFinding => f !== null && f.answers.length > 0)
-    .slice(0, MAX_FINDINGS);
-}
+/* ── what Tiff reads (her lists and what's made of them: review-match.ts) ── */
 
 const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
 /* a line with no sell of its own sells at the business's markup on its
@@ -361,62 +374,46 @@ const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
    unpriced */
 const priceWords = (l: QuoteLine) => (l.sellCents != null ? `sells ${dollars(l.sellCents)} each` : l.costCents > 0 ? `costs ${dollars(l.costCents)} each, sold at the business's markup` : "no price yet");
 
+/** Each line's short name for her read, L1, L2 and on, in the quote's
+    order: a line's id is 36 characters, and she gives one for every line
+    that prices a promise, so short names halve what a read costs. */
+export function lineRefs(lines: readonly QuoteLine[]): { refOf: (l: QuoteLine) => string; idOf: (ref: string) => string | undefined } {
+  const refs = new Map(lines.map((l, i) => [l.id, `L${i + 1}`]));
+  const ids = new Map(lines.map((l, i) => [`l${i + 1}`, l.id]));
+  const real = new Set(lines.map((l) => l.id));
+  return { refOf: (l) => refs.get(l.id) ?? l.id, idOf: (ref) => ids.get(ref.trim().toLowerCase()) ?? (real.has(ref) ? ref : undefined) };
+}
+
 /** The quote as Tiff reads it for the check: every option's lines with their
-    ids, then the proposal's words block by block. */
+    short names, then the proposal's words, a row each, tagged with their block. */
 export function reviewInput(lines: readonly QuoteLine[], proposal: LinesProposal | null, optionNames: readonly string[], unitKw: (l: QuoteLine) => number | null): string {
   const options = Math.max(1, ...lines.map((l) => l.optionIndex + 1));
+  const { refOf } = lineRefs(lines);
   const parts: string[] = [];
   for (let i = 0; i < options; i++) {
     parts.push(`## Option ${i + 1} (index ${i}): ${optionNames[i] || "unnamed"}`);
     for (const l of lines.filter((x) => x.optionIndex === i)) {
       const kw = l.kind === "unit" ? unitKw(l) : null;
-      parts.push(`- [${l.id}] ${l.group} | ${l.kind} | ${l.name}${l.code ? ` (${l.code})` : ""} | ${l.qty} ${l.unit} | ${priceWords(l)}${kw != null ? ` | maker's cooling ${kw} kW` : ""}${l.why ? ` | why: ${l.why.slice(0, 160)}` : ""}`);
+      parts.push(`- [${refOf(l)}] ${l.group} | ${l.kind} | ${l.name}${l.code ? ` (${l.code})` : ""} | ${l.qty} ${l.unit} | ${priceWords(l)}${kw != null ? ` | maker's cooling ${kw} kW` : ""}${l.why ? ` | why: ${l.why.slice(0, 160)}` : ""}`);
     }
   }
   if (proposal) {
     parts.push("## The proposal, block by block");
     parts.push(`[title] ${proposal.title}`);
     parts.push(`[intro] ${proposal.intro}`);
+    /* a row each, so what she quotes is one row's words, checked as they are (review-match.ts) */
     proposal.options.forEach((o, i) => {
-      parts.push(`[summary-${i}] ${o.summary}`);
-      parts.push(`[work-${i}] ${o.areas.map((a) => `${a.name ? `${a.name}: ` : ""}${a.items.join("; ")}`).join(" / ")}`);
-      parts.push(`[included-${i}] ${o.included.join("; ")}`);
+      parts.push(`### Option ${i + 1}'s paper`);
+      if (o.summary) parts.push(`[summary-${i}] ${o.summary}`);
+      for (const a of o.areas) for (const t of a.items) parts.push(`[work-${i}] ${a.name ? `${a.name}: ` : ""}${t}`);
+      for (const t of o.included) parts.push(`[included-${i}] ${t}`);
     });
-    parts.push(`[notIncluded] ${proposal.notIncluded.join("; ")}`);
+    parts.push("### For the whole quote");
+    for (const t of proposal.notIncluded) parts.push(`[notIncluded] ${t}`);
     parts.push(`[payment] ${PAYMENT_PRESETS[proposal.payment.preset]?.label ?? proposal.payment.preset}: ${proposal.payment.stages.map((s) => `${s.when}${s.percent != null ? ` ${s.percent}%` : ""}`).join("; ")}`);
     parts.push(`[choice] the customer picks ${proposal.choice === "any" ? "any options they want" : "one option"}`);
   } else {
     parts.push("## The proposal: not written yet");
   }
   return parts.join("\n");
-}
-
-export function reviewPrompt(input: { business: string; client: string | null; site: string | null; kept: readonly ReviewFinding[]; fixed?: readonly ReviewFinding[]; asked?: boolean }): string {
-  const kept = input.kept.length
-    ? `\nAlready decided on this quote, so don't raise these again, under any topic or in other words:\n${input.kept.map((f) => `- ${f.topic}: kept, "${f.reason || "no reason given"}"`).join("\n")}\n`
-    : "";
-  const fixed = input.fixed?.length
-    ? `\nRaised on an earlier check and fixed since. Raise one again only where the quote above plainly still has the problem:\n${input.fixed.map((f) => `- ${f.topic}: ${f.words}`).join("\n")}\n`
-    : "";
-  return `You are Tiff, checking a quote from ${input.business}, an air-conditioning business, before it's marked ready to send. The customer is ${input.client ?? "not named"}${input.site ? `, for ${input.site}` : ""}. The quote is above: each option's lines, then the proposal's words, each block tagged with its key in square brackets.
-
-Find what a careful estimator would catch before the customer sees it. Two kinds:
-- "mismatch": the paper says something the lines don't have, or the lines have something the paper doesn't say; a figure on the paper that isn't the line's or the maker's (a unit's kW, a count, a total); the same thing priced twice (ceiling cone diffusers and linear grilles for the same room); the same thing said twice; an outlet, unit or room named that has nothing on the lines.
-- "look": worth a second look, not wrong: a maker's specified part swapped for another; duct, static or noise concerns the lines' "why" admits; terms or conditions that don't suit the customer (a home's payment terms on a builder's tender, no conditions for a staged build: visits included, return visits charged, positions fixed at rough-in, power ready for commissioning, how long the price holds).
-${kept}${fixed}
-Rules:
-- Only real findings. Nothing about style or tone. None at all is a fine answer, and the right one for a quote that's been checked and fixed.
-- A finding is something to change. Where your own words would say it's fine, leave it out. A line sold at the business's markup is priced.
-- One finding per problem: never the same thing twice under two topics.
-- The topic says what the words say.
-- Before raising that the lines don't have something, look for it under another name: a plenum box is a plenum, a pair coil is the pipe, a kit holds its parts. Found, it's not a finding.
-- A line with a price is priced, by hand or from a supplier's note as much as from the book: never ask the paper to say its price is to be confirmed.
-- Your words never contradict themselves: "nothing on the lines is X" and then naming X on the lines is no finding at all.
-- At most ${MAX_FINDINGS}, the ones that matter most first.
-- "topic": a few plain words a customer could read ("Unit cooling figures", "Copper tees for CMY joints").
-- "words": ONE short sentence, under 20 words, saying what to change, as a tradie would say it across the bench ("The paper says 14 kW; Mitsubishi says 15.5 kW."). No "but", no "only", no list of what's fine. Plain Australian English.
-- "put": what's on the quote now, in a few words ("14, 8, 2.5 and 2 kW"), or "".
-- "tab": "proposal" when it's about the paper's words, "breakdown" when it's about the lines. "block": the paper's block key it's in (for example "summary-0", "work-1", "units-0", "payment", "notIncluded"), or "" on the lines. "lineIds": the ids in square brackets of the lines it's about, or [].
-- "option": the option's index, or -1 for the whole quote.
-${input.asked ? `${COVERS_RULE}\n` : '- "covers": [], as nothing is listed under What the builder\'s set asks for.\n'}- "answers": one to three fixes, the likely one first. "label": a button's words, a verb and a noun, under 40 characters ("Use the maker's figures"). "fix": exactly what to change, as an instruction to yourself on this quote. Never offer to keep it: keeping is always offered.`;
 }

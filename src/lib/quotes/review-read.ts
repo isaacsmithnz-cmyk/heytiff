@@ -6,8 +6,9 @@ import type { FinePrint } from "@/lib/jobs/supplied-scope";
 import type { QuoteLine } from "./lines";
 import type { LinesProposal } from "./lines-proposal";
 import type { Fit } from "./fit";
-import { coversOf, requirementsWords, type Cover } from "./review-covers";
-import { REVIEW_SCHEMA, parseReviewRead, reviewInput, reviewPrompt, ruleFindings, type ReviewFinding } from "./review";
+import { requirementsWords, type Cover } from "./review-covers";
+import { reviewInput, ruleFindings, type ReviewFinding } from "./review";
+import { MATCH_SCHEMA, matchFindings, matchPrompt } from "./review-match";
 
 /* TIFF'S CHECK, READ: the counted rules and her read of one quote, from
    what's handed in, with nothing read from or written to the database.
@@ -16,7 +17,7 @@ import { REVIEW_SCHEMA, parseReviewRead, reviewInput, reviewPrompt, ruleFindings
    they score is the check as it runs. */
 
 /** The model she checks on: the one she reads email and plans on, and
-    quotes on, at a medium effort, as a check reads rather than builds. */
+    quotes on, at a medium effort, as a check matches rather than builds. */
 export const CHECK_MODEL = "claude-sonnet-5-5";
 
 export type CheckQuote = {
@@ -31,29 +32,25 @@ export type CheckQuote = {
   fine: readonly FinePrint[];
 };
 
-export type CheckRead = { rules: ReviewFinding[]; read: ReviewFinding[]; covers: Cover[]; usd: number | null };
+/** `lists`: what she said, before code made findings of it (the evals keep it) */
+export type CheckRead = { rules: ReviewFinding[]; read: ReviewFinding[]; covers: Cover[]; usd: number | null; lists?: unknown };
 
-/** The rules, then her read. Throws where the read does: the caller says so. */
-export async function readCheck(
-  q: CheckQuote,
-  prior: { kept: readonly ReviewFinding[]; fixed: readonly ReviewFinding[] },
-  client: Anthropic
-): Promise<CheckRead> {
-  const rules = ruleFindings({ lines: q.lines, proposal: q.proposal, client: q.facts.client, fits: q.fits });
+/** The rules, then her read. Throws where the read does: the caller says so.
+    What was kept or fixed on a check before is the caller's to carry
+    (review.ts carried): her lists are what's on the quote now. */
+export async function readCheck(q: CheckQuote, client: Anthropic, effort: "medium" | "high" = "medium"): Promise<CheckRead> {
+  const rules = ruleFindings({ lines: q.lines, fits: q.fits });
   const response = await client.beta.messages.create({
     model: CHECK_MODEL,
-    max_tokens: 8000,
+    max_tokens: 16000,
     ...SONNET_FALLBACK,
-    output_config: { effort: "medium", format: { type: "json_schema", schema: REVIEW_SCHEMA } },
+    output_config: { effort, format: { type: "json_schema", schema: MATCH_SCHEMA } },
     messages: [
       {
         role: "user",
         content: [
           { type: "text", text: [reviewInput(q.lines, q.proposal, q.names, q.coolKw), requirementsWords(q.fine)].filter(Boolean).join("\n\n") },
-          {
-            type: "text",
-            text: reviewPrompt({ business: q.facts.business, client: q.facts.client, site: q.facts.site, kept: prior.kept, fixed: prior.fixed, asked: q.fine.length > 0 }),
-          },
+          { type: "text", text: matchPrompt({ business: q.facts.business, asked: q.fine.length > 0 }) },
         ],
       },
     ],
@@ -61,13 +58,15 @@ export async function readCheck(
   const usd = costOf(response.model, response.usage as unknown as TokenUsage);
   let read: ReviewFinding[] = [];
   let covers: Cover[] = [];
+  let lists: unknown;
   if (response.stop_reason !== "refusal") {
     const block = [...response.content].reverse().find((b) => b.type === "text");
     if (block && block.type === "text") {
-      const raw = JSON.parse(block.text);
-      read = parseReviewRead(raw, q.lines);
-      covers = coversOf((raw as { covers?: unknown }).covers, q.fine.length);
+      lists = JSON.parse(block.text);
+      const got = matchFindings(lists, { lines: q.lines, proposal: q.proposal, coolKw: q.coolKw, fine: q.fine });
+      read = got.findings;
+      covers = got.covers;
     }
   }
-  return { rules, read, covers, usd };
+  return { rules, read, covers, usd, lists };
 }

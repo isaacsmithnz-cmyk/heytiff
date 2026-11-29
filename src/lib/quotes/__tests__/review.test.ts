@@ -5,14 +5,15 @@ import {
   carried,
   fixesMessage,
   fixesSent,
-  parseReviewRead,
+  freshFindings,
+  lineRefs,
   paymentFixOf,
   qualificationsOf,
   quoteStamp,
   reopened,
   reviewClear,
+  reviewInput,
   reviewOf,
-  reviewPrompt,
   reviewStep,
   ruleFindings,
   type QuoteReview,
@@ -129,6 +130,16 @@ describe("the fixes and the qualifications", () => {
     const next = carried(r, [finding({ id: "n1", topic: "copper tees for cmy joints" }), finding({ id: "n2", topic: "Labour hours" })]);
     expect(next.map((f) => f.id)).toEqual(["k", "x", "n2"]);
   });
+  /* the topics are a few fixed words now (29 November 2026): one kept is the
+     same finding at the same spot, not every finding under its topic */
+  it("keeps a kept one back by what it says and where, not its topic alone", () => {
+    const kept = finding({ id: "k", topic: "Promised, not priced", block: "work-0", put: "Condensate pump", state: "kept" });
+    const next = carried(review([kept]), [
+      finding({ id: "n1", topic: "Promised, not priced", block: "work-0", put: "Condensate pump" }),
+      finding({ id: "n2", topic: "Promised, not priced", block: "work-0", put: "Removal of the old system" }),
+    ]);
+    expect(next.map((f) => f.id)).toEqual(["k", "n2"]);
+  });
   /* 3610 (Isaac, 27 November 2026: "I've done 3 rounds now"): what was fixed
      stays with the quote, asking nothing, and the next check is told */
   it("carries what was fixed to the next check without asking it again", () => {
@@ -136,9 +147,6 @@ describe("the fixes and the qualifications", () => {
     const next = carried(r, [finding({ id: "n", topic: "Drain length" })]);
     expect(next.map((f) => [f.id, f.state])).toEqual([["s", "sent"], ["n", "open"]]);
     expect(reviewStep({ ...r, findings: next }, r.stamp)).toEqual(expect.objectContaining({ step: "walk", n: 1, of: 1 }));
-    const prompt = reviewPrompt({ business: "B", client: null, site: null, kept: [], fixed: next.filter((f) => f.state === "sent") });
-    expect(prompt).toContain("fixed since");
-    expect(prompt).toContain("- Trunking words: Colorbond on the paper, metal on the lines.");
   });
   it("reads a kept check back as it was, and nothing where there's none", () => {
     const r = review([finding({ id: "a", state: "fix", picked: 0 })]);
@@ -148,39 +156,66 @@ describe("the fixes and the qualifications", () => {
   });
 });
 
-describe("the counted checks", () => {
+
+/* the slips (29 November 2026, quality control): each on the quote to see */
+describe("the counted slips", () => {
   const labour = (id: string, name: string) => line(id, { kind: "labour", group: "Labour", name, unit: "h", qty: 16, visit: { stage: "install", people: 2, days: 1, tasks: [] } as unknown as QuoteLine["visit"] });
-  it("asks about a home's payment terms on a builder's staged job", () => {
-    const p = proposalOf({ payment: { preset: "domestic_small" } });
+  /* the payment switch picks them by the kind of job (Isaac, 29 November 2026, "Yes, build it") */
+  it("says nothing of payment terms", () => {
     const ls = [line("u"), labour("r", "Rough-in"), labour("i", "Install"), labour("f", "Fit-off")];
-    const [pay] = ruleFindings({ lines: ls, proposal: p, client: "Hale Building", fits: [] });
-    expect(pay).toMatchObject({ kind: "look", topic: "Payment terms", block: "payment", tab: "proposal" });
-    expect(pay!.words).toMatch(/Hale Building is a builder, and the work runs over 3 visits/);
-    expect(pay!.answers.map((a) => a.fix)).toEqual(["op:payment:domestic_construction", "op:payment:commercial"]);
-    /* a home's one-visit job keeps its terms quietly */
-    expect(ruleFindings({ lines: [line("u"), labour("i", "Install")], proposal: p, client: "Hale, J.", fits: [] })).toEqual([]);
+    expect(ruleFindings({ lines: ls, fits: [] })).toEqual([]);
   });
-  it("asks about a part that doesn't fit, on its line", () => {
-    const [f] = ruleFindings({ lines: [line("c", { name: "PAIRED COIL 1/4+1/2", kind: "material", unit: "m", qty: 21 })], proposal: null, client: null, fits: [{ key: "c", state: "misfit", why: "The outdoor connects 3/8 + 5/8" }] });
-    expect(f).toMatchObject({ tab: "breakdown", lineIds: ["c"], put: "21 m", kind: "look" });
+  it("is a part that doesn't fit, on its line", () => {
+    const [f] = ruleFindings({ lines: [line("c", { name: "PAIRED COIL 1/4+1/2", kind: "material", unit: "m", qty: 21 })], fits: [{ key: "c", state: "misfit", why: "The outdoor connects 3/8 + 5/8" }] });
+    expect(f).toMatchObject({ tab: "breakdown", lineIds: ["c"], put: "21 m", kind: "slip" });
+  });
+  it("is a line with no price, and a quantity of 0", () => {
+    const fs = ruleFindings({
+      lines: [line("n", { code: "PAR-ZM01A-A", name: "Main controller", kind: "material", costCents: 0, sellCents: null }), line("z", { qty: 0 }), line("s", { costCents: 0, sellCents: 30000, name: "Removal" })],
+      fits: [],
+    });
+    expect(fs.map((f) => [f.topic, f.lineIds, f.kind])).toEqual([
+      ["No price", ["n"], "slip"],
+      ["Quantity 0", ["z"], "slip"],
+    ]);
+    expect(fs[0]!.words).toBe("Main controller PAR-ZM01A-A has no price.");
+  });
+  it("is the same thing twice in one group of one option, not four units for four rooms", () => {
+    const removal = { kind: "material" as const, group: "Allowances", name: "Decommissioning and removal of old system", code: null, sellCents: 55000, costCents: 0 };
+    const fs = ruleFindings({
+      lines: [
+        line("r1", removal),
+        line("r2", removal),
+        line("r3", { ...removal, optionIndex: 1 }),
+        line("b1", { name: "Indoor unit, Bed 1", code: "PEFY-P20VMX-E1" }),
+        line("b2", { name: "Indoor unit, Bed 2", code: "PEFY-P20VMX-E1" }),
+      ],
+      fits: [],
+    });
+    expect(fs).toHaveLength(1);
+    expect(fs[0]).toMatchObject({ topic: "Priced twice", lineIds: ["r1", "r2"], option: 0, kind: "slip" });
+    expect(fs[0]!.words).toBe("Decommissioning and removal of old system is on option 1's Allowances twice.");
   });
 });
 
-describe("Tiff's read", () => {
-  it("keeps her findings that point at real lines and blocks, and drops the rest", () => {
-    const ls = [line("l1"), line("l2")];
-    const read = parseReviewRead(
-      {
-        findings: [
-          { kind: "mismatch", option: 0, topic: "Unit cooling figures", words: "Every unit is under.", put: "14 kW", tab: "proposal", block: "units-0", lineIds: ["l1", "nope"], answers: [{ label: "Use the maker's figures", fix: "Use them." }] },
-          { kind: "look", option: -1, topic: "Static", words: "No static left.", put: "", tab: "breakdown", block: "made-up", lineIds: [], answers: [{ label: "Swap units", fix: "Swap to VMA." }] },
-          { kind: "look", option: 0, topic: "Nothing to do", words: "Fine.", put: "", tab: "proposal", block: "", lineIds: [], answers: [] },
-        ],
-      },
-      ls,
-    );
-    expect(read).toHaveLength(2);
-    expect(read[0]).toMatchObject({ id: "t1", lineIds: ["l1"], block: "units-0", state: "open" });
-    expect(read[1]).toMatchObject({ option: null, block: "" });
+describe("what Tiff reads", () => {
+  it("names each line short, and knows the name back, or a line's own id", () => {
+    const ls = [line("aaaa-1"), line("bbbb-2", { optionIndex: 1 })];
+    const { refOf, idOf } = lineRefs(ls);
+    expect(ls.map(refOf)).toEqual(["L1", "L2"]);
+    expect([idOf("L2"), idOf(" l1 "), idOf("aaaa-1"), idOf("L9"), idOf("made-up")]).toEqual(["bbbb-2", "aaaa-1", "aaaa-1", undefined, undefined]);
+    const words = reviewInput(ls, null, ["One", "Two"], () => 15.5);
+    expect(words).toContain("- [L1] Units | unit | PUMY-SP140VKMD2-A outdoor (PUMY-SP140VKMD2-A) | 1  | sells $4062.95 each | maker's cooling 15.5 kW");
+    expect(words).toContain("## Option 2 (index 1): Two\n- [L2]");
+    expect(words).not.toContain("aaaa-1");
+  });
+  it("puts the rules first, then her findings under the check's tag", () => {
+    const rule = finding({ id: "rule-qty-z", kind: "slip" });
+    const fresh = freshFindings([rule], [finding({ id: "p1", block: "work-0" }), finding({ id: "u2", block: "" })], "abc");
+    expect(fresh.map((f) => f.id)).toEqual(["rule-qty-z", "abc-p1", "abc-u2"]);
+  });
+  it("reads a slip back as a slip", () => {
+    const r = review([finding({ id: "s", kind: "slip" })]);
+    expect(reviewOf(JSON.parse(JSON.stringify(r)))!.findings[0]!.kind).toBe("slip");
   });
 });

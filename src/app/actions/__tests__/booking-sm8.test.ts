@@ -613,6 +613,18 @@ describe("Book in's refusals before anything is queued (C-5)", () => {
     await refused({ bookings: [one({ day: dayFrom(-1) })] }, BOOKING_WORDS.press.past);
   });
 
+  it("(F) from the Schedule (anyTime), a start that has passed is booked as ServiceM8 would, and its Undo takes it back", async () => {
+    const c = await sentBooking({ anyTime: true, bookings: [one({ day: dayFrom(-1) })] });
+    expect(c.payload).toMatchObject({ anyTime: true });
+    expect(await takeBackBooking({ jobUuid: JOB, rowId: String(c.id) })).toEqual({ ok: true, line: null });
+    expect(deletes()).toHaveLength(1);
+    expect(sm8.deletes).toEqual([c.remote_uuid]);
+  });
+
+  it("(F) anyTime never lets a passed start make the job a Work Order", async () => {
+    await refused({ anyTime: true, makeWorkOrder: true, bookings: [one({ day: dayFrom(-1) })] }, BOOKING_WORDS.press.past);
+  });
+
   describe("with Make it a Work Order", () => {
     /* Brisbane keeps one offset all year, so an instant 12 minutes before
        a booking is simple arithmetic */

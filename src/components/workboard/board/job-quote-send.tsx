@@ -137,7 +137,7 @@ export function JobQuoteSend({
         <b>{asQuote ? "Quote description" : "Invoice description"}</b>
         <em className="wb2-jcread">{plan.workDone}</em>
       </div>
-      {asQuote && (
+      {plan.jobDescription != null && (
         <div className="wb2-mline">
           <b>Job description</b>
           <em className="wb2-jcread">{plan.jobDescription}</em>

@@ -60,10 +60,14 @@ export type SendPlan =
           Quote (a revised quote sent as a quote) */
       status: { from: string; to: "Work Order" | "Quote" } | null;
       workDone: string;
-      /** sent as a quote (slice 7.3): the job's description, a summary, the
-          full proposal in workDone (the quote's own description), the job
-          left a Quote */
+      /** the job's description, a summary (quoteSummary): sent as a quote
+          (slice 7.3) with the full proposal in workDone, the job left a
+          Quote; sent accepted, beside the accepted options' scope, so the
+          job says what it now is (Isaac, 30 November 2026, on 3054: "it
+          didnt carry across new scope") */
       jobDescription?: string;
+      /** sent as a quote, not accepted (sendAsQuotePlan) */
+      asQuote?: true;
       lines: SendLine[];
       /** the job's live lines in ServiceM8 that come off, with their names */
       remove: { uuid: string; name: string }[];
@@ -349,7 +353,8 @@ export function sendPlan(input: {
   existing: readonly { uuid: string; name: string }[];
   /** the tax rate the business's own lines use */
   taxRateUuid: string | null;
-  /** the approved proposal, whose words make the scope */
+  /** the proposal, approved or not, whose words make the scope: the
+      customer has accepted, so the work order carries what was written */
   proposal?: ProposalWords | null;
   /** the business's As Per Quote item (asPerQuoteItem) */
   asPerQuote?: string | null;
@@ -375,6 +380,9 @@ export function sendPlan(input: {
     ok: true,
     status: status === "Quote" ? { from: "Quote", to: "Work Order" } : null,
     workDone: accepted.map((a) => [scopeOf(draft, a.index, input.proposal), asChosenText(input.choices, a.index)].filter(Boolean).join("\n\n")).join("\n\n"),
+    /* the job's description says what it now is, as a quote sent as one does;
+       with no proposal there is nothing newer than what it holds */
+    ...(input.proposal ? { jobDescription: quoteSummary(draft, accepted.map((a) => a.index), input.proposal, input.choices) } : {}),
     lines: accepted.flatMap((a) => {
       /* the customer sees totals: its rows, as they ticked it */
       const b = !showLines ? input.breakdowns?.[a.index] : undefined;
@@ -462,6 +470,7 @@ export function sendAsQuotePlan(input: {
     status: status === "Work Order" ? { from: "Work Order", to: "Quote" } : null,
     workDone: quoteDescription(draft, options.map((o) => o.index), input.proposal, choices, input.breakdowns),
     jobDescription: quoteSummary(draft, options.map((o) => o.index), input.proposal, input.choices),
+    asQuote: true,
     lines,
     remove: kept(input.existing),
     taxRateUuid: input.taxRateUuid,

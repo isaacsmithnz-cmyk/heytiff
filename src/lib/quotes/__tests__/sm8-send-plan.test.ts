@@ -255,6 +255,23 @@ describe("sent as a quote", () => {
     );
   });
 
+  /* 3054 (Isaac, 30 November 2026): the work order went with its option's
+     name alone, and the job still said what it was before the requote */
+  it("an accepted quote sends its summary as the job's description, beside the scope, and its row stays the accepted one", () => {
+    const p = sendPlan({ ...base, job: { status: "Quote", invoiced: false }, accepted: [{ index: 0, build, left: 0 }], proposal });
+    if (!p.ok) throw new Error(p.why);
+    expect(p.jobDescription).toBe("Air conditioning: master bedroom, kitchen and bedroom\n\nA 2.5 kW split for the master, and a multi for the kitchen and bedroom.");
+    expect(p.asQuote).toBeUndefined();
+    const [job] = quoteRows("j-1", p);
+    expect(job).toMatchObject({ object: "job", op: "update", label: "Accepted quote: the job's scope and status" });
+    expect(job!.fields).toEqual({ work_done_description: p.workDone, job_description: p.jobDescription, status: "Work Order" });
+    /* with no proposal, the job's description is left as it is */
+    const bare = sendPlan({ ...base, accepted: [{ index: 0, build, left: 0 }] });
+    if (!bare.ok) throw new Error(bare.why);
+    expect(bare.jobDescription).toBeUndefined();
+    expect(quoteRows("j-1", bare)[0]!.fields).not.toHaveProperty("job_description");
+  });
+
   it("goes only approved, only on a Quote or a Work Order, and only whole", () => {
     expect(sendAsQuotePlan({ ...quote, approved: false, options: [{ index: 0, build, left: 0 }] })).toEqual({ ok: false, why: NOT_APPROVED });
     expect(sendAsQuotePlan({ ...quote, approved: true, job: { status: "Completed", invoiced: false }, options: [{ index: 0, build, left: 0 }] })).toMatchObject({ ok: false, why: "The job is a Completed in ServiceM8: only a Quote or a Work Order is sent as a quote." });

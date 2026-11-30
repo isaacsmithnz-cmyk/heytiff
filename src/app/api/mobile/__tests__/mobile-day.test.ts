@@ -38,7 +38,7 @@ jest.mock("@/app/actions/sm8-booking-queue", () => ({}));
 jest.mock("@/lib/integrations/sm8-drain", () => ({}));
 jest.mock("@auth0/nextjs-auth0/server", () => ({ Auth0Client: class {} }));
 
-import { AWAY_KEPT_MS, arrivedOf, clockOnPlan, cutOffice, finishedLately, overlapsAny, hasLife, joinDay, mayUndo, mergeJobs, normalStartOn, paidFromOf, recentWindow, rosteredDays, sheetCall, stintTimes, summarise, toQuarter, type DayJob } from "@/lib/mobile/day";
+import { AWAY_KEPT_MS, arrivedOf, clockOnPlan, cutOffice, finishedLately, overlapsAny, hasLife, joinDay, mayCarryOn, QUICK_BACK_ON_MS, mayUndo, mergeJobs, normalStartOn, paidFromOf, recentWindow, reopenOffice, rosteredDays, sheetCall, stintTimes, summarise, toQuarter, type DayJob } from "@/lib/mobile/day";
 import type { MobileCtx } from "@/lib/mobile/auth";
 
 /* 27 October 2026 is daylight time in Sydney: +11:00 */
@@ -343,6 +343,34 @@ describe("taking back a clock on", () => {
   });
   it("can't after, or a slip late in the day would take the day's work", () => {
     expect(mayUndo(on, Date.parse("2026-11-03T09:58:01.000Z"))).toBe(false);
+  });
+});
+
+/* Clocked off by mistake (Isaac, 30 November 2026, https://claude.ai/artifact/QFqJoLaxipdqVFDQ3JSESL) */
+describe("carrying on a day clocked off by mistake", () => {
+  const off = "2026-11-30T04:15:00.000Z";
+  it("can within two hours of the press", () => {
+    expect(mayCarryOn({ off_at: off, off_pressed_at: off }, Date.parse("2026-11-30T06:15:00.000Z"))).toBe(true);
+    expect(mayCarryOn({ off_at: off, off_pressed_at: off }, Date.parse("2026-11-30T06:15:01.000Z"))).toBe(false);
+  });
+  it("counts from the press, not the time it was for: off at 3:15, pressed at 5:00", () => {
+    expect(mayCarryOn({ off_at: off, off_pressed_at: "2026-11-30T06:00:00.000Z" }, Date.parse("2026-11-30T07:30:00.000Z"))).toBe(true);
+  });
+  it("counts from the time it was for on a day clocked off before the press was kept", () => {
+    expect(mayCarryOn({ off_at: off, off_pressed_at: null }, Date.parse("2026-11-30T05:00:00.000Z"))).toBe(true);
+  });
+  it("never for a day on, or one the clock stopped by itself (that has Restart)", () => {
+    expect(mayCarryOn({ off_at: null }, Date.parse(off))).toBe(false);
+    expect(mayCarryOn({ off_at: off, ended_by: "stop", off_pressed_at: off }, Date.parse(off))).toBe(false);
+  });
+  it("carries on by itself only when Clock on comes within a quarter of an hour: longer is a break", () => {
+    expect(mayCarryOn({ off_at: off, off_pressed_at: off }, Date.parse("2026-11-30T04:30:00.000Z"), QUICK_BACK_ON_MS)).toBe(true);
+    expect(mayCarryOn({ off_at: off, off_pressed_at: off }, Date.parse("2026-11-30T04:30:01.000Z"), QUICK_BACK_ON_MS)).toBe(false);
+  });
+  it("opens again the office stop Clock off ended, and only that one", () => {
+    const morning = { from: at("06:30"), until: at("07:10") };
+    expect(reopenOffice([morning, { from: at("14:00"), until: at("15:15") }], at("15:15"))).toEqual([morning, { from: at("14:00"), until: null }]);
+    expect(reopenOffice([morning], at("15:15"))).toEqual([morning]);
   });
 });
 

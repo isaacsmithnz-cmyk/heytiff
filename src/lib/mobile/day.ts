@@ -23,6 +23,7 @@ import { joinDay, type Away } from "./day-join";
 import { forgetPosition } from "./where";
 import { blockOf, BLOCK_WORDS, gapsOf, offThePay, type DayBlock, type DayGap } from "./day-blocks";
 import { HOLD_MS, isLeftOn, lastSeen, mayRestart, settlesNow, shiftEnd, SHIFT_AFTER_MS, SHIFT_BEFORE_MS, sm8Wall, stopHoursOf, stopsAt, type Seen } from "./day-stop";
+import { onDayServes } from "./day-asked";
 
 export { AWAY_KEPT_MS, joinDay, type Away } from "./day-join";
 
@@ -254,9 +255,11 @@ async function zoneOf(orgId: string): Promise<string> {
 }
 
 /** The day that's on, or else today's that ended. A day on past its stop stops first (day-stop). */
-async function dayRow(ctx: MobileCtx, today: string, now: number = Date.now()): Promise<DayRow | null> {
+/* `realToday`: the date it is now, where `today` may be a day already over, asked for by its wrap-up; the day on is
+   that day's only when it is that day (lib/mobile/day-asked) */
+async function dayRow(ctx: MobileCtx, today: string, now: number = Date.now(), realToday?: string): Promise<DayRow | null> {
   const open = await openDay(ctx, now);
-  if (open) return open;
+  if (open && (realToday === undefined || onDayServes(open.work_date, today, realToday))) return open;
   const { data } = await supabaseAdmin
     .from("staff_days")
     .select(DAY_COLUMNS)
@@ -443,7 +446,7 @@ export async function readDay(ctx: MobileCtx, now: number = Date.now(), until?: 
   const realToday = wallMinute(nowIso, zone)?.slice(0, 10) ?? nowIso.slice(0, 10);
   /* a day already over, for its wrap-up the morning after: a week back at most */
   const today = on && /^\d{4}-\d{2}-\d{2}$/.test(on) && on <= realToday && Date.parse(`${realToday}T12:00:00Z`) - Date.parse(`${on}T12:00:00Z`) <= 7 * 86_400_000 ? on : realToday;
-  const [row, normal, { settings }] = await Promise.all([dayRow(ctx, today, now), normalOf(ctx), getPaySettings(ctx.orgId)]);
+  const [row, normal, { settings }] = await Promise.all([dayRow(ctx, today, now, realToday), normalOf(ctx), getPaySettings(ctx.orgId)]);
   const officeClocksOn = paidTimeOf(settings.paidTime).officeClocksOn;
   const stopped = await stoppedDay(ctx, now).catch(() => null);
   if (!row) return { day: null, stopped, at: null, jobs: [], summary: null, normal, officeClocksOn };

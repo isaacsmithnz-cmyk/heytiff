@@ -445,6 +445,8 @@ async function bookOnce(jobUuid: string, staffUuids: readonly string[], slots: r
       pressId: mintPressId(),
       seen: { jobEditDate: ctx.job.editDate, readAt: ctx.readAt },
       makeWorkOrder: false,
+      /* a time already gone today, or a day gone, books as ServiceM8 would */
+      anyTime: true,
       bookings: staffUuids.flatMap((staffUuid) => slots.map((s) => ({ staffUuid, day: s.day, start: toHHMM(s.start), minutes: s.minutes }))),
     });
     return r.ok ? { ok: true, rowIds: r.rowIds } : { ok: false, error: r.error };

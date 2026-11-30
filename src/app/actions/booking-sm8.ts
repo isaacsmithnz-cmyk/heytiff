@@ -68,6 +68,7 @@ import {
   BOOKING_WORDS,
   BOOKINGS_OPEN_TO_MANAGERS,
   BOOKINGS_PER_PRESS,
+  isAnyTime,
   isFuture,
   localNow,
   placeName,
@@ -293,13 +294,13 @@ async function lineNow(orgId: string, jobUuid: string, rowId: string, userId: st
   return null;
 }
 
-type RowHead = { id: string; op: string; depends_on: string | null; sm8_job_uuid: string | null };
+type RowHead = { id: string; op: string; depends_on: string | null; sm8_job_uuid: string | null; payload?: unknown };
 
 /** A booking row of this workspace, as far as a press on a line names it. */
 async function readHead(orgId: string, id: string): Promise<RowHead | null | "failed"> {
   const { data, error } = await supabaseAdmin
     .from("sm8_writes")
-    .select("id, op, depends_on, sm8_job_uuid")
+    .select("id, op, depends_on, sm8_job_uuid, payload")
     .eq("org_id", orgId)
     .eq("kind", "booking")
     .eq("id", id)
@@ -434,6 +435,11 @@ export async function bookJobIn(input: {
   seen: { jobEditDate: string | null; readAt: string };
   makeWorkOrder: boolean;
   bookings: { staffUuid: string; day: string; start: string; minutes: number }[];
+  /** pressed from the web's Schedule, which has the phone's Schedule's
+      freedom (Isaac, 27 October 2026: "It should have the same freedom as
+      ServiceM8"): a start before now goes too. Never with Make it a Work
+      Order, which needs the time ahead. */
+  anyTime?: boolean;
 }): Promise<BookJobInResult> {
   const startedAt = Date.now();
   const g = await gate();
@@ -520,7 +526,8 @@ export async function bookJobIn(input: {
   /* a start or an end in the hour the clocks skip going forward is the
      queue's refusal (queueBookIn, clocks_forward), said in the clocks'
      words below */
-  if (slots.some((s) => !isFuture(s.start, zone, startedAt))) return { ok: false, error: BOOKING_WORDS.press.past };
+  const anyTime = input?.anyTime === true && !makeWorkOrder;
+  if (!anyTime && slots.some((s) => !isFuture(s.start, zone, startedAt))) return { ok: false, error: BOOKING_WORDS.press.past };
   /* the status change goes only ahead of a booking 10 minutes off, and may
      wait 2 minutes for its bookings: 12 minutes ahead, or more */
   const lead = startedAt + BOOKING_STATUS_LEAD_MS + BOOKING_STATUS_WAIT_MS - 1;
@@ -547,6 +554,7 @@ export async function bookJobIn(input: {
     zone,
     status: makeWorkOrder && seenEdit ? { seenEditDate: seenEdit } : null,
     slots,
+    anyTime,
   });
   if (!queued.ok) return { ok: false, error: await refusedWords(orgId, state, queued, "book") };
   /* every booking asked for is on its way under an earlier press */
@@ -739,7 +747,8 @@ export async function takeBackBooking(input: { jobUuid: string; rowId: string })
   const job = head.sm8_job_uuid!;
 
   const state = await readSm8WriteState(orgId);
-  const r = await queueBookingTakeBack(press, state, { createRowId: rowId });
+  /* one booked at any time is taken back at any time, as it was booked */
+  const r = await queueBookingTakeBack(press, state, { createRowId: rowId, anyTime: isAnyTime(head) });
   if (!r.ok) {
     const error = await refusedWords(orgId, state, r, "take_back");
     return { ok: false, error, line: await lineNow(orgId, job, rowId, press.userId) };

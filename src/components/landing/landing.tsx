@@ -58,7 +58,12 @@ const DISPLAY: CSSProperties = { letterSpacing: "-0.055em", lineHeight: 0.85 };
 /* words read over the stage carry a dark shadow, so they hold over the lit chrome */
 const OVER_LIGHT: CSSProperties = { textShadow: "0 1px 2px rgba(0,0,0,.6), 0 2px 16px rgba(0,0,0,.7)" };
 
-export function Landing() {
+/** `open`: where a signed-in visitor goes from here (the front page at
+    /about, reached from the app's mark): it stands where Sign in would, as
+    Open HeyTiff, and the invitation notes go, as they are already in
+    (Isaac, 30 November 2026: "clicking the tiff symbol in top left should
+    bring you to tiff landing"). */
+export function Landing({ open }: { open?: string } = {}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const at = useRef(0);
@@ -122,11 +127,11 @@ export function Landing() {
       <canvas ref={canvas} aria-hidden="true" className="pointer-events-none fixed inset-0 z-[1] block h-full w-full" />
 
       <header className="fixed inset-x-0 top-0 z-[6] flex items-center justify-between py-4" style={{ ...GUTTER, top: "env(safe-area-inset-top, 0px)" }}>
-        <Link href="/" className="inline-flex items-center gap-2 text-xl font-bold" aria-label="HeyTiff">
+        <Link href={open ? "/about" : "/"} className="inline-flex items-center gap-2 text-xl font-bold" aria-label="HeyTiff">
           <Chevron size={26} decorative />
           <Wordmark inkColor="var(--white)" />
         </Link>
-        <SignIn />
+        <SignIn open={open} />
       </header>
 
       <main>
@@ -150,16 +155,20 @@ export function Landing() {
           <div className="sticky top-0 z-[2] -mt-[100vh] h-screen overflow-hidden [height:100svh] [margin-top:-100svh]" style={GUTTER}>
             <div className="absolute left-1/2 top-[calc(64px+4vh)] flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col items-center gap-4 text-center max-[760px]:top-[calc(64px+2vh)]" style={{ opacity: "calc(1 - max(var(--p, 0), 0) * 2.5)" }}>
               <h1 className="m-0 text-balance text-xl font-semibold max-[760px]:text-base">The office for a trade business, with Tiff to run it.</h1>
-              <span className="hidden max-[760px]:block">
-                <Invitation />
-              </span>
+              {open ? null : (
+                <span className="hidden max-[760px]:block">
+                  <Invitation />
+                </span>
+              )}
             </div>
-            <p className="absolute m-0 text-[13px] font-semibold leading-[18px] text-white/60 max-[760px]:hidden" style={{ top: "calc(64px + 4vh)", left: "max(24px, env(safe-area-inset-left, 0px))", opacity: "calc(1 - max(var(--p, 0), 0) * 2.5)" }}>
-              <b className="block font-semibold text-[var(--white)]">Invitation only</b>
-              New businesses join
-              <br />
-              by invitation for now.
-            </p>
+            {open ? null : (
+              <p className="absolute m-0 text-[13px] font-semibold leading-[18px] text-white/60 max-[760px]:hidden" style={{ top: "calc(64px + 4vh)", left: "max(24px, env(safe-area-inset-left, 0px))", opacity: "calc(1 - max(var(--p, 0), 0) * 2.5)" }}>
+                <b className="block font-semibold text-[var(--white)]">Invitation only</b>
+                New businesses join
+                <br />
+                by invitation for now.
+              </p>
+            )}
           </div>
         </section>
 
@@ -207,8 +216,8 @@ export function Landing() {
               <h2 className="m-0 font-bold" style={{ fontSize: "clamp(36px, 6vw, 72px)", lineHeight: 1, letterSpacing: "-0.045em" }}>
                 Tiff’s on.
               </h2>
-              <SignIn big />
-              <Invitation />
+              <SignIn big open={open} />
+              {open ? null : <Invitation />}
             </div>
             <div className="absolute left-1/2 z-[1] w-[var(--rw)] -translate-x-1/2 [perspective:1600px]" style={{ top: "var(--rise)" }}>
               <div
@@ -282,10 +291,10 @@ function Part({ i, word, when, lede, right = false, wide = false, children }: { 
   );
 }
 
-function SignIn({ big = false }: { big?: boolean }) {
+function SignIn({ big = false, open }: { big?: boolean; open?: string }) {
   return (
-    <a href="/auth/login" className={`flex items-center rounded-[10px] bg-[var(--blue)] text-sm font-semibold text-[var(--white)] ${big ? "h-11 px-6" : "h-9 px-4"}`}>
-      Sign in
+    <a href={open ?? "/auth/login"} className={`flex items-center rounded-[10px] bg-[var(--blue)] text-sm font-semibold text-[var(--white)] ${big ? "h-11 px-6" : "h-9 px-4"}`}>
+      {open ? "Open HeyTiff" : "Sign in"}
     </a>
   );
 }

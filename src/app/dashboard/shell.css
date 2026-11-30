@@ -403,7 +403,7 @@
 .fg .side.fr-side { position:relative; z-index:30; height:100%; box-sizing:border-box; width:208px; flex:0 0 208px; background:var(--ink); border-bottom-right-radius:var(--r-page); display:flex; flex-direction:column; gap:2px; padding:24px 8px 12px; overflow-y:auto; scrollbar-width:none; }
 .fg .side.fr-side::-webkit-scrollbar { display:none; }
 
-.fg .fr-brand { display:flex; align-items:center; gap:8px; padding:4px 12px 16px; color:var(--white); }
+.fg .fr-brand { display:flex; align-items:center; gap:8px; padding:4px 12px 16px; color:var(--white); text-decoration:none; }
 .fg .fr-wm { font-size:20px; font-weight:700; line-height:28px; letter-spacing:-0.02em; }
 
 /* a row: places, Search, Pinned and Recents all share it */

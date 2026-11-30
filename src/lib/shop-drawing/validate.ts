@@ -6,7 +6,7 @@ export const MAX_PIECES = 60;
 const ENDS = new Set(["TDF", "Raw", "Turnout", "Turn-in", "Slide", "Swage", "Closed"]);
 const END_KEYS = new Set(["bottom", "side", "front", "back", "left", "right", "top"]);
 const FACES = new Set(["back", "front", "top", "left", "right"]);
-const TAGS = new Set(["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "H0", "H1"]);
+const TAGS = new Set(["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "H0", "H1", "C0", "C1", "T", "Y", "YU", "Z", "ZU"]);
 
 const size = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 4000;
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -32,6 +32,13 @@ export function badPieces(v: unknown): string | null {
       if (A >= L || B >= H) return at + "the throat can't be the whole length or height.";
       if (R > H || R > L) return at + "the heel can't be more than the height or length.";
       if (R > Math.max(L - A, H - B)) return at + "the heel can't cut into the throat.";
+    }
+    /* a transition: its straights 0 or more and a taper left between them, the right end placed within a sheet */
+    if (pc.kind === "box" && p.C0 !== undefined) {
+      const int = (x: unknown, lo: number) => typeof x === "number" && Number.isInteger(x) && x >= lo && x <= 4000;
+      for (const k of ["C0", "C1"]) if (!int(p[k], 0)) return at + `${k} must be 0 to 4000 mm.`;
+      for (const k of ["Y", "Z"]) if (!int(p[k], -4000)) return at + `${k} must be within 4000 mm.`;
+      if ((p.W as number) - (p.C0 as number) - (p.C1 as number) < 10) return at + "the straights leave no taper.";
     }
     if (!isObj(pc.ends)) return at + "no ends.";
     for (const [k, e] of Object.entries(pc.ends)) if (!END_KEYS.has(k) || !ENDS.has(e as string)) return at + "an end isn't one of the terms.";

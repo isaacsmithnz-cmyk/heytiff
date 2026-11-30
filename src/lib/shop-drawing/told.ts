@@ -7,6 +7,7 @@ import {
   change,
   endTxt,
   faceUV,
+  isTr,
   followWords,
   lineName,
   linkedD,
@@ -38,7 +39,7 @@ export function told(input: Piece[], text: string, current: number): Told {
   const said: string[] = [];
   let pi = Math.min(Math.max(current, 0), Math.max(pieces.length - 1, 0));
 
-  const am = t.match(/add (?:a |an )?(straight duct|plenum box|return box|radius heel elbow)/);
+  const am = t.match(/add (?:a |an )?(straight duct|plenum box|return box|radius heel elbow|transition|offset)/);
   if (am) {
     const pc = newPiece(am[1], pieces.length + 1);
     if (pc) {
@@ -85,6 +86,13 @@ export function told(input: Piece[], text: string, current: number): Told {
       return;
     }
     const old = txt(pc, tag);
+    /* a size not given before is set, not changed from anything */
+    if (!old) {
+      const r = change(pc, tag, v);
+      if ("err" in r) said.push(r.err);
+      else said.push(`${name} ${tag === "R" ? "R" : ""}${v} set`);
+      return;
+    }
     const r = change(pc, tag, v);
     if ("err" in r) {
       said.push(r.err);
@@ -140,7 +148,7 @@ export function told(input: Piece[], text: string, current: number): Told {
         if (/left/.test(t)) set("D0", dv);
         else if (/right/.test(t)) set("D1", dv);
         else {
-          if (!linkedD(pc)) pc.p.D1 = pc.p.D0;
+          if (!linkedD(pc) && !isTr(pc)) pc.p.D1 = pc.p.D0;
           set("D0", dv);
         }
       }
@@ -149,7 +157,7 @@ export function told(input: Piece[], text: string, current: number): Told {
         if (/left/.test(t)) set("H0", hv);
         else if (/right/.test(t)) set("H1", hv);
         else {
-          if (!linkedH(pc)) pc.p.H1 = pc.p.H0;
+          if (!linkedH(pc) && !isTr(pc)) pc.p.H1 = pc.p.H0;
           set("H0", hv);
         }
       }

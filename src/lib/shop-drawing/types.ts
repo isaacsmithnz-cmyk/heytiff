@@ -12,10 +12,14 @@ export type Face = "back" | "front" | "top" | "left" | "right";
     corner between the two ends, across and up: the bottom end's opening is L − A, the side end's H − B. A throat
     of 0 both ways is the ends meeting at the corner (Isaac, 30 November 2026, the Pyrl Rd elbow). */
 export type ElbowSizes = { W: number; L: number; H: number; R: number; A: number; B: number };
-/** Box: W left to right, D0/D1 depth at the left/right end, H0/H1 height at each end. */
-export type BoxSizes = { W: number; D0: number; D1: number; H0: number; H1: number };
-/** S, E and F are worked out: the straight after the heel, the bottom end's opening, the side end's. */
-export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1";
+/** Box: W left to right, D0/D1 depth at the left/right end, H0/H1 height at each end. A transition is a box with C0
+    set: the right end placed against the left by Y (its bottom above the left end's bottom) and Z (its back in from
+    the left end's back), each of which may be below 0, with a straight C0 at the left end and C1 at the right; the
+    taper is what the straights leave (Isaac, 1 December 2026: "Yes, build it" to the transition mock). */
+export type BoxSizes = { W: number; D0: number; D1: number; H0: number; H1: number; Y?: number; Z?: number; C0?: number; C1?: number };
+/** S, E and F are worked out: the straight after the heel, the bottom end's opening, the side end's. On a transition
+    T, YU and ZU are: the taper, the gap above the right end and in front of it. */
+export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1" | "C0" | "C1" | "T" | "Y" | "YU" | "Z" | "ZU";
 
 export type Spigot = {
   face: Face;
@@ -50,7 +54,8 @@ type Common = {
   gauge: string | null;
   note: string;
   spig: Spigot[];
-  /** Sizes not yet set by a person: drawn orange until each is pressed or told. */
+  /** Sizes not yet given: blank, their line orange, until each is pressed or told; what's worked out from one is
+      blank too (Isaac, 1 December 2026: "leave measurements blank. Then tap line to add number"). */
   unset: Tag[];
   checks: Record<string, Check>;
   /** A line's own name on this piece, e.g. a straight duct's W is its Length. */

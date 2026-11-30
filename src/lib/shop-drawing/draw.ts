@@ -2,7 +2,7 @@
    Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
    elements, with every sized line carrying a tag so a press on it opens that size.
    Framework free: the same file is copied into the phone app. */
-import { bEnd, endShort, faceList, faceWants, linkedD, linkedH, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
+import { endShort, faceList, faceWants, isTr, linkedD, linkedH, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
 import type { BoxPiece, ElbowSizes, Piece, Spigot, Tag } from "./types";
 
 export const INK = "#050505";
@@ -137,10 +137,13 @@ function strokeFor(tag: string | null | undefined, o: ViewOpts) {
   if (tag && o.bad?.includes(tag)) return RED_WORD;
   return INK;
 }
+/** A size that can be pressed is press blue (Isaac, 1 December 2026: "Make it clearer that you can tap the
+    measurements"); on the PDF, ink. */
 function textCol(tag: string | null | undefined, o: ViewOpts) {
   if (isSel(tag, o)) return BLUE;
   if (tag && o.bad?.includes(tag)) return RED_WORD;
   if (tag && o.warn?.includes(tag as Tag)) return ORANGE_WORD;
+  if (tag && o.hit) return BLUE;
   return INK;
 }
 
@@ -196,10 +199,7 @@ function solidElbow(p: ElbowSizes): Face3[] {
 }
 /** Which of the piece's faces each polygon is: an elbow's by the line its profile runs along, a box's in order. */
 function faceIds(pc: Piece, F: Face3[]): void {
-  if (pc.kind === "box") {
-    ["bottom", "top", "back", "front", "left", "right"].forEach((id, i) => { if (F[i]) F[i].id = id; });
-    return;
-  }
+  if (pc.kind === "box") return;
   const L = pc.p.L;
   F[0].id = F[1].id = "cheek";
   for (let k = 2; k < F.length; k++) {
@@ -228,18 +228,29 @@ function band(v: V3[], n: V3, d: number, out: boolean): V3[] {
     return add3(q, mul(add3(a, b), k));
   });
 }
+/** A box, or a transition in its three runs: the left straight, the taper, the right straight, the right end placed
+    Y up and Z in. Each side face is a flat quad in each run. */
 function solidBox(p: BoxPiece["p"]): Face3[] {
   const { W, D0, D1, H0, H1 } = p;
-  const b0: V3 = [0, 0, 0], b1: V3 = [W, 0, 0], b2: V3 = [W, 0, D1], b3: V3 = [0, 0, D0];
-  const t0: V3 = [0, H0, 0], t1: V3 = [W, H1, 0], t2: V3 = [W, H1, D1], t3: V3 = [0, H0, D0];
-  return [
-    { v: [b0, b1, b2, b3], t: ["W", "D1", "W", "D0"] },
-    { v: [t0, t3, t2, t1], t: ["D0", "W", "D1", "W"] },
-    { v: [b0, t0, t1, b1], t: ["H0", "W", "H1", "W"] },
-    { v: [b3, b2, t2, t3], t: ["W", "H1", "W", "H0"] },
-    { v: [b0, b3, t3, t0], t: ["D0", "H0", "D0", "H0"] },
-    { v: [b1, t1, t2, b2], t: ["H1", "D1", "H1", "D1"] },
-  ];
+  const C0 = p.C0 ?? 0, C1 = p.C1 ?? 0, Y = p.Y ?? 0, Z = p.Z ?? 0;
+  const tr = p.C0 !== undefined;
+  type End = { y0: number; y1: number; z0: number; z1: number; D: string; H: string };
+  const r0: End = { y0: 0, y1: H0, z0: 0, z1: D0, D: "D0", H: "H0" };
+  const r1: End = { y0: Y, y1: Y + H1, z0: Z, z1: Z + D1, D: "D1", H: "H1" };
+  const secs: [number, number, End, End, string][] = [];
+  if (C0 > 0.5) secs.push([0, C0, r0, r0, "C0"]);
+  secs.push([C0, W - C1, r0, r1, tr ? "T" : "W"]);
+  if (C1 > 0.5) secs.push([W - C1, W, r1, r1, "C1"]);
+  const F: Face3[] = [];
+  for (const [xa, xb, a, b, t] of secs) {
+    F.push({ id: "bottom", v: [[xa, a.y0, a.z0], [xb, b.y0, b.z0], [xb, b.y0, b.z1], [xa, a.y0, a.z1]], t: [t, b.D, t, a.D] });
+    F.push({ id: "top", v: [[xa, a.y1, a.z0], [xa, a.y1, a.z1], [xb, b.y1, b.z1], [xb, b.y1, b.z0]], t: [a.D, t, b.D, t] });
+    F.push({ id: "back", v: [[xa, a.y0, a.z0], [xa, a.y1, a.z0], [xb, b.y1, b.z0], [xb, b.y0, b.z0]], t: [a.H, t, b.H, t] });
+    F.push({ id: "front", v: [[xa, a.y0, a.z1], [xb, b.y0, b.z1], [xb, b.y1, b.z1], [xa, a.y1, a.z1]], t: [t, b.H, t, a.H] });
+  }
+  F.push({ id: "left", v: [[0, 0, 0], [0, 0, D0], [0, H0, D0], [0, H0, 0]], t: ["D0", "H0", "D0", "H0"] });
+  F.push({ id: "right", v: [[W, Y, Z], [W, Y + H1, Z], [W, Y + H1, Z + D1], [W, Y, Z + D1]], t: ["H1", "D1", "H1", "D1"] });
+  return F;
 }
 
 /* ---------- the piece in 3D ---------- */
@@ -343,6 +354,11 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
     if (o.hit && o.faces && id) hits.push({ k: "hit", d: poly(fc.v.map(P)), tag: "face:" + id, width: 0, area: true });
   }
   S.filter((s) => s.vis).forEach(spig);
+  /* a transition's side being set: the left end's outline carried to the right, dashed, so the gaps read against it */
+  if (pc.kind === "box" && isTr(pc) && o.faces && ["front", "back", "top", "bottom"].includes(o.face ?? "")) {
+    const { W, H0, D0 } = pc.p;
+    marks.push({ k: "path", d: poly(([[W, 0, 0], [W, H0, 0], [W, H0, D0], [W, 0, D0]] as V3[]).map(P)), stroke: GREYQ, width: 1.1, dash: "4 3" });
+  }
   /* the gaps from a spigot to each edge of its face */
   for (const s of S) {
     if (!s.vis || !o.gaps?.includes(s.i)) continue;
@@ -404,7 +420,7 @@ function spig3(pc: BoxPiece, sp: Spigot) {
     back: { c: [W / 2, Hm / 2, 0] as V3, u: [1, 0, 0] as V3, v: [0, 1, 0] as V3, n: [0, 0, -1] as V3 },
     top: { c: [W / 2, Hc, Dm / 2] as V3, u: [1, 0, 0] as V3, v: [0, 0, 1] as V3, n: [0, 1, 0] as V3 },
     left: { c: [0, H0 / 2, D0 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [-1, 0, 0] as V3 },
-    right: { c: [W, H1 / 2, D1 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [1, 0, 0] as V3 },
+    right: { c: [W, (pc.p.Y ?? 0) + H1 / 2, (pc.p.Z ?? 0) + D1 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [1, 0, 0] as V3 },
   }[sp.face];
   const q = spPos(pc, sp);
   /* the face's corner, and the spigot's centre where it's been put */
@@ -441,7 +457,7 @@ export function views(pc: Piece): Flat[] {
   const V: Flat[] = [];
   if (pc.kind === "elbow") {
     const { W, L, H, R, A, B } = pc.p;
-    const E = bEnd(pc.p);
+    const E = L - A;
     const th = throat(pc);
     const { P, T } = elbowProfile(pc.p);
     const S = P.map((q) => [q[0], -q[1]] as V2);
@@ -474,7 +490,7 @@ export function views(pc: Piece): Flat[] {
       /* the corner the throat leaves, faint, so the overall reads to it */
       light: th ? [[[E, 0], [L, 0]], [[L, 0], [L, -B]]] : [],
       margin: th ? [34, 64, 58, 34] : null,
-      radius: R > 1 ? { c: [R, -(H - R)], p: [R + R * Math.cos(ang), -(H - R + R * Math.sin(ang))], t: "R", text: "R" + R } : null,
+      radius: R > 1 ? { c: [R, -(H - R)], p: [R + R * Math.cos(ang), -(H - R + R * Math.sin(ang))], t: "R", text: txt(pc, "R") } : null,
       dashed: ins && pc.ins.at !== "out"
         ? (s) => {
             const t = Math.max(ins, 3 / s);
@@ -504,6 +520,7 @@ export function views(pc: Piece): Flat[] {
     });
     return V;
   }
+  if (isTr(pc)) return trViews(pc);
   const { W, D0, D1, H0, H1 } = pc.p;
   const fr: V2[] = [[0, 0], [W, 0], [W, -H1], [0, -H0]];
   const Hm = Math.min(H0, H1), Dm = (D0 + D1) / 2, Hc = (H0 + H1) / 2;
@@ -571,6 +588,55 @@ export function views(pc: Piece): Flat[] {
   return V;
 }
 
+/* A transition, flat: its outline with the bends dashed, the left end's edges carried on to the right end, the run
+   along one edge (each straight, the taper, the whole) and the right end's size and gaps up the other. */
+function trViews(pc: BoxPiece): Flat[] {
+  const p = pc.p;
+  const { W, D0, D1, H0, H1 } = p;
+  const C0 = p.C0 ?? 0, C1 = p.C1 ?? 0, Y = p.Y ?? 0, Z = p.Z ?? 0;
+  const x0 = C0, x1 = W - C1;
+  const long = (a: V2, b: V2) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5;
+  const side = (name: string, A0: number, A1: number, G: number, ta: Tag, tb: Tag, gu: Tag, gd: Tag, up: boolean): Flat => {
+    const s = up ? -1 : 1;
+    const pts: V2[] = [[0, 0], [x0, 0], [x1, s * G], [W, s * G], [W, s * (G + A1)], [x1, s * (G + A1)], [x0, s * A0], [0, s * A0]];
+    const segT: Tag[] = ["C0", "T", "C1", tb, "C1", "T", "C0", ta];
+    const segs: Seg[] = pts.map((a, i) => ({ a, b: pts[(i + 1) % 8], t: segT[i] as string })).filter((g) => long(g.a, g.b));
+    const light = ([[[x0, 0], [x0, s * A0]], [[x1, s * G], [x1, s * (G + A1)]], [[x0, 0], [W, 0]], [[x0, s * A0], [W, s * A0]]] as [V2, V2][]).filter((L) => long(L[0], L[1]));
+    /* the run along the edge on the outside: the bottom in front, the back from above */
+    const yb = up ? Math.max(0, s * G, s * (G + A1), s * A0) : Math.min(0, s * G);
+    const o = up ? 1 : -1;
+    const dims: Dim[] = [];
+    const dm = (a: V2, b: V2, off: V2, t: Tag, text: string) => {
+      if (long(a, b)) dims.push({ a, b, off, t, text });
+    };
+    if (C0 || C1) {
+      dm([0, yb], [x0, yb], [0, o], "C0", txt(pc, "C0"));
+      dm([x0, yb], [x1, yb], [0, o], "T", txt(pc, "T"));
+      dm([x1, yb], [W, yb], [0, o], "C1", txt(pc, "C1"));
+      dm([0, yb], [W, yb], [0, o * 2.3], "W", txt(pc, "W"));
+    } else dm([0, yb], [W, yb], [0, o], "W", txt(pc, "W"));
+    dm([0, 0], [0, s * A0], [-1, 0], ta, txt(pc, ta));
+    dm([W, s * G], [W, s * (G + A1)], [1, 0], tb, txt(pc, tb));
+    dm([W, 0], [W, s * G], [2.4, 0], gd, txt(pc, gd));
+    dm([W, s * (G + A1)], [W, s * A0], [2.4, 0], gu, txt(pc, gu));
+    const fl: Flat["flanges"] = [];
+    for (const k of ["left", "right"] as const)
+      if (pc.ends[k] === "TDF") {
+        const x = k === "right" ? W : 0, a = k === "right" ? s * G : 0, b = k === "right" ? s * (G + A1) : s * A0;
+        fl.push({ a: [x, a], dir: [0, -s] }, { a: [x, b], dir: [0, s] });
+      }
+    const shapes: Shp[] = [];
+    pc.spig.forEach((sp, i) => {
+      const q = spPos(pc, sp);
+      const c = up ? q.y : q.x, w2 = (up ? q.h : q.w) / 2;
+      if (sp.face === "left") shapes.push({ pts: rect(-sp.len, s * c - w2, 0, s * c + w2), t: "SP" + i });
+      if (sp.face === "right") shapes.push({ pts: rect(W, s * (G + c) - w2, W + sp.len, s * (G + c) + w2), t: "SP" + i });
+    });
+    return { name, pts, segs, light, dims, flanges: fl, labels: [], shapes, margin: [up ? 40 : 62, 84, up ? 62 : 40, 40] };
+  };
+  return [side("Front", H0, H1, Y, "H0", "H1", "YU", "Y", true), side("From above", D0, D1, Z, "D0", "D1", "ZU", "Z", false)];
+}
+
 export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
   const m0 = o.margin ?? [30, 34, 30, 34];
   const m = spec.margin ? (m0.map((x, i) => Math.max(x, (spec.margin![i] * (o.dd ?? 15)) / 15)) as [number, number, number, number]) : m0;
@@ -602,25 +668,29 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
     const a = f(dm.a), b = f(dm.b), off = dm.off;
     const A: V2 = [a[0] + off[0] * d, a[1] + off[1] * d];
     const B: V2 = [b[0] + off[0] * d, b[1] + off[1] * d];
-    const c = textCol(dm.t, o);
+    /* a size not given yet: its line orange and no number, till it's pressed (Isaac, 1 December 2026: "just have
+       orange line") */
+    const blank = !dm.text;
+    const c = blank && !isSel(dm.t, o) ? ORANGE : textCol(dm.t, o);
     const ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;
     const u: V2 = [ux / ul, uy / ul];
     const tk: V2 = [(u[0] + off[0]) * 3.2, (u[1] + off[1]) * 3.2];
     marks.push({ k: "path", d: `M${P2([a[0] + off[0] * 3, a[1] + off[1] * 3])}L${P2([A[0] + off[0] * 4, A[1] + off[1] * 4])}M${P2([b[0] + off[0] * 3, b[1] + off[1] * 3])}L${P2([B[0] + off[0] * 4, B[1] + off[1] * 4])}`, stroke: FAINT, width: 1 });
-    marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: c === INK ? "rgba(5,5,5,.55)" : c, width: 1 });
+    marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: c === INK ? "rgba(5,5,5,.55)" : c, width: blank || isSel(dm.t, o) ? 2 : 1, round: blank });
     const M: V2 = [(A[0] + B[0]) / 2 + off[0] * (fs * 0.75), (A[1] + B[1]) / 2 + off[1] * (fs * 0.75)];
     const vert = Math.abs(off[0]) > 0.5;
-    marks.push({ k: "text", x: M[0], y: M[1], text: dm.text, size: fs, weight: 700, fill: c, anchor: "middle", rotate: vert ? -90 : undefined, halo: true });
+    if (!blank) marks.push({ k: "text", x: M[0], y: M[1], text: dm.text, size: fs, weight: isSel(dm.t, o) ? 800 : 700, fill: c, anchor: "middle", rotate: vert ? -90 : undefined, halo: true });
     if (o.hit) hits.push({ k: "hit", d: `M${P2(A)}L${P2(B)}`, tag: dm.t, width: 22 });
   }
   if (spec.radius) {
     const r = spec.radius;
     const c = f(r.c), p = f(r.p);
-    const col = textCol(r.t, o);
+    const blank = !r.text;
+    const col = blank && !isSel(r.t, o) ? ORANGE : textCol(r.t, o);
     const M: V2 = [c[0] + (p[0] - c[0]) * 0.5, c[1] + (p[1] - c[1]) * 0.5];
-    marks.push({ k: "path", d: `M${P2(c)}L${P2(p)}`, stroke: col === INK ? "rgba(5,5,5,.55)" : col, width: 1 });
+    marks.push({ k: "path", d: `M${P2(c)}L${P2(p)}`, stroke: col === INK ? "rgba(5,5,5,.55)" : col, width: blank ? 2 : 1, round: blank });
     marks.push({ k: "dot", x: c[0], y: c[1], r: 1.6, fill: GREYQ });
-    marks.push({ k: "text", x: M[0] + 4, y: M[1] + fs * 0.2, text: r.text, size: fs, weight: 700, fill: col, anchor: "start", halo: true });
+    if (!blank) marks.push({ k: "text", x: M[0] + 4, y: M[1] + fs * 0.2, text: r.text, size: fs, weight: 700, fill: col, anchor: "start", halo: true });
     if (o.hit) hits.push({ k: "hit", d: `M${P2(c)}L${P2(p)}`, tag: r.t, width: 20 });
   }
   for (const l of spec.labels) {

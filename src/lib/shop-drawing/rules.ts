@@ -1,7 +1,7 @@
 /* The rules a piece keeps: what each line is called, what moves when one changes,
    how a spigot fits its face, and the words for ends and insulation.
    Framework free: the same file is copied into the phone app. */
-import type { BoxPiece, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, Piece, Spigot, Tag } from "./types";
+import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, Piece, Spigot, Tag } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
   elbow: {
@@ -21,14 +21,60 @@ export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>
     D1: ["Depth, right end", "Front to back"],
     H0: ["Height, left end", "Bottom to top"],
     H1: ["Height, right end", "Bottom to top"],
+    C0: ["Straight, left", "Before the taper"],
+    C1: ["Straight, right", "After the taper"],
+    T: ["Taper", "Between the straights"],
+    Y: ["Below", "Under the right end, from the left end’s bottom"],
+    YU: ["Above", "Over the right end, to the left end’s top"],
+    Z: ["Behind", "Behind the right end, from the left end’s back"],
+    ZU: ["In front", "In front of the right end, to the left end’s front"],
   },
 };
 
 export const MAX_MM = 4000;
 export const CLEAR = 25;
 
-export const linkedD = (pc: Piece) => pc.kind === "box" && pc.p.D0 === pc.p.D1;
-export const linkedH = (pc: Piece) => pc.kind === "box" && pc.p.H0 === pc.p.H1;
+/* ---------- a transition: a box whose two ends are each their own size, the right end placed against the left by Y
+   and Z, a straight at either end (Isaac, 1 December 2026: "Yes, build it" to the transition mock) ---------- */
+export const isTr = (pc: Piece): boolean => pc.kind === "box" && pc.p.C0 !== undefined;
+/** The taper, and the gaps above and in front of the right end; below 0, it stands past the left end's edge. */
+export const tT = (p: BoxSizes) => p.W - (p.C0 ?? 0) - (p.C1 ?? 0);
+export const tYU = (p: BoxSizes) => p.H0 - (p.Y ?? 0) - p.H1;
+export const tZU = (p: BoxSizes) => p.D0 - (p.Z ?? 0) - p.D1;
+/** The right end centred on the left, up and down and front to back. */
+export const cenY = (p: BoxSizes) => Math.abs(2 * (p.Y ?? 0) - (p.H0 - p.H1)) < 1;
+export const cenZ = (p: BoxSizes) => Math.abs(2 * (p.Z ?? 0) - (p.D0 - p.D1)) < 1;
+const GAPW: Record<string, [string, string]> = { Y: ["below", "bottom"], YU: ["above", "top"], Z: ["behind", "back"], ZU: ["in front", "front"] };
+const gapV = (p: BoxSizes, t: Tag) => (t === "Y" ? (p.Y ?? 0) : t === "YU" ? tYU(p) : t === "Z" ? (p.Z ?? 0) : tZU(p));
+/** A gap in words: "75 below", or "50 past the front". */
+export const gapTxt = (p: BoxSizes, t: Tag) => {
+  const v = gapV(p, t);
+  return v < 0 ? `${-v} past the ${GAPW[t][1]}` : `${v} ${GAPW[t][0]}`;
+};
+/** A gap on the drawing: its size, or how far past. */
+export const gapDim = (p: BoxSizes, t: Tag) => {
+  const v = gapV(p, t);
+  return v < 0 ? `${-v} past` : String(v);
+};
+export const GAP_TAGS: Tag[] = ["Y", "YU", "Z", "ZU"];
+/** Where the right end sits on the left. */
+export function trPlace(pc: BoxPiece): string {
+  const p = pc.p;
+  if (blankOf(pc, "Y") || blankOf(pc, "Z")) return "—";
+  const y = cenY(p), z = cenZ(p);
+  if (y && z) return "Centred";
+  return [y ? "centred up and down" : `${gapTxt(p, "Y")}, ${gapTxt(p, "YU")}`, z ? "centred front to back" : `${gapTxt(p, "Z")}, ${gapTxt(p, "ZU")}`].join("; ");
+}
+/** A transition's end in a summary: TDF stays as it is, the rest said small. */
+const trEndW = (pc: Piece, k: EndKey) => {
+  const e = pc.ends[k] ? endShort(pc, k) : "Closed";
+  return e === "TDF" ? e : e.toLowerCase();
+};
+/** The end a transition's spigot goes on: a closed one; none when both are open. */
+export const trSpigFace = (pc: Piece): Face | undefined => (["left", "right"] as const).find((k) => !isOpen(pc, k));
+
+export const linkedD = (pc: Piece) => pc.kind === "box" && !isTr(pc) && pc.p.D0 === pc.p.D1;
+export const linkedH = (pc: Piece) => pc.kind === "box" && !isTr(pc) && pc.p.H0 === pc.p.H1;
 
 /* ---------- an elbow's throat: the square corner between its two ends ---------- */
 export const throat = (pc: Piece) => pc.kind === "elbow" && (pc.p.A > 0 || pc.p.B > 0);
@@ -41,6 +87,7 @@ export const heelRoom = (p: ElbowSizes) => Math.min(p.H, p.L, Math.max(bEnd(p), 
 export function lineName(pc: Piece, t: Tag): [string, string] {
   const own = pc.names?.[t];
   if (own) return own;
+  if (isTr(pc) && t === "W") return ["Length", "End to end"];
   if (throat(pc) && t === "L") return ["Length, overall", "Heel to the side end"];
   if (throat(pc) && t === "H") return ["Height, overall", "Bottom to the top"];
   if (pc.kind === "box" && (t === "D0" || t === "D1") && linkedD(pc)) return ["Depth", "Front to back, both ends"];
@@ -50,9 +97,32 @@ export function lineName(pc: Piece, t: Tag): [string, string] {
 
 export function val(pc: Piece, t: Tag): number {
   if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : t === "E" ? bEnd(pc.p) : t === "F" ? sEnd(pc.p) : (pc.p as Record<string, number>)[t];
-  return (pc.p as Record<string, number>)[t];
+  if (t === "T") return tT(pc.p);
+  if (t === "YU") return tYU(pc.p);
+  if (t === "ZU") return tZU(pc.p);
+  return (pc.p as Record<string, number>)[t] ?? 0;
 }
-export const txt = (pc: Piece, t: Tag) => (t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : String(val(pc, t)));
+/* ---------- a measurement no one has given yet: blank wherever it would be said, and what's worked out from it
+   too (Isaac, 1 December 2026: "leave measurements blank. Then tap line to add number") ---------- */
+const DEP: Partial<Record<Tag, Tag[]>> = { S: ["L", "R"], E: ["L"], F: ["H"], T: ["W", "C0", "C1"], YU: ["H0", "H1"], ZU: ["D0", "D1"] };
+export function blankOf(pc: Piece, t: Tag): boolean {
+  const u = pc.unset;
+  if (u.includes(t) || DEP[t]?.some((x) => u.includes(x))) return true;
+  if (isTr(pc)) {
+    if ((t === "Y" || t === "YU") && (u.includes("H0") || u.includes("H1"))) return true;
+    if ((t === "Z" || t === "ZU") && (u.includes("D0") || u.includes("D1"))) return true;
+    return false;
+  }
+  /* a box's right end is its left's till it's given its own */
+  const pr = ({ D1: "D0", H1: "H0" } as Partial<Record<Tag, Tag>>)[t];
+  return pc.kind === "box" && !!pr && u.includes(pr) && val(pc, t) === val(pc, pr);
+}
+/** A size as the drawing says it: blank when not given. */
+export const txt = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "" : t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : GAP_TAGS.includes(t) && pc.kind === "box" ? gapDim(pc.p, t) : String(val(pc, t)));
+/** A size in words: a dash when not given. */
+export const fig = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "—" : String(val(pc, t)));
+/** Any size on the piece still blank. */
+export const anyBlank = (pc: Piece) => pc.unset.length > 0;
 
 /* ---------- ends, in the terms page's words ---------- */
 export const ENDS: [End, string, string][] = [
@@ -216,6 +286,15 @@ export function faceList(pc: Piece): FaceDef[] {
       ...(th ? [{ id: "throat" as const, name: "Throat", tags: ["A", "B"] as Tag[], cam: { yaw: 62, pitch: -30 } }] : []),
     ];
   }
+  if (isTr(pc))
+    return [
+      { id: "left", name: "Left end", tags: ["D0", "H0"], end: "left", spig: "left", cam: { yaw: -62, pitch: 18 } },
+      { id: "right", name: "Right end", tags: ["D1", "H1"], end: "right", spig: "right", cam: { yaw: 68, pitch: 18 } },
+      { id: "front", name: "Front", tags: ["W", "C0", "C1", "Y", "YU"], cam: { yaw: 18, pitch: 12 } },
+      { id: "top", name: "Top", tags: ["W", "Z", "ZU"], cam: { yaw: 35, pitch: 52 } },
+      { id: "back", name: "Back", tags: ["W", "Y", "YU"], cam: { yaw: 195, pitch: 10 } },
+      { id: "bottom", name: "Bottom", tags: ["W", "Z", "ZU"], cam: { yaw: 35, pitch: -52 } },
+    ];
   const lD = pc.p.D0 === pc.p.D1;
   const lH = pc.p.H0 === pc.p.H1;
   const across: Tag[] = lH ? ["W", "H0"] : ["W", "H0", "H1"];
@@ -246,20 +325,30 @@ export function nextFace(pc: Piece, id: string | null): FaceId | null {
 /** A face in a line: its size and how it joins. */
 export function faceSub(pc: Piece, f: FaceDef): string {
   const j = (k: EndKey) => (pc.ends[k] ? endTxt(pc, k) : "Closed");
+  const g = (t: Tag) => fig(pc, t);
   if (pc.kind === "elbow") {
     const p = pc.p;
-    if (f.id === "bottom") return `${p.W} × ${bEnd(p)}, ${j("bottom")}`;
-    if (f.id === "side") return `${p.W} × ${sEnd(p)}, ${j("side")}`;
-    if (f.id === "heel") return `R${p.R}, then ${p.L - p.R} straight`;
+    if (f.id === "bottom") return `${g("W")} × ${g("E")}, ${j("bottom")}`;
+    if (f.id === "side") return `${g("W")} × ${g("F")}, ${j("side")}`;
+    if (f.id === "heel") return `R${g("R")}, then ${g("S")} straight`;
     if (f.id === "throat") return `Square, ${p.A} across, ${p.B} up`;
-    return `${p.L} long, ${p.H} high${throat(pc) ? `, a throat ${p.A} × ${p.B}` : ""}`;
+    return `${g("L")} long, ${g("H")} high${throat(pc) ? `, a throat ${p.A} × ${p.B}` : ""}`;
   }
   const p = pc.p;
-  const h = p.H0 === p.H1 ? `${p.H0}` : `${p.H0} to ${p.H1}`;
-  const d = p.D0 === p.D1 ? `${p.D0}` : `${p.D0} to ${p.D1}`;
-  const sz = f.id === "left" ? `${p.D0} × ${p.H0}` : f.id === "right" ? `${p.D1} × ${p.H1}` : f.id === "top" || f.id === "bottom" ? `${p.W} × ${d}` : `${p.W} × ${h}`;
-  const end = f.end ? (isOpen(pc, f.end) ? (pc.ends[f.end] === "Raw" ? "open, raw edge" : endTxt(pc, f.end)) : "closed") : null;
   const sp = pc.spig.filter((x) => x.face === f.spig).map((x) => `a ${spSize(x)} spigot`);
+  if (isTr(pc)) {
+    if (f.id === "left" || f.id === "right") {
+      const k = f.id;
+      return [k === "left" ? `${g("D0")} × ${g("H0")}` : `${g("D1")} × ${g("H1")}`, isOpen(pc, k) ? (pc.ends[k] === "Raw" ? "open, raw edge" : endTxt(pc, k)) : "closed", ...sp].join(", ");
+    }
+    const run = `${g("W")} long${p.C0 || p.C1 ? `, ${g("T")} of it taper` : ""}`;
+    if (f.id === "front" || f.id === "back") return `${run}, ${blankOf(pc, "Y") ? "—" : cenY(p) ? "centred up and down" : `${gapTxt(p, "Y")}, ${gapTxt(p, "YU")}`}`;
+    return blankOf(pc, "Z") ? "—" : cenZ(p) ? "Centred front to back" : `${gapTxt(p, "Z")}, ${gapTxt(p, "ZU")}`;
+  }
+  const h = p.H0 === p.H1 ? g("H0") : `${g("H0")} to ${g("H1")}`;
+  const d = p.D0 === p.D1 ? g("D0") : `${g("D0")} to ${g("D1")}`;
+  const sz = f.id === "left" ? `${g("D0")} × ${g("H0")}` : f.id === "right" ? `${g("D1")} × ${g("H1")}` : f.id === "top" || f.id === "bottom" ? `${g("W")} × ${d}` : `${g("W")} × ${h}`;
+  const end = f.end ? (isOpen(pc, f.end) ? (pc.ends[f.end] === "Raw" ? "open, raw edge" : endTxt(pc, f.end)) : "closed") : null;
   return [sz, end, ...sp].filter(Boolean).join(", ");
 }
 
@@ -271,14 +360,14 @@ export const toCheck = (pc: Piece) =>
 export const totalToCheck = (pieces: Piece[]) => pieces.reduce((a, pc) => a + toCheck(pc), 0);
 
 export function summary(pc: Piece): string {
-  if (pc.kind === "elbow") {
-    const p = pc.p;
-    return `${p.W} × ${bEnd(p)} ${endShort(pc, "bottom").toLowerCase()} to ${p.W} × ${sEnd(p)} ${endShort(pc, "side").toLowerCase()}${throat(pc) ? `, ${p.L} × ${p.H} overall` : ""}`;
-  }
+  const g = (t: Tag) => fig(pc, t);
+  if (pc.kind === "elbow")
+    return `${g("W")} × ${g("E")} ${endShort(pc, "bottom").toLowerCase()} to ${g("W")} × ${g("F")} ${endShort(pc, "side").toLowerCase()}${throat(pc) ? `, ${g("L")} × ${g("H")} overall` : ""}`;
+  if (isTr(pc)) return `${g("D0")} × ${g("H0")} ${trEndW(pc, "left")} to ${g("D1")} × ${g("H1")} ${trEndW(pc, "right")}, ${g("W")} long`;
   const p = pc.p;
-  const d = p.D0 === p.D1 ? `${p.D0}` : `${p.D0} to ${p.D1}`;
-  const h = p.H0 === p.H1 ? `${p.H0}` : `${p.H0} to ${p.H1}`;
-  return `${p.W} ${pc.names?.W ? "long" : "wide"}, ${d} deep, ${h} high`;
+  const d = p.D0 === p.D1 ? g("D0") : `${g("D0")} to ${g("D1")}`;
+  const h = p.H0 === p.H1 ? g("H0") : `${g("H0")} to ${g("H1")}`;
+  return `${g("W")} ${pc.names?.W ? "long" : "wide"}, ${d} deep, ${h} high`;
 }
 
 /** The box's taper question follows its sizes as they are now. */
@@ -308,6 +397,7 @@ export function settle(pc: BoxPiece): void {
    Returns an error in words when no shape can take the size; otherwise the lines that moved with it. */
 export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
   const follow: Follow[] = [];
+  if (pc.kind === "box" && isTr(pc)) return changeTr(pc, t, v);
   /* a throat of 0 is a size: the ends meet at the corner */
   if (!Number.isFinite(v) || v < 0 || (v === 0 && t !== "A" && t !== "B")) return { err: "Give it a size in mm." };
   if (v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
@@ -329,6 +419,11 @@ export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow
   const pair = ({ D0: "D1", D1: "D0", H0: "H1", H1: "H0" } as Partial<Record<Tag, Tag>>)[t];
   pc.unset = pc.unset.filter((x) => x !== t && !(pair && x === pair && val(pc, t) === val(pc, pair)));
   settle(pc);
+  refit(pc, follow);
+  return { follow };
+}
+/** Each spigot fitted to its face again, saying any that changed. */
+function refit(pc: BoxPiece, follow: Follow[]): void {
   for (const sp of pc.spig) {
     const b = spDesc(sp);
     fitSpig(pc, sp);
@@ -346,7 +441,65 @@ export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow
               : "The face is too small for it",
       });
   }
+}
+/* A transition's lines. The length keeps the straights and the taper takes the difference; a straight takes from the
+   taper, never all of it. An end's size keeps the right end centred where it was centred; where it wasn't, the right
+   end's bottom and back stay put. A gap moves the right end; below 0 it stands past the left end's edge. */
+function changeTr(pc: BoxPiece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
+  const p = pc.p as BoxSizes & { Y: number; Z: number; C0: number; C1: number };
+  p.Y = p.Y ?? 0;
+  p.Z = p.Z ?? 0;
+  p.C0 = p.C0 ?? 0;
+  p.C1 = p.C1 ?? 0;
+  const was = { ...p };
+  const T0 = tT(p), YU0 = tYU(p), ZU0 = tZU(p);
+  const cy = cenY(p), cz = cenZ(p);
+  const gap = GAP_TAGS.includes(t);
+  if (!Number.isFinite(v) || (!gap && v < 0) || (v === 0 && !gap && t !== "C0" && t !== "C1")) return { err: "Give it a size in mm." };
+  if (Math.abs(v) > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
+  if (t === "W") {
+    if (v - p.C0 - p.C1 < 10) return { err: `The straights take ${p.C0 + p.C1}. ${p.C0 + p.C1 + 10} at least.` };
+    p.W = v;
+  }
+  if (t === "C0" || t === "C1") {
+    const o = t === "C0" ? p.C1 : p.C0;
+    if (p.W - o - v < 10) return { err: `That leaves no taper. ${Math.max(0, p.W - o - 10)} at most, or make it longer.` };
+    p[t] = v;
+  }
+  if (t === "T") {
+    if (v < 10) return { err: "Give the taper 10 at least." };
+    if (p.C0 + p.C1 + v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
+    p.W = p.C0 + p.C1 + v;
+  }
+  const end = t === "D0" || t === "D1" || t === "H0" || t === "H1";
+  if (end) {
+    p[t] = v;
+    if (cy) p.Y = Math.round((p.H0 - p.H1) / 2);
+    if (cz) p.Z = Math.round((p.D0 - p.D1) / 2);
+  }
+  if (t === "Y") p.Y = v;
+  if (t === "YU") p.Y = p.H0 - p.H1 - v;
+  if (t === "Z") p.Z = v;
+  if (t === "ZU") p.Z = p.D0 - p.D1 - v;
+  const follow: Follow[] = [];
+  const say = (k: Tag, name: string, from: string | number, to: string | number, why: string) => {
+    if (k !== t && String(from) !== String(to) && !blankOf(pc, k)) follow.push({ name, from: String(from), to: String(to), why });
+  };
+  const gw = (x: number) => (x < 0 ? `${-x} past` : String(x));
+  say("W", "Length", was.W, p.W, `The straights stay ${p.C0} and ${p.C1}`);
+  say("T", "Taper", T0, tT(p), "What the straights leave");
+  say("Y", "Below", gw(was.Y), gw(p.Y), end && cy ? "It stays centred" : "What the right end leaves");
+  say("YU", "Above", gw(YU0), gw(tYU(p)), end && cy ? "It stays centred" : end ? "The right end’s bottom stays" : "What the right end leaves");
+  say("Z", "Behind", gw(was.Z), gw(p.Z), end && cz ? "It stays centred" : "What the right end leaves");
+  say("ZU", "In front", gw(ZU0), gw(tZU(p)), end && cz ? "It stays centred" : end ? "The right end’s back stays" : "What the right end leaves");
+  refit(pc, follow);
+  pc.unset = pc.unset.filter((x) => x !== t && !(t === "T" && x === "W"));
   return { follow };
+}
+/** The right end back in the middle of the left, up and down or front to back. */
+export function centreTr(pc: BoxPiece, way: "Y" | "Z"): { err: string } | { follow: Follow[] } {
+  const p = pc.p;
+  return change(pc, way, way === "Y" ? Math.round((p.H0 - p.H1) / 2) : Math.round((p.D0 - p.D1) / 2));
 }
 /* An elbow's lines. The overall moved, the openings stay and the throat takes the difference, where there is a
    throat that way; where there isn't, the opening is the overall and moves with it. An opening moved, the overall
@@ -421,23 +574,29 @@ const OWN_ROW = new Set(["shape", "step", "insul"]);
 export function rows(pc: Piece): Row[] {
   const R: Row[] = [];
   const ck = pc.checks;
+  const g = (t: Tag) => fig(pc, t);
   R.push({ k: "name", t: "Piece", s: pc.name });
   for (const k of Object.keys(pc.ends) as EndKey[]) {
     let sz: string;
-    if (pc.kind === "elbow") sz = k === "bottom" ? `${pc.p.W} × ${bEnd(pc.p)}` : `${pc.p.W} × ${sEnd(pc.p)}`;
+    if (pc.kind === "elbow") sz = k === "bottom" ? `${g("W")} × ${g("E")}` : `${g("W")} × ${g("F")}`;
     else {
       const p = pc.p;
-      sz = k === "right" ? `${p.D1} × ${p.H1}` : k === "left" ? `${p.D0} × ${p.H0}` : `${p.W} × ${Math.min(p.H0, p.H1)}`;
+      sz = k === "right" ? `${g("D1")} × ${g("H1")}` : k === "left" ? `${g("D0")} × ${g("H0")}` : `${g("W")} × ${blankOf(pc, "H0") ? "—" : Math.min(p.H0, p.H1)}`;
     }
     const open = ck[endCheck(k)] && !ck[endCheck(k)].a;
     const j = joinOf(pc, k);
     R.push({ k: "end:" + k, t: END_NAMES[k], s: (pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`) + (j ? `, joins piece ${j.to}` : ""), w: open ? "To check" : null });
   }
+  if (pc.kind === "box" && isTr(pc)) {
+    const p = pc.p;
+    R.push({ k: "line:W", t: "Length", s: `${g("W")}${p.C0 || p.C1 ? `: ${[p.C0 ? g("C0") + " straight" : null, g("T") + " taper", p.C1 ? g("C1") + " straight" : null].filter(Boolean).join(", ")}` : ""}` });
+    R.push({ k: "line:Y", t: "Right end sits", s: trPlace(pc) });
+  }
   if (pc.kind === "elbow" && throat(pc)) {
     R.push({ k: "line:A", t: "Throat", s: `Square, ${pc.p.A} across, ${pc.p.B} up` });
-    R.push({ k: "line:L", t: "Overall", s: `${pc.p.L} long, ${pc.p.H} high` });
+    R.push({ k: "line:L", t: "Overall", s: `${g("L")} long, ${g("H")} high` });
   }
-  if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${pc.p.R}, then ${pc.p.L - pc.p.R} straight` });
+  if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${g("R")}, then ${g("S")} straight` });
   if (ck.shape) R.push({ k: "check:shape", t: "Shape", s: summary(pc), w: ck.shape.a ? null : "To check" });
   if (ck.step)
     R.push({
@@ -465,7 +624,7 @@ export function rows(pc: Piece): Row[] {
       red: sp.shape === "nofit",
     }),
   );
-  if (pc.kind === "box") R.push({ k: "spig:new", t: "Add a spigot", s: "", add: true });
+  if (pc.kind === "box" && (!isTr(pc) || trSpigFace(pc))) R.push({ k: "spig:new", t: "Add a spigot", s: "", add: true });
   const insOpen = !!(ck.insul && !ck.insul.a);
   R.push({ k: insOpen ? "check:insul" : "ins", t: "Insulation", s: insTxt(pc), w: insOpen ? "To check" : null });
   R.push({ k: "qty", t: "Quantity", s: String(pc.qty) });
@@ -491,8 +650,8 @@ export const KINDS: KindDef[] = [
   { g: "Boxes", name: "Return box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
   { g: "Elbows", name: "Radius heel elbow", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 300, A: 0, B: 0 }, ends: { bottom: "TDF", side: "TDF" } },
   { g: "Elbows", name: "Square bend", off: true },
-  { g: "Changes of size", name: "Transition", off: true },
-  { g: "Changes of size", name: "Offset", off: true },
+  { g: "Changes of size", name: "Transition", kind: "box", p: { W: 600, D0: 600, H0: 400, D1: 400, H1: 250, Y: 75, Z: 100, C0: 50, C1: 50 }, ends: { left: "TDF", right: "TDF" } },
+  { g: "Changes of size", name: "Offset", kind: "box", p: { W: 600, D0: 400, H0: 300, D1: 400, H1: 300, Y: 150, Z: 0, C0: 50, C1: 50 }, ends: { left: "TDF", right: "TDF" } },
   { g: "Round", name: "Boot", off: true },
   { g: "Own pieces", name: "Roof sleeve", off: true },
   { g: "Own pieces", name: "Slope box", off: true },
@@ -518,6 +677,8 @@ export function newPiece(name: string, n: number): Piece | null {
   };
   if (k.kind === "elbow")
     return { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R, A: 0, B: 0 }, unset: ["W", "L", "H", "R"] };
+  if (k.p.C0 !== undefined)
+    return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1, Y: k.p.Y ?? 0, Z: k.p.Z ?? 0, C0: k.p.C0, C1: k.p.C1 ?? 0 }, unset: ["W", "C0", "C1", "D0", "H0", "D1", "H1"] };
   return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
 }
 export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));
@@ -538,7 +699,7 @@ export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
   return k === "left" ? ["D0", "H0"] : k === "right" ? ["D1", "H1"] : k === "top" ? ["W", "D0"] : ["W", "H0"];
 }
 /** The end each kind meets another piece with. */
-export const FIRST_END: Record<string, EndKey> = { "Straight duct": "left", "Radius heel elbow": "bottom", "Plenum box": "front", "Return box": "front" };
+export const FIRST_END: Record<string, EndKey> = { Transition: "left", Offset: "left", "Straight duct": "left", "Radius heel elbow": "bottom", "Plenum box": "front", "Return box": "front" };
 export const joinOf = (pc: Piece, k: EndKey): Join | undefined => pc.joins?.find((j) => j.end === k);
 /** An end made the size of the one it meets: what moved with it, and its sizes no longer to set. */
 export function setEnd(pc: Piece, k: EndKey, [a, b]: [number, number]): Follow[] {
@@ -584,6 +745,9 @@ export function addJoined(pieces: Piece[], name: string, at: number, end: EndKey
   if (src.turn[end]) made.turn[k] = src.turn[end];
   else delete made.turn[k];
   setEnd(made, k, endSize(src, end));
+  /* a size blank on the end it meets is blank on this one too */
+  const theirs = endTags(src, end), mine = endTags(made, k);
+  theirs.forEach((t, i) => { if (blankOf(src, t) && !made.unset.includes(mine[i])) made.unset.push(mine[i]); });
   made.ins = { ...src.ins };
   made.joins = [{ end: k, to: src.n, toEnd: end }];
   const s2 = { ...src, joins: [...(src.joins ?? []).filter((j) => j.end !== end), { end, to: made.n, toEnd: k }] };

@@ -1,4 +1,4 @@
-import { addJoined, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { addJoined, blankOf, centreTr, txt, trPlace, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
@@ -300,6 +300,8 @@ describe("a piece set by its faces (Isaac, 30 November 2026: \"pick a side from 
     const pc = newPiece("Plenum box", 1) as BoxPiece;
     expect(isOpen(pc, "front")).toBe(true);
     addSpig(pc, "back", 14);
+    expect(faceSub(pc, faceOf(pc, "back")!)).toBe("— × —, closed, a 14 in spigot");
+    pc.unset = [];
     expect(faceSub(pc, faceOf(pc, "back")!)).toBe("1150 × 300, closed, a 14 in spigot");
   });
   it("a spigot is put where it's dragged, in 5s, never nearer an edge than 25, and centred again", () => {
@@ -379,5 +381,100 @@ describe("pieces joined end to end (Isaac, 30 November 2026: \"add a function to
     const sc = iso(pc, 340, 190, viewOpts(pc, { cam: { yaw: 15, pitch: 12 } }));
     expect(sc.marks.some((m) => m.k === "path" && (m as { fill?: string }).fill === "rgba(5,5,5,.62)")).toBe(true);
     expect(sc.marks.some((m) => m.k === "path" && (m as { fill?: string }).fill === "#050505")).toBe(true);
+  });
+});
+
+describe('a transition, and sizes blank till given (Isaac, 1 December 2026: "Yes, build it")', () => {
+  const given = () => {
+    const pc = newPiece("Transition", 1) as BoxPiece;
+    pc.unset = [];
+    return pc;
+  };
+  it("a new piece's sizes are blank, and so is what's worked out from them", () => {
+    const pc = newPiece("Transition", 1) as BoxPiece;
+    for (const t of ["W", "C0", "T", "D0", "H1", "Y", "YU", "Z", "ZU"] as const) expect(txt(pc, t)).toBe("");
+    expect(summary(pc)).toBe("— × — TDF to — × — TDF, — long");
+    expect(trPlace(pc)).toBe("—");
+    const el = newPiece("Radius heel elbow", 1)!;
+    expect(txt(el, "S")).toBe("");
+    expect(summary(el)).toBe("— × — tdf to — × — tdf");
+    change(el, "L", 500);
+    expect(txt(el, "L")).toBe("500");
+    expect(txt(el, "S")).toBe("");
+    change(el, "R", 300);
+    expect(txt(el, "S")).toBe("200");
+  });
+  it("a blank line draws orange with no number, and a pressable one blue", () => {
+    const pc = newPiece("Straight duct", 1) as BoxPiece;
+    const front = flat(views(pc)[0], 340, 190, viewOpts(pc, { hit: true }));
+    expect(front.marks.some((m) => m.k === "text" && m.text === "1200")).toBe(false);
+    expect(front.marks.some((m) => m.k === "path" && m.stroke === "#F97316")).toBe(true);
+    change(pc, "W", 1200);
+    const again = flat(views(pc)[0], 340, 190, viewOpts(pc, { hit: true }));
+    expect(again.marks.find((m) => m.k === "text" && m.text === "1200")).toMatchObject({ fill: "#2563EB" });
+    const pdf = flat(views(pc)[0], 340, 190, viewOpts(pc));
+    expect(pdf.marks.find((m) => m.k === "text" && m.text === "1200")).toMatchObject({ fill: "#050505" });
+  });
+  it("a box's right end is blank till its left is given", () => {
+    const pc = newPiece("Plenum box", 1) as BoxPiece;
+    expect(blankOf(pc, "D1")).toBe(true);
+    change(pc, "D0", 400);
+    expect(blankOf(pc, "D1")).toBe(false);
+    expect(pc.p.D1).toBe(400);
+  });
+  it("the taper is what the straights leave, and a straight can't take all of it", () => {
+    const pc = given();
+    expect(val(pc, "T")).toBe(500);
+    const r = change(pc, "W", 800);
+    expect("follow" in r && r.follow.map((f) => f.name)).toEqual(["Taper"]);
+    expect(val(pc, "T")).toBe(700);
+    expect(change(pc, "C0", 800)).toEqual({ err: "That leaves no taper. 740 at most, or make it longer." });
+    change(pc, "T", 300);
+    expect(pc.p.W).toBe(400);
+  });
+  it("a centred right end stays centred; one put off-centre keeps its bottom", () => {
+    const pc = given();
+    change(pc, "H1", 300);
+    expect(pc.p.Y).toBe(50);
+    expect(val(pc, "YU")).toBe(50);
+    change(pc, "Y", 0);
+    expect(val(pc, "YU")).toBe(100);
+    change(pc, "H1", 350);
+    expect(pc.p.Y).toBe(0);
+    expect(val(pc, "YU")).toBe(50);
+    centreTr(pc, "Y");
+    expect(pc.p.Y).toBe(25);
+  });
+  it("a gap may be past the edge", () => {
+    const pc = given();
+    change(pc, "ZU", -50);
+    expect(pc.p.Z).toBe(250);
+    expect(txt(pc, "ZU")).toBe("50 past");
+    expect(trPlace(pc)).toBe("centred up and down; 250 behind, 50 past the front");
+  });
+  it("its faces, rows and spigots", () => {
+    const pc = given();
+    expect(faceList(pc).map((f) => f.id)).toEqual(["left", "right", "front", "top", "back", "bottom"]);
+    expect(faceSub(pc, faceOf(pc, "front")!)).toBe("600 long, 500 of it taper, centred up and down");
+    expect(rows(pc).find((r) => r.k === "line:W")?.s).toBe("600: 50 straight, 500 taper, 50 straight");
+    expect(rows(pc).some((r) => r.k === "spig:new")).toBe(false);
+    pc.ends.left = "Closed";
+    expect(rows(pc).some((r) => r.k === "spig:new")).toBe(true);
+    expect(badPieces([pc])).toBeNull();
+    expect(badPieces([{ ...pc, p: { ...pc.p, C0: 300, C1: 300 } }])).toBe("Piece 1: the straights leave no taper.");
+  });
+  it("drawn in 3D, front and from above", () => {
+    const pc = given();
+    const sc = iso(pc, 300, 220, viewOpts(pc, { hit: true }));
+    expect(sc.marks.length).toBeGreaterThan(20);
+    const v = views(pc);
+    expect(v.map((x) => x.name)).toEqual(["Front", "From above"]);
+    expect(v[0].dims.map((d) => d.t)).toEqual(["C0", "T", "C1", "W", "H0", "H1", "Y", "YU"]);
+  });
+  it("is added and said by words", () => {
+    const r = told([], "add a transition", 0);
+    expect(r.pieces[0].name).toBe("Transition");
+    const s = told(r.pieces, "length 900", 0);
+    expect(s.said).toBe("Length 900 set.");
   });
 });

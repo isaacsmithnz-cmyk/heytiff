@@ -726,6 +726,18 @@ async function fetchPlanPicture(ref: string): Promise<Buffer | null> {
   return error || !data ? null : Buffer.from(await data.arrayBuffer());
 }
 
+/** A picture's type by its own first bytes: a picture's small page is the
+    picture itself, a PNG as often as not, and named a JPEG the look was
+    refused, so 3615's agent picture went unlooked at and stayed one ground
+    floor (30 November 2026). */
+export function pictureType(base64: string): "image/png" | "image/jpeg" | "image/gif" | "image/webp" {
+  const head = Buffer.from(base64.slice(0, 24), "base64");
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return "image/png";
+  if (head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return "image/gif";
+  if (head.toString("latin1", 0, 4) === "RIFF" && head.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return "image/jpeg";
+}
+
 /** Tiff looks at the small pages once and says what each is, for a set
     whose words don't say (a scan, a photographed set): at most
     CLASSIFY_LOOK_CAP of them (classify). */
@@ -733,7 +745,8 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
   const blocks: Anthropic.Beta.Messages.BetaContentBlockParam[] = [];
   for (const p of previews) {
     blocks.push({ type: "text", text: `Page ${p.n}:` });
-    blocks.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: p.jpeg.replace(/^data:[^,]*,/, "") } });
+    const data = p.jpeg.replace(/^data:[^,]*,/, "");
+    blocks.push({ type: "image", source: { type: "base64", media_type: pictureType(data), data } });
   }
   const schema = {
     type: "object",

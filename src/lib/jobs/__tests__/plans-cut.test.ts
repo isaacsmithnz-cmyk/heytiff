@@ -111,7 +111,7 @@ jest.mock("@/lib/studio/reading-server", () => ({
 }));
 global.fetch = jest.fn(async () => new Response("{}")) as unknown as typeof fetch;
 
-import { readPlan } from "../plans-server";
+import { pictureType, readPlan } from "../plans-server";
 import { cutsOf, fileNo, pageCaption, type JobPlanPage } from "../plans";
 
 /* Tiff's look: the answer a test gives, or a failure */
@@ -194,6 +194,17 @@ it("looks at a picture, and makes each floor it draws a page of its own, cut out
     ["p1", ground!.ref],
     ["p2", first!.ref],
   ]);
+});
+
+it("shows her a picture that is a PNG as a PNG, which a look named a JPEG is refused", async () => {
+  look = () => twoFloors();
+  const was = preview;
+  preview = `data:image/jpeg;base64,${source.toString("base64")}`;
+  await readPlan("org-1", "jplan_1", "https://app.test", client).finally(() => (preview = was));
+  const sent = (create.mock.calls[0] as unknown as [{ messages: { content: { type: string; source?: { media_type: string } }[] }[] }])[0];
+  expect(sent.messages[0]!.content.find((b) => b.type === "image")!.source!.media_type).toBe("image/png");
+  expect(floors()).toHaveLength(2);
+  expect(pictureType(Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64"))).toBe("image/jpeg");
 });
 
 it("parts two floors whose boxes nearly meet halfway between them", async () => {

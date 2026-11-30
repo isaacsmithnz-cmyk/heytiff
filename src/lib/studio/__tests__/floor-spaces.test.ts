@@ -111,6 +111,20 @@ describe("the floor's outline", () => {
     expect(Math.max(...ys)).toBeCloseTo(50 + 600, -1);
   });
 
+  it("takes in a stair and landing between rooms, along an outside wall, and leaves out one standing outside", () => {
+    /* 3581's first floor: Master over Bed 2 and the stair beside it, the bath under them */
+    const sp = (name: string, kind: string, outline: { x: number; y: number }[]) => ({ name, named: true, kind, outline, written: "", existing: false, openTo: "", stair: "" });
+    const at = (spaces: ReturnType<typeof sp>[]) =>
+      ({ ...design(), reading: { at: "", model: "", failed: [], floors: { gf: [{ sheetId: "sht_gf", planUp: "", spaces, openings: [], marks: [], furniture: [], checklist: [], flags: [] }] } } }) as unknown as DesignDocument;
+    const rooms = [sp("Master", "room", rect(0, 0, 600, 300)), sp("Bed 2", "room", rect(0, 320, 420, 300)), sp("Bath", "wet", rect(0, 640, 600, 200))];
+    const landing = sp("Stair / landing", "stair", rect(440, 320, 160, 300));
+    const d = at([...rooms, landing]);
+    /* the landing filled: one 600 by 840 block, not an outline cut back round the rooms */
+    expect(areaM2(floorOutline(d, d.floors[0])!, 10)!).toBeGreaterThan(48);
+    const outside = at([...rooms, sp("Stair", "stair", rect(700, 0, 120, 200))]);
+    expect(Math.max(...floorOutline(outside, outside.floors[0])!.map((p) => p.x))).toBeLessThan(100 + 700);
+  });
+
   it("follows the rooms drawn when nothing was read", () => {
     const d = { ...design(), reading: null, objects: [{ id: "r1", type: "room", floorId: "gf", systemId: null, plane: "room", geometry: { kind: "polygon", points: rect(0, 0, 300, 300) }, props: {} }] } as unknown as DesignDocument;
     expect(areaM2(floorOutline(d, d.floors[0])!, 10)!).toBeCloseTo(9, 0);

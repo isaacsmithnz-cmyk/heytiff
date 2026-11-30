@@ -81,15 +81,36 @@ const RAISED = /\b(balcony|deck|verandah|veranda|porch)\b/i;
 export const standsOver = (s: Pick<ReadSpace, "kind" | "name">) =>
   s.kind === "outdoor" ? RAISED.test(s.name) : !["garage", "stair", "void", "notch"].includes(s.kind);
 
-/** the polygons a floor's outline is traced round: Tiff's spaces on it, else the rooms drawn */
+type Box = { l: number; t: number; r: number; b: number };
+const boxOf = (pts: Point[]): Box => ({ l: Math.min(...pts.map((p) => p.x)), t: Math.min(...pts.map((p) => p.y)), r: Math.max(...pts.map((p) => p.x)), b: Math.max(...pts.map((p) => p.y)) });
+const near = (a: Box, b: Box, gap: number) => a.l - gap <= b.r && b.l - gap <= a.r && a.t - gap <= b.b && b.t - gap <= a.b;
+
+/** the polygons a floor's outline is traced round: Tiff's spaces on it, else the rooms drawn.
+    A stair between rooms is one of them: a stair and landing along an outside
+    wall left out cut the outline back to the rooms (3581, 30 November 2026:
+    the roof space "only followed rooms selected not floor size"). A stair
+    against one room alone, or none, stands outside and isn't. */
 export function floorPolygons(doc: Pick<DesignDocument, "reading" | "objects">, floor: Floor): Point[][] {
   const out: Point[][] = [];
+  const stairs: Point[][] = [];
   for (const r of doc.reading?.floors[floor.id] ?? []) {
     const sheet = floor.plans.find((p) => p.id === r.sheetId);
     if (!sheet) continue;
-    for (const s of r.spaces) if (s.outline.length >= 3 && standsOver(s)) out.push(s.outline.map((p) => ({ x: sheet.x + p.x, y: sheet.y + p.y })));
+    for (const s of r.spaces) {
+      if (s.outline.length < 3) continue;
+      const pts = s.outline.map((p) => ({ x: sheet.x + p.x, y: sheet.y + p.y }));
+      if (standsOver(s)) out.push(pts);
+      else if (s.kind === "stair") stairs.push(pts);
+    }
   }
-  if (out.length) return out;
+  if (out.length) {
+    const boxes = out.map(boxOf);
+    const all = boxes.reduce((a, b) => ({ l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) }));
+    /* a wall's width, or a part of the floor where its scale isn't known */
+    const gap = floor.scaleMmPerUnit ? WALL_MM / floor.scaleMmPerUnit : 0.02 * Math.hypot(all.r - all.l, all.b - all.t);
+    for (const st of stairs) if (boxes.filter((b) => near(boxOf(st), b, gap)).length >= 2) out.push(st);
+    return out;
+  }
   for (const o of doc.objects)
     if (o.floorId === floor.id && o.type === "room" && o.geometry.kind === "polygon" && o.geometry.points.length >= 3) out.push(o.geometry.points);
   return out;

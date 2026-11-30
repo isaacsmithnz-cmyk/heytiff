@@ -231,6 +231,7 @@ import {
   dismissNote,
   fileNote,
   keepWords,
+  leaveNote,
   publishNoteKb,
   routeNote,
   undoNote,
@@ -443,6 +444,52 @@ describe("dismissNote", () => {
     note({ status: "undone", undone_at: "2026-09-25T01:00:00Z" });
     await dismissNote("n-1");
     expect(noteRow().status).toBe("undone");
+  });
+});
+
+/* ── leaveNote: walking away from her question ─────────────────────── */
+
+/* Alex, job 3586, 30 November 2026: a coil leak, a flag and the job's note, with one question more (who redoes the
+   gyprock). He went back to work and the whole note was set aside. */
+describe("leaveNote", () => {
+  const leak = {
+    ...EMPTY,
+    jobNote: "Leak in the indoor coil. Ceiling to cut and the unit to drop.",
+    flags: [{ message: "Leak in the indoor coil", severity: "warn" as const }],
+    say: "I'm filing the coil leak with a warning flag. Who redoes the gyprock is the one thing I need from you.",
+    clarify: { question: "Who redoes the gyprock: the gyprocker, or Dave?", options: ["The gyprocker", "Dave"] },
+  };
+
+  it("files what she had, without the question or the line that asked it", async () => {
+    note({ status: "clarifying", target_kind: "job", target_id: "job-uuid", proposal: leak });
+    db.sm8_jobs = [{ uuid: "job-uuid", org_id: "org-1" }];
+    const res = await leaveNote("n-1");
+    expect(res.ok).toBe(true);
+    expect(noteRow().status).toBe("applied");
+    expect(rowsOf("workboard_flags").map((r) => r.message)).toEqual(["Leak in the indoor coil"]);
+    const turns = noteRow().turns as Row[];
+    expect(turns.at(-1)).toMatchObject({ who: "tiff", text: "Done. I'm filing the coil leak with a warning flag." });
+  });
+
+  it("sets aside a note whose question is which job, or with nothing else to file", async () => {
+    note({ status: "clarifying", proposal: { ...leak, clarify: { question: "Which job is this for?", options: [] } } });
+    await leaveNote("n-1");
+    expect(noteRow().status).toBe("dismissed");
+
+    note({ status: "clarifying", proposal: { ...EMPTY, say: "Which Lyle?", clarify: { question: "Which Lyle?", options: [] } } });
+    await leaveNote("n-1");
+    expect(noteRow().status).toBe("dismissed");
+  });
+
+  it("sets aside a note that still can't go as it is, and never touches one filed", async () => {
+    note({ status: "clarifying", proposal: { ...leak, flags: [], jobNote: "", tasks: [task({ assigneeId: null, assigneeHint: "" })] } });
+    await leaveNote("n-1");
+    expect(noteRow().status).toBe("dismissed");
+    expect(rowsOf("tasks")).toEqual([]);
+
+    note({ status: "applied", applied: { v: 2, taskIds: ["t-1"] } });
+    expect((await leaveNote("n-1")).ok).toBe(false);
+    expect(noteRow().status).toBe("applied");
   });
 });
 

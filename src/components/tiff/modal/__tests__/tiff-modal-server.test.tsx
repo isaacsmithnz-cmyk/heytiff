@@ -31,6 +31,7 @@ jest.mock("@/app/actions/workboard-notes", () => ({
   keepWords: () => new Promise(() => {}),
   publishNoteKb: () => new Promise(() => {}),
   dismissNote: () => new Promise(() => {}),
+  leaveNote: () => new Promise(() => {}),
 }));
 jest.mock("@/app/actions/calendar", () => ({
   fileCalendarLine: () => new Promise(() => {}),

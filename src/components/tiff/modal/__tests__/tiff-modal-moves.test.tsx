@@ -45,6 +45,7 @@ jest.mock("@/app/actions/workboard-notes", () => ({
   keepWords: jest.fn(),
   publishNoteKb: jest.fn(),
   dismissNote: jest.fn(),
+  leaveNote: jest.fn(),
 }));
 jest.mock("@/app/actions/calendar", () => ({
   fileCalendarLine: jest.fn(),

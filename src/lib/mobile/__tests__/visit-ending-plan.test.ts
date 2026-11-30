@@ -10,7 +10,11 @@ test("each answer in the words the office reads first", () => {
   expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "parts", needed: "2 WiFi modules" } })!)).toBe("Coming back, waiting on parts");
   expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "access" } })!)).toBe("Coming back, no access");
   expect(endingWords(endingOf({ answer: "coming_back", detail: { booked: "Thursday 7:00" } })!)).toBe("Coming back, booked Thursday 7:00");
-  expect(endingWords(endingOf({ answer: "quote_first", detail: { quoteWho: "Luke" } })!)).toBe("Quote needed first");
+  expect(endingWords(endingOf({ answer: "quote_first" })!)).toBe("Quote needed first");
+  expect(endingWords(endingOf({ answer: "quote_first", detail: { quoteWho: "Luke" } })!)).toBe("Quote needed first, Luke to quote");
+  expect(endingWords(endingOf({ answer: "quote_first", detail: { quoteWords: "Swap the\ncondensate pump ", quoteWho: "Luke Brown" } })!)).toBe(
+    "Quote needed first: Swap the condensate pump, Luke Brown to quote",
+  );
   expect(endingWords(endingOf({ answer: "cant", detail: { reason: "unsafe" } })!)).toBe("Can’t go ahead, unsafe");
   expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "more_time" }, charge: { kind: "none", reason: "site_meeting" } })!)).toBe(
     "Coming back, more time needed · No charge, site meeting",

@@ -72,6 +72,7 @@ jest.mock("@/app/actions/workboard-notes", () => ({
   answerVisit: async (id: string, answer: string) => (asked.push(`visit ${id} ${answer}`), { ok: true, visit: { index: 0, how: "booking", title: "Install", line: "Leo, Thursday 29 October, 7:00 am to 3:00 pm", aside: "", undo: true }, turns: [{ who: "tiff", text: "Leo's on 3304 tomorrow." }] }),
   undoNote: async (id: string) => (asked.push(`undo as ${await as()}: ${id}`), { ok: true, summary: "", turns: [{ who: "tiff", text: "Taken back." }] }),
   dismissNote: async (id: string) => (asked.push(`away ${id}`), { ok: true, summary: "" }),
+  leaveNote: async (id: string) => (asked.push(`left ${id}`), { ok: true, summary: "" }),
   keepWords: async () => ({ ok: true, noteId: "n-k" }),
 }));
 jest.mock("@/lib/workboard/note-draft", () => ({ filesNothing: (p: { nothing?: boolean }) => !!p.nothing }));
@@ -218,4 +219,10 @@ test("an entry the web didn't say went in keeps its plain lead", async () => {
   planRows = [{ key: "kbEntries:0", lane: "kbEntries", index: 0, lead: "For everyone", join: ", ", text: "Clearing an E6", needs: false }];
   const r = await say("auth0|isaac", words("Everyone should know how to clear an E6"));
   expect((r.body.turns?.[0]?.rows as { lead: string }[]).map((x) => x.lead)).toEqual(["For everyone"]);
+});
+
+/* Alex, job 3586, 30 November 2026: gone with her question unanswered, what she had is filed (leaveNote), never just set aside */
+test("walking away from her question leaves the note to be filed", async () => {
+  expect((await say("auth0|isaac", { do: "away", noteId: "n-3" })).body.turns).toEqual([]);
+  expect(asked.slice(-1)).toEqual(["left n-3"]);
 });

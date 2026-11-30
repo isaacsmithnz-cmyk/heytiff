@@ -44,6 +44,7 @@ import { fromLines } from "@/lib/workboard/note-lines";
 import { describeJob, matchedJobs } from "@/lib/workboard/note-match";
 import {
   jobBound,
+  filesNothing,
   onlyMoves,
   planRows,
   storedProposal,
@@ -76,6 +77,7 @@ import {
   REPLIES_MAX,
   NO_JOB,
   WHICH_JOB,
+  sayWithoutQuestion,
   doneLine,
   earlierTurns,
   isTiffRoom,
@@ -3260,6 +3262,46 @@ export async function dismissNote(noteId: string): Promise<ApplyResult> {
      as applied would make walking away from a half-sentence look exactly
      like filing it. */
   return { ok: true, summary: "Discarded." };
+}
+
+/* LEFT WITH HER QUESTION UNANSWERED, WHAT SHE ALREADY HAD IS FILED (Alex, job 3586, 30 November 2026). He wrote a
+   coil leak on the job, with the ceiling to cut and the unit to drop; she said she was filing it, warning flag and
+   all, and asked one thing more, who redoes the gyprock. He went back to work, and walking away set the whole note
+   aside: no note on the job, nothing in ServiceM8, no flag, the leak only in the building's Site notes where he wrote
+   it again. Her question was the one thing she lacked, never the note.
+
+   So leaving a question files the rest, as she said she would: the question comes off, her line loses the sentence
+   that asked it (the prompt ends `say` with it), and `fileNote` files the note as if it had never been asked, its
+   rules and its ServiceM8 send unchanged. Only her own question: "Which job is this for?" is the note's place, and
+   without it there is nowhere to file. And only when something is left to file; anything `fileNote` still has to
+   ask (a task with nobody on it, a cost with no amount) means it can't go as it is, and the note is set aside, as
+   leaving always did. */
+export async function leaveNote(noteId: string, opts: { leaveOut?: string[] } = {}): Promise<ApplyResult> {
+  const ctx = await context();
+  if (!ctx) return { ok: false, error: NOT_SIGNED_IN };
+  if (!(await can("workboard"))) return { ok: false, error: NO_ACCESS };
+
+  const note = await noteIn(ctx.orgId, noteId);
+  if (!note) return { ok: false, error: GONE };
+  if (!waiting(note)) return { ok: false, error: ALREADY_APPLIED };
+  const plan = storedProposal(note.proposal);
+  const asked = plan?.clarify?.question;
+  const fileable =
+    plan && asked && asked !== WHICH_JOB && (note.author_id ?? null) === ctx.staffId && !filesNothing({ ...plan, clarify: null });
+  if (!fileable) return dismissNote(noteId);
+
+  const raw = note.proposal as Record<string, unknown>;
+  const { data: cleared } = await supabaseAdmin
+    .from("workboard_notes")
+    .update({ proposal: { ...raw, clarify: null, say: sayWithoutQuestion(plan.say, asked) } })
+    .eq("org_id", ctx.orgId)
+    .eq("id", noteId)
+    .in("status", WAITING)
+    .select("id");
+  if (!cleared?.length) return { ok: false, error: ALREADY_APPLIED };
+  const res = await fileNote(noteId, { leaveOut: opts.leaveOut ?? [] }).catch(() => null);
+  if (res?.ok) return { ok: true, summary: res.summary };
+  return dismissNote(noteId);
 }
 
 /** Stop a flag pulsing. Whoever dealt with it can clear it. */

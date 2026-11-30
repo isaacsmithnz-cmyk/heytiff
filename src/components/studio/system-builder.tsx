@@ -29,6 +29,8 @@ import { StateWord, type Tone as StateTone } from "@/components/parts/state";
 import { Field } from "@/components/parts/field";
 import { Chooser } from "@/components/parts/chooser";
 import { NO_PACK } from "@/lib/studio/packs/merge";
+import { Tick } from "@/components/parts/tick";
+import { canJoin, joinOnSystem } from "@/lib/studio/room-edit";
 import {
   addBandUnit,
   addHead,
@@ -669,6 +671,12 @@ export function SystemBuilder({
   });
   const [formFactor, setFormFactor] = useState<FormFactor | null>(null);
   const [addZoneOpen, setAddZoneOpen] = useState(false);
+  /* COMBINE IN THE WINDOW (Isaac, 30 November 2026: "can you also put that
+     button in the system builder", then "both as long as they dont clash"):
+     the zone cards ticked, in order, null while it is off. The join is the
+     draft's, so Discard changes takes it back and Save system keeps it; the
+     column's own Combine ends as the window opens */
+  const [ticks, setTicks] = useState<string[] | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
   /** what is in flight from the picker, so the targets that take it show */
@@ -683,6 +691,10 @@ export function SystemBuilder({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (document.querySelector(".ds-cmp-overlay")) return;
+      if (ticks) {
+        setTicks(null);
+        return;
+      }
       if (addZoneOpen) {
         setAddZoneOpen(false);
         return;
@@ -695,7 +707,7 @@ export function SystemBuilder({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dirty, onClose, addZoneOpen, selected]);
+  }, [dirty, onClose, addZoneOpen, selected, ticks]);
 
   /* a drag that ends anywhere — dropped or let go — puts the targets to rest */
   useEffect(() => {
@@ -1088,6 +1100,17 @@ export function SystemBuilder({
               onClaim={(zoneId) => {
                 write(claimZone(draft, view.sys.id, zoneId));
                 setAddZoneOpen(false);
+              }}
+              ticks={next ? ticks : null}
+              onTicks={(t) => {
+                setTicks(t);
+                setAddZoneOpen(false);
+                setSelected(null);
+              }}
+              onJoin={() => {
+                if (!ticks) return;
+                setTicks(null);
+                write(joinOnSystem(draft, given, ticks, view.sys.id));
               }}
               next={next}
             />
@@ -1968,6 +1991,9 @@ function PipingRail({
   onAddZone,
   onCloseAddZone,
   onClaim,
+  ticks = null,
+  onTicks,
+  onJoin,
   next = false,
 }: {
   draft: DesignDocument;
@@ -1994,6 +2020,11 @@ function PipingRail({
   onAddZone: () => void;
   onCloseAddZone: () => void;
   onClaim: (zoneId: string) => void;
+  /** Combine is on: the zones ticked, in order; null while it is off */
+  ticks?: readonly string[] | null;
+  /** Combine zones pressed ([]), a tick changed, or Cancel (null) */
+  onTicks?: (ticks: string[] | null) => void;
+  onJoin?: () => void;
   /** the next flow's pop-up: nothing is dragged (a unit goes in with Add,
       the outdoor with its row), and the outdoor card leads with its model */
   next?: boolean;
@@ -2049,6 +2080,20 @@ function PipingRail({
   const canAdd = toAdd.length > 0;
   const free = toAdd.filter((z) => z.sharedWith.length === 0);
   const taken = toAdd.filter((z) => z.sharedWith.length > 0);
+  /* Combine zones is there while the system has two zones to make one; on,
+     each zone has a tick in place of its cross, the card a click to tick it */
+  const zoneIds = view.zones.map((z) => z.zone.id);
+  const canCombine = next && !!onTicks && zoneIds.length >= 2;
+  const ticked = ticks ? ticks.filter((id) => zoneIds.includes(id)) : null;
+  const joinable = !!ticked && ticked.length >= 2 && canJoin(draft, ticked);
+  const tickZone = (id: string) =>
+    ticked && onTicks?.(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
+  const tickBox = (id: string, name: string) =>
+    ticked ? (
+      <span className="ds-sb-tick">
+        <Tick checked={ticked.includes(id)} onChange={() => tickZone(id)} label={<span className="sr-only">{name}</span>} />
+      </span>
+    ) : null;
   const oduModel = view.odu?.model ?? "";
   const valid = view.combination === "Valid";
 
@@ -2458,23 +2503,26 @@ function PipingRail({
                     {zones.map((m) => {
                       const air = airText(airIn(unit.id, m.zone.id));
                       return (
-                        <div key={m.zone.id} className="ds-sb-group-room">
-                          <span className="ds-sb-zone-line">
+                        <div key={m.zone.id} className={`ds-sb-group-room${ticked?.includes(m.zone.id) ? " ticked" : ""}`}>
+                          <span className={`ds-sb-zone-line${ticked ? " ticking" : ""}`}>
+                            {tickBox(m.zone.id, m.name)}
                             <span className="ds-sb-zone-name">{m.name}</span>
                             <span className="ds-sb-zone-pipe">{kwText(m.loadKw)}</span>
                           </span>
                           {air && <span className="ds-sb-zone-air">{air}</span>}
-                          <button
-                            type="button"
-                            className="ds-sb-zone-x"
-                            aria-label={`Clear ${m.name} from ${sys.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveZone(m.zone.id);
-                            }}
-                          >
-                            <Icon name="x" size={12} />
-                          </button>
+                          {!ticked && (
+                            <button
+                              type="button"
+                              className="ds-sb-zone-x"
+                              aria-label={`Clear ${m.name} from ${sys.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRemoveZone(m.zone.id);
+                              }}
+                            >
+                              <Icon name="x" size={12} />
+                            </button>
+                          )}
                         </div>
                       );
                     })}
@@ -2491,25 +2539,40 @@ function PipingRail({
               {pipes(zonePipes(z, i))}
               <div
                 className={`ds-sb-zone${over === key ? " over" : ""}${z.cant ? " cant" : ""}${z.short ? " short" : ""}${
-                  aimed ? " aimed" : ""
-                }`}
+                  aimed && !ticked ? " aimed" : ""
+                }${ticked?.includes(z.zone.id) ? " ticked" : ""}`}
                 {...targetProps(key, headOnly((m) => onDropHead(z.zone.id, m)))}
               >
                 {/* the card is the aim: under its words, so a click anywhere
                     on it chooses where the list's Add puts the next unit.
                     Not "Add to <zone>": that is the list's button, which
                     performs the add */}
-                <button
-                  type="button"
-                  className="ds-sb-zone-aim"
-                  aria-label={`Put the next unit in ${z.name}`}
-                  aria-pressed={aimed}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onAimZone(z.zone.id);
-                  }}
-                />
-                <span className="ds-sb-zone-top">
+                {ticked ? (
+                  /* ticking: the whole card ticks it, the tick is its name */
+                  <button
+                    type="button"
+                    className="ds-sb-zone-aim"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      tickZone(z.zone.id);
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="ds-sb-zone-aim"
+                    aria-label={`Put the next unit in ${z.name}`}
+                    aria-pressed={aimed}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAimZone(z.zone.id);
+                    }}
+                  />
+                )}
+                <span className={`ds-sb-zone-top${ticked ? " ticking" : ""}`}>
+                  {tickBox(z.zone.id, z.name)}
                   <span className="ds-sb-zone-name">{z.name}</span>
                   <span className="ds-sb-zone-need">{z.loadKw != null ? `${z.loadKw.toFixed(1)} kW` : "No load yet"}</span>
                 </span>
@@ -2568,68 +2631,99 @@ function PipingRail({
                     {z.slot === "split" ? "Add another split" : "Add another unit"}
                   </span>
                 )}
-                <button
-                  type="button"
-                  className="ds-sb-zone-x"
-                  aria-label={`Clear ${z.name} from ${sys.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRemoveZone(z.zone.id);
-                  }}
-                >
-                  <Icon name="x" size={12} />
-                </button>
+                {!ticked && (
+                  <button
+                    type="button"
+                    className="ds-sb-zone-x"
+                    aria-label={`Clear ${z.name} from ${sys.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveZone(z.zone.id);
+                    }}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                )}
               </div>
             </div>
           );
         })}
 
         {/* Add zone claims another of the plan's zones. It is not a zone, so
-            no line runs into it */}
-        {canAdd && (
-          <div className="ds-sb-addwrap" style={{ paddingLeft: gutter }}>
-            <button
-              ref={addZoneBtn}
-              type="button"
-              className={`ds-sb-add${addZoneOpen ? " on" : ""}`}
-              aria-haspopup="dialog"
-              aria-expanded={addZoneOpen}
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddZone();
-              }}
-            >
-              <Icon name="plus" size={12} />
-              Add zone
+            no line runs into it. Combine zones goes under it; while it is
+            on, Combine and Cancel take the place of both */}
+        {ticked ? (
+          <div className="ds-sb-addwrap two" style={{ paddingLeft: gutter }}>
+            {ticked.length >= 2 && !joinable && (
+              <span className="ds-sb-state bad wrap">{ticked.length === 2 ? "These two don't touch" : "These don't all touch"}</span>
+            )}
+            <button type="button" className="pt-btn pt-btn--36 pt-btn--main" disabled={!joinable} onClick={onJoin}>
+              <span className="pt-btn__word">{ticked.length >= 2 ? `Combine ${ticked.length} zones` : "Combine"}</span>
             </button>
-            {addZoneOpen && (
-              <div
-                ref={addZoneBox}
-                className="ds-sb-addzone"
-                role="dialog"
-                aria-label="Add zone"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {free.length > 0 && <p className="ds-sb-addzone-label">Without a system</p>}
-                {free.map(({ zone }) => (
-                  <button key={zone.id} type="button" className="ds-sb-addzone-opt" onClick={() => onClaim(zone.id)}>
-                    <span className="ds-sb-dot unclaimed" />
-                    <span className="ds-sb-addzone-name">{zoneName(zone)}</span>
-                    <span className="ds-sb-addzone-load">{kwText(roomLoadKw(draft, zone))}</span>
-                  </button>
-                ))}
-                {taken.length > 0 && <p className="ds-sb-addzone-label">On another system</p>}
-                {taken.map(({ zone, sharedWith }) => (
-                  <button key={zone.id} type="button" className="ds-sb-addzone-opt" onClick={() => onClaim(zone.id)}>
-                    <span className="ds-sb-dot" style={{ background: sharedWith[0].colour }} />
-                    <span className="ds-sb-addzone-name">
-                      {zoneName(zone)}
-                      <span className="ds-sb-addzone-sub">{sharedWith.map((s) => s.name).join(", ")}</span>
-                    </span>
-                    <span className="ds-sb-addzone-load">{kwText(roomLoadKw(draft, zone))}</span>
-                  </button>
-                ))}
+            <button type="button" className="pt-btn pt-btn--36 pt-btn--second" onClick={() => onTicks?.(null)}>
+              <span className="pt-btn__word">Cancel</span>
+            </button>
+          </div>
+        ) : (canAdd || canCombine) && (
+          <div className={`ds-sb-addwrap${canAdd && canCombine ? " two" : ""}`} style={{ paddingLeft: gutter }}>
+            {canAdd && (
+              <div className="ds-sb-addone">
+                <button
+                  ref={addZoneBtn}
+                  type="button"
+                  className={`ds-sb-add${addZoneOpen ? " on" : ""}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={addZoneOpen}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onAddZone();
+                  }}
+                >
+                  <Icon name="plus" size={12} />
+                  Add zone
+                </button>
+                {addZoneOpen && (
+                  <div
+                    ref={addZoneBox}
+                    className="ds-sb-addzone"
+                    role="dialog"
+                    aria-label="Add zone"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {free.length > 0 && <p className="ds-sb-addzone-label">Without a system</p>}
+                    {free.map(({ zone }) => (
+                      <button key={zone.id} type="button" className="ds-sb-addzone-opt" onClick={() => onClaim(zone.id)}>
+                        <span className="ds-sb-dot unclaimed" />
+                        <span className="ds-sb-addzone-name">{zoneName(zone)}</span>
+                        <span className="ds-sb-addzone-load">{kwText(roomLoadKw(draft, zone))}</span>
+                      </button>
+                    ))}
+                    {taken.length > 0 && <p className="ds-sb-addzone-label">On another system</p>}
+                    {taken.map(({ zone, sharedWith }) => (
+                      <button key={zone.id} type="button" className="ds-sb-addzone-opt" onClick={() => onClaim(zone.id)}>
+                        <span className="ds-sb-dot" style={{ background: sharedWith[0].colour }} />
+                        <span className="ds-sb-addzone-name">
+                          {zoneName(zone)}
+                          <span className="ds-sb-addzone-sub">{sharedWith.map((s) => s.name).join(", ")}</span>
+                        </span>
+                        <span className="ds-sb-addzone-load">{kwText(roomLoadKw(draft, zone))}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
+            )}
+            {canCombine && (
+              <button
+                type="button"
+                className="ds-sb-add"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTicks?.([]);
+                }}
+              >
+                Combine zones
+              </button>
             )}
           </div>
         )}

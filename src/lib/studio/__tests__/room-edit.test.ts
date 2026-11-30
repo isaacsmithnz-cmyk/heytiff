@@ -1,7 +1,8 @@
 import { createDesign, type DesignDocument, type DesignObject } from "../document";
 import type { ReadOpening, SheetReading } from "../reading";
-import { canJoin, foundOn, storeysFromSections, insertCorner, joinRooms, keepFound, markOnScale, readyFromPlans, removeCorner, shapeAfterEdit, wallsAfterInsert, wallsAfterRemove, wallsWithOpenings } from "../room-edit";
+import { canJoin, foundOn, storeysFromSections, insertCorner, joinOnSystem, joinRooms, keepFound, markOnScale, readyFromPlans, removeCorner, shapeAfterEdit, wallsAfterInsert, wallsAfterRemove, wallsWithOpenings } from "../room-edit";
 import { glassM2, suggestionsFor } from "../rooms-from-reading";
+import { claimZone, newSystem, zoneIdsOf } from "../zones";
 
 const rect = (x: number, y: number, w: number, h: number) => [
   { x, y },
@@ -286,6 +287,20 @@ describe("join", () => {
     /* the garage is 1 m below the bedroom, three walls' width */
     expect(canJoin(d, [bed.id, garage.id])).toBe(false);
     expect(joinRooms(d, null, [bed.id, garage.id])).toBe(d);
+  });
+
+  test("joined from a system's zones, the zone they make is on the system when either was", () => {
+    const kept = keepFound(design(), "gf", ["s1:0", "s1:1"]);
+    const [bed, living] = kept.objects.filter((o) => o.type === "room");
+    const made = newSystem(kept, "v1");
+    /* the living room is on the system, the bedroom ticked first is not */
+    const d = claimZone(made.doc, made.systemId, living.id);
+    const j = joinOnSystem(d, null, [bed.id, living.id], made.systemId);
+    expect(j.objects.filter((o) => o.type === "room").map((o) => o.id)).toEqual([bed.id]);
+    expect(zoneIdsOf(j.systems.find((s) => s.id === made.systemId)!)).toEqual([bed.id]);
+    /* neither on it: the join leaves the system as it was */
+    const off = joinOnSystem(made.doc, null, [bed.id, living.id], made.systemId);
+    expect(zoneIdsOf(off.systems.find((s) => s.id === made.systemId)!)).toEqual([]);
   });
 
   test("one room on its own is not a join", () => {

@@ -132,6 +132,42 @@ describe("a system's screen", () => {
   });
 });
 
+describe("a system's zones' Combine", () => {
+  it("ticks in place of the switches, says when they don't touch, and combines the ticked", () => {
+    const made = newSystem(house(), pack.meta.version);
+    const d = claimZone(made.doc, made.systemId, "living");
+    const onCombine = jest.fn();
+    const onJoin = jest.fn();
+    const p = { ...systemProps(d, made.systemId), onCombine, onJoin };
+    const { rerender, unmount } = render(<SystemScreen {...p} combine={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "Combine" }));
+    expect(onCombine).toHaveBeenCalledWith([]);
+
+    rerender(<SystemScreen {...p} combine={[]} />);
+    // every zone has a tick, the small one too, and no switch is left
+    expect(screen.queryAllByRole("switch")).toHaveLength(0);
+    for (const name of ["Living", "Bed 1", "Robe"]) expect(screen.getByRole("checkbox", { name })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Combine" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Bed 1" }));
+    expect(onCombine).toHaveBeenLastCalledWith(["bed1"]);
+
+    rerender(<SystemScreen {...p} combine={["living", "robe"]} />);
+    expect(screen.getByText("These two don't touch")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Combine 2 zones" })).toBeDisabled();
+
+    rerender(<SystemScreen {...p} combine={["living", "bed1"]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Combine 2 zones" }));
+    expect(onJoin).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCombine).toHaveBeenLastCalledWith(null);
+
+    // the screen gone, its ticks go too
+    onCombine.mockClear();
+    unmount();
+    expect(onCombine).toHaveBeenCalledWith(null);
+  });
+});
+
 describe("Install details", () => {
   it("lists the questions by short name, Quoted where the quote answered, To answer where not", () => {
     const { doc, id } = multi();

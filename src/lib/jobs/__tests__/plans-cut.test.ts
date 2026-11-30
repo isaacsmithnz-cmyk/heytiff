@@ -97,10 +97,10 @@ jest.mock("../plan-draw-node", () => ({
   fullInNode: async () => null,
   pixelsInNode: async () => null,
 }));
-const readSheet = jest.fn(async (_o: string, s: { floorId: string }) => ({ sheetId: s.floorId, spaces: [{ name: "Living", written: "", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] }] }));
+const readSheet = jest.fn(async (_o: string, s: { floorId: string; ref?: string }) => ({ sheetId: s.floorId, spaces: [{ name: "Living", written: "", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] }] }));
 jest.mock("@/lib/studio/reading-server", () => ({
   READING_MODEL: "claude-opus-5-5",
-  readSheet: (...a: unknown[]) => readSheet(...(a as [string, { floorId: string }])),
+  readSheet: (...a: unknown[]) => readSheet(...(a as [string, { floorId: string; ref?: string }])),
   readRoofSlices: async () => ({ at: [], shape: null, heights: null }),
   readRoof: async () => ({ said: null }),
   readSite: async () => null,
@@ -190,7 +190,7 @@ it("looks at a picture, and makes each floor it draws a page of its own, cut out
   expect(thumb.width).toBeLessThan(600);
 
   /* and each read as a floor of its own */
-  expect(readSheet.mock.calls.map((c) => [(c[1] as { floorId: string }).floorId, (c[1] as { ref: string }).ref])).toEqual([
+  expect(readSheet.mock.calls.map((c) => [c[1].floorId, c[1].ref])).toEqual([
     ["p1", ground!.ref],
     ["p2", first!.ref],
   ]);

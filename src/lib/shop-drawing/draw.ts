@@ -1,0 +1,649 @@
+/* Drawing a piece: its 3D view through a camera that can turn, and its flat views with sizes.
+   Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
+   elements, with every sized line carrying a tag so a press on it opens that size.
+   Framework free: the same file is copied into the phone app. */
+import { bEnd, endShort, faceList, faceWants, linkedD, linkedH, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
+import type { BoxPiece, ElbowSizes, Piece, Spigot, Tag } from "./types";
+
+export const INK = "#050505";
+export const GREYQ = "#5F6A79";
+export const BLUE = "#2563EB";
+export const ORANGE_WORD = "#B45309";
+export const RED_WORD = "#BE123C";
+export const FAINT = "rgba(5,5,5,.22)";
+/** A dot on a face with a size still to set: orange's bright value, beside the face's name. */
+export const ORANGE = "#F97316";
+/** Insulation as it looks: fibreglass yellow, rubber grey (the palette's bright values). */
+export const FIBREGLASS = "#FACC15";
+export const RUBBER = "#9CA3AF";
+
+export type Mark =
+  | { k: "path"; d: string; stroke: string; width: number; fill?: string; dash?: string; round?: boolean }
+  | { k: "text"; x: number; y: number; text: string; size: number; weight: number; fill: string; anchor: "start" | "middle" | "end"; rotate?: number; halo?: boolean }
+  | { k: "dot"; x: number; y: number; r: number; fill: string }
+  /** A wide, invisible target over a line or shape; pressing it opens that size (or spigot "SP0"). */
+  | { k: "hit"; d: string; tag: string; width: number; area?: boolean };
+/** A spigot that can be dragged across its face: where it's drawn, and how far one mm along and up its face is on the
+    scene, so a finger's move is the spigot's in mm. */
+export type Grip = { i: number; hull: [number, number][]; u: [number, number]; v: [number, number]; x: number; y: number };
+export type Scene = { w: number; h: number; marks: Mark[]; label: string; grips?: Grip[] };
+
+export type ViewOpts = {
+  sel?: string | null;
+  warn?: string[];
+  bad?: string[];
+  hit?: boolean;
+  thumb?: boolean;
+  cam?: Cam;
+  fs?: number;
+  dd?: number;
+  margin?: [number, number, number, number];
+  /** The 3D's faces are pressed, not its lines: each named, a dot on one still to set, `face` outlined. */
+  faces?: boolean;
+  face?: string | null;
+  /** Lines drawn blue as the one pressed is: the face being set's own. */
+  sels?: string[] | null;
+  /** Spigots whose gap to each edge is drawn on their face. */
+  gaps?: number[];
+};
+export function viewOpts(pc: Piece, extra: ViewOpts = {}): ViewOpts {
+  return {
+    warn: checkTags(pc),
+    bad: pc.spig.map((s, i) => (s.shape === "nofit" ? "SP" + i : null)).filter((x): x is string => !!x),
+    ...extra,
+  };
+}
+
+/* ---------- the camera ---------- */
+export type Cam = { yaw: number; pitch: number };
+/** 45 and 35.26 is the drawing's own isometric view. */
+export const DEFCAM: Cam = { yaw: 45, pitch: 35.264 };
+export const turned = (c: Cam) => Math.abs(c.yaw - DEFCAM.yaw) > 0.5 || Math.abs(c.pitch - DEFCAM.pitch) > 0.5;
+/** A drag of dx, dy points turns the camera from where it was. */
+export const dragCam = (from: Cam, dx: number, dy: number): Cam => ({
+  yaw: from.yaw - dx * 0.6,
+  pitch: Math.max(-85, Math.min(85, from.pitch + dy * 0.6)),
+});
+type V3 = [number, number, number];
+type V2 = [number, number];
+function camVecs(c: Cam) {
+  const t = (c.yaw * Math.PI) / 180;
+  const f = (c.pitch * Math.PI) / 180;
+  const v: V3 = [Math.cos(f) * Math.sin(t), Math.sin(f), Math.cos(f) * Math.cos(t)];
+  const r: V3 = [Math.cos(t), 0, -Math.sin(t)];
+  const u: V3 = [-Math.sin(f) * Math.sin(t), Math.cos(f), -Math.sin(f) * Math.cos(t)];
+  return { v, r, u };
+}
+
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const add3 = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+function normal(v: V3[]): V3 {
+  const n: V3 = [0, 0, 0];
+  for (let i = 0; i < v.length; i++) {
+    const a = v[i];
+    const b = v[(i + 1) % v.length];
+    n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+    n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+    n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  const l = Math.hypot(...n) || 1;
+  return [n[0] / l, n[1] / l, n[2] / l];
+}
+const cent = (v: V3[]): V3 => v.reduce<V3>((s, q) => [s[0] + q[0] / v.length, s[1] + q[1] / v.length, s[2] + q[2] / v.length], [0, 0, 0]);
+export function stad(w: number, h: number, n = 28): V2[] {
+  const r = h / 2;
+  const s = Math.max(0, w / 2 - r);
+  return Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * 2 * Math.PI;
+    const c = Math.cos(a);
+    return [(c >= 0 ? s : -s) + r * c, r * Math.sin(a)] as V2;
+  });
+}
+function hull(P: V2[]): V2[] {
+  const p = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o: V2, a: V2, b: V2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: V2[] = [];
+  const up: V2[] = [];
+  for (const q of p) {
+    while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
+    lo.push(q);
+  }
+  for (const q of p.slice().reverse()) {
+    while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop();
+    up.push(q);
+  }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function fit(pts: V2[], w: number, h: number, m: [number, number, number, number]) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const [x, y] of pts) {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  }
+  const aw = w - m[1] - m[3];
+  const ah = h - m[0] - m[2];
+  const s = Math.min(aw / (x1 - x0 || 1), ah / (y1 - y0 || 1));
+  const ox = m[3] + (aw - (x1 - x0) * s) / 2 - x0 * s;
+  const oy = m[0] + (ah - (y1 - y0) * s) / 2 - y0 * s;
+  return { s, f: ([x, y]: V2): V2 => [x * s + ox, y * s + oy] };
+}
+const P2 = (a: V2) => a[0].toFixed(1) + " " + a[1].toFixed(1);
+const poly = (pts: V2[], close = true) => "M" + pts.map(P2).join("L") + (close ? "Z" : "");
+
+const isSel = (tag: string | null | undefined, o: ViewOpts) => !!tag && (tag === o.sel || !!o.sels?.includes(tag));
+function strokeFor(tag: string | null | undefined, o: ViewOpts) {
+  if (isSel(tag, o)) return BLUE;
+  if (tag && o.bad?.includes(tag)) return RED_WORD;
+  return INK;
+}
+function textCol(tag: string | null | undefined, o: ViewOpts) {
+  if (isSel(tag, o)) return BLUE;
+  if (tag && o.bad?.includes(tag)) return RED_WORD;
+  if (tag && o.warn?.includes(tag as Tag)) return ORANGE_WORD;
+  return INK;
+}
+
+/* ---------- solids ---------- */
+type Face3 = { v: V3[]; t: (string | null)[]; id?: string };
+/** Round from the heel's foot: the bottom end, the throat (up, then across), the side end, the straight, the heel.
+    A line of no length is left out. */
+export function elbowProfile(p: ElbowSizes) {
+  const { L, H, R } = p;
+  const A = p.A ?? 0, B = p.B ?? 0, E = L - A;
+  const th = A > 0 || B > 0;
+  const P: V2[] = [[0, 0]];
+  const T: string[] = [];
+  const to = (q: V2, t: string) => {
+    const l = P[P.length - 1];
+    if (Math.hypot(q[0] - l[0], q[1] - l[1]) < 0.5) return;
+    T.push(t);
+    P.push(q);
+  };
+  to([E, 0], th ? "E" : "L");
+  to([E, B], "B");
+  to([L, B], "A");
+  to([L, H], th ? "F" : "H");
+  to([R, H], "S");
+  const n = 14;
+  for (let i = 1; i <= n; i++) {
+    const a = Math.PI / 2 + ((Math.PI / 2) * i) / n;
+    P.push([R + R * Math.cos(a), H - R + R * Math.sin(a)]);
+    T.push("R");
+  }
+  if (H - R > 0.5) T.push("H");
+  else P.pop();
+  return { P, T };
+}
+function solidElbow(p: ElbowSizes): Face3[] {
+  const { P, T } = elbowProfile(p);
+  const W = p.W;
+  const at = (q: V2, z: number): V3 => [q[0], q[1], z];
+  const N = P.length;
+  const F: Face3[] = [
+    { v: P.map((q) => at(q, 0)), t: T },
+    { v: P.map((q) => at(q, W)), t: T },
+  ];
+  for (let k = 0; k < N; k++) {
+    const a = P[k];
+    const b = P[(k + 1) % N];
+    const prevArc = T[(k - 1 + N) % N] === "R";
+    const thisArc = T[k] === "R";
+    const nextArc = T[(k + 1) % N] === "R";
+    F.push({ v: [at(a, 0), at(b, 0), at(b, W), at(a, W)], t: [T[k], thisArc && nextArc ? "~" : "W", T[k], thisArc && prevArc ? "~" : "W"] });
+  }
+  return F;
+}
+/** Which of the piece's faces each polygon is: an elbow's by the line its profile runs along, a box's in order. */
+function faceIds(pc: Piece, F: Face3[]): void {
+  if (pc.kind === "box") {
+    ["bottom", "top", "back", "front", "left", "right"].forEach((id, i) => { if (F[i]) F[i].id = id; });
+    return;
+  }
+  const L = pc.p.L;
+  F[0].id = F[1].id = "cheek";
+  for (let k = 2; k < F.length; k++) {
+    const fc = F[k];
+    const t = fc.t[0];
+    const onSide = Math.abs(fc.v[0][0] - L) < 0.5 && Math.abs(fc.v[1][0] - L) < 0.5;
+    fc.id = t === "L" || t === "E" ? "bottom" : t === "A" || t === "B" ? "throat" : t === "F" ? "side" : t === "H" && onSide ? "side" : "heel";
+  }
+}
+const area2 = (P: V2[]) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+/** The face's outline moved d out (or in) in its own plane: a frame round an opening, or the lining inside it. */
+function band(v: V3[], n: V3, d: number, out: boolean): V3[] {
+  const c = cent(v);
+  const N = v.length;
+  const en = v.map((a, i) => {
+    const e = sub(v[(i + 1) % N], a);
+    let m: V3 = [e[1] * n[2] - e[2] * n[1], e[2] * n[0] - e[0] * n[2], e[0] * n[1] - e[1] * n[0]];
+    const l = Math.hypot(...m) || 1;
+    m = [m[0] / l, m[1] / l, m[2] / l];
+    const mid = add3(a, mul(e, 0.5));
+    return dot(m, sub(mid, c)) < 0 ? (mul(m, -1) as V3) : m;
+  });
+  return v.map((q, i) => {
+    const a = en[(i - 1 + N) % N], b = en[i];
+    const k = (out ? d : -d) / (1 + dot(a, b));
+    return add3(q, mul(add3(a, b), k));
+  });
+}
+function solidBox(p: BoxPiece["p"]): Face3[] {
+  const { W, D0, D1, H0, H1 } = p;
+  const b0: V3 = [0, 0, 0], b1: V3 = [W, 0, 0], b2: V3 = [W, 0, D1], b3: V3 = [0, 0, D0];
+  const t0: V3 = [0, H0, 0], t1: V3 = [W, H1, 0], t2: V3 = [W, H1, D1], t3: V3 = [0, H0, D0];
+  return [
+    { v: [b0, b1, b2, b3], t: ["W", "D1", "W", "D0"] },
+    { v: [t0, t3, t2, t1], t: ["D0", "W", "D1", "W"] },
+    { v: [b0, t0, t1, b1], t: ["H0", "W", "H1", "W"] },
+    { v: [b3, b2, t2, t3], t: ["W", "H1", "W", "H0"] },
+    { v: [b0, b3, t3, t0], t: ["D0", "H0", "D0", "H0"] },
+    { v: [b1, t1, t2, b2], t: ["H1", "D1", "H1", "D1"] },
+  ];
+}
+
+/* ---------- the piece in 3D ---------- */
+/* A duct is hollow (Isaac, 30 November 2026: "its not showing internal. looks like a solid piece"): an open end is
+   no face but a way in, the far walls inside seen through it, darker, its frame round it (TDF's 35 and a turnout
+   fold out, a turn-in folds in) and its lining inside it ("insulation not showing"). */
+export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
+  const CV = camVecs(o.cam ?? DEFCAM);
+  const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
+  const F = pc.kind === "elbow" ? solidElbow(pc.p) : solidBox(pc.p);
+  faceIds(pc, F);
+  const S = pc.kind === "box" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
+  const all = F.flatMap((f) => f.v);
+  const bc = cent(all);
+  const Lt = ((): V3 => { const l: V3 = [0.35, 1, 0.62]; const n = Math.hypot(...l); return [l[0] / n, l[1] / n, l[2] / n]; })();
+  const { f } = fit(all.concat(S.flatMap((s) => s.out)).map(pj), w, h, o.thumb ? [4, 4, 4, 4] : [14, 14, 14, 14]);
+  const P = (q: V3) => f(pj(q));
+  const sw = o.thumb ? 1 : 1.4;
+  const marks: Mark[] = [];
+  const hits: Mark[] = [];
+  const grips: Grip[] = [];
+  const spig = (s: (typeof S)[number]) => {
+    const t = "SP" + s.i;
+    const c = strokeFor(t, o);
+    const H = hull(s.ring.concat(s.out).map(P));
+    const R = s.out.map(P);
+    marks.push({ k: "path", d: poly(H), stroke: c, width: sw, fill: "#EDEDEE" });
+    marks.push({ k: "path", d: poly(R), stroke: c, width: sw, fill: "rgba(5,5,5,.28)" });
+    if (o.hit) hits.push({ k: "hit", d: poly(H), tag: t, width: 10, area: true });
+    if (o.hit && s.vis) {
+      const z = P(s.O), pu = P(add3(s.O, s.u)), pv = P(add3(s.O, s.v));
+      grips.push({ i: s.i, hull: H, u: [pu[0] - z[0], pu[1] - z[1]], v: [pv[0] - z[0], pv[1] - z[1]], x: s.q.x, y: s.q.y });
+    }
+  };
+  S.filter((s) => !s.vis).forEach(spig);
+  const open = new Set(Object.entries(pc.ends).filter(([, e]) => e && e !== "Closed").map(([k]) => k));
+  const shown: { fc: Face3; n: V3 }[] = [];
+  const inside: { fc: Face3; n: V3 }[] = [];
+  for (const fc of F) {
+    let n = normal(fc.v);
+    if (dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
+    if (dot(n, CV.v) > 1e-6) shown.push({ fc, n });
+    else if (!open.has(fc.id ?? "")) inside.push({ fc, n });
+  }
+  /* farthest faces first, each with its own edges, so a throat's faces sit behind the end that's nearer */
+  const far = (a: { fc: Face3 }, b: { fc: Face3 }) => dot(cent(a.fc.v), CV.v) - dot(cent(b.fc.v), CV.v);
+  shown.sort(far);
+  inside.sort(far);
+  /* the inside, in sight only through an open end */
+  if (shown.some((x) => open.has(x.fc.id ?? "")))
+    for (const { fc, n } of inside) {
+      const g = Math.round(168 + Math.max(0, dot(mul(n, -1) as V3, Lt)) * 52);
+      marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill: `rgb(${g},${g},${g})` });
+      fc.v.forEach((q, i) => { if (fc.t[i] !== "~") marks.push({ k: "path", d: `M${P2(P(q))}L${P2(P(fc.v[(i + 1) % fc.v.length]))}`, stroke: GREYQ, width: o.thumb ? 0.6 : 0.9, round: true }); });
+    }
+  const key = (q: V3, r: V3) => [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
+  /* a seam between two curved faces both in sight is no edge */
+  const smooth = new Map<string, number>();
+  for (const { fc } of shown) fc.v.forEach((q, i) => { if (fc.t[i] === "~") { const k = key(q, fc.v[(i + 1) % fc.v.length]); smooth.set(k, (smooth.get(k) ?? 0) + 1); } });
+  const ins = pc.ins.at !== "none" ? pc.ins.mm : 0;
+  for (const { fc, n } of shown) {
+    const lum = Math.max(0, dot(n, Lt));
+    const a = 0.03 + (1 - lum) * 0.2;
+    const g = Math.round(255 - 250 * a);
+    const fill = `rgb(${g},${g},${g})`;
+    const id = fc.id ?? "";
+    if (open.has(id)) {
+      const e = pc.ends[id as keyof typeof pc.ends];
+      const t = pc.turn[id as keyof typeof pc.turn];
+      const d = e === "TDF" ? 35 : e === "Turnout" ? (t ?? 20) : e === "Turn-in" ? (t ?? 15) : 0;
+      if (d) {
+        const B = band(fc.v, n, d, e !== "Turn-in");
+        const [outer, inner] = e === "Turn-in" ? [fc.v, B] : [B, fc.v];
+        marks.push({ k: "path", d: poly(outer.map(P)) + poly(inner.slice().reverse().map(P)), stroke: "none", width: 0, fill });
+        marks.push({ k: "path", d: poly((e === "Turn-in" ? B : outer).map(P)), stroke: INK, width: o.thumb ? 0.8 : 1 });
+      }
+      if (ins) {
+        const out = pc.ins.at === "out";
+        const I = band(fc.v, n, ins, out);
+        const [x, y] = out ? [I, fc.v] : [fc.v, I];
+        marks.push({ k: "path", d: poly(x.map(P)) + poly(y.slice().reverse().map(P)), stroke: "none", width: 0, fill: pc.ins.type === "Fibreglass" ? FIBREGLASS : RUBBER });
+        marks.push({ k: "path", d: poly(I.map(P)), stroke: INK, width: 0.8 });
+      }
+    } else marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill });
+    fc.v.forEach((q, i) => {
+      const r = fc.v[(i + 1) % fc.v.length];
+      let t = fc.t[i];
+      if (t === "~") {
+        if ((smooth.get(key(q, r)) ?? 0) > 1) return;
+        t = "R";
+      }
+      const a2 = P(q), b2 = P(r);
+      const on = !!t && t === o.sel;
+      marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: strokeFor(o.faces ? null : t, o), width: on ? 2.6 : sw, round: true });
+      if (o.hit && t && !o.faces) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
+    });
+    if (o.hit && o.faces && id) hits.push({ k: "hit", d: poly(fc.v.map(P)), tag: "face:" + id, width: 0, area: true });
+  }
+  S.filter((s) => s.vis).forEach(spig);
+  /* the gaps from a spigot to each edge of its face */
+  for (const s of S) {
+    if (!s.vis || !o.gaps?.includes(s.i)) continue;
+    const { O, u, v, q } = s;
+    const at = (x: number, y: number) => P(add3(O, add3(mul(u, x), mul(v, y))));
+    const G: [V2, V2][] = [
+      [at(0, q.y), at(q.x - q.w / 2, q.y)],
+      [at(q.x + q.w / 2, q.y), at(q.U, q.y)],
+      [at(q.x, 0), at(q.x, q.y - q.h / 2)],
+      [at(q.x, q.y + q.h / 2), at(q.x, q.V)],
+    ];
+    spGaps(pc as BoxPiece, s.sp).forEach(([, mm], k) => {
+      const [a2, b2] = G[k];
+      marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: INK, width: 1 });
+      marks.push({ k: "dot", x: a2[0], y: a2[1], r: 1.8, fill: INK });
+      marks.push({ k: "dot", x: b2[0], y: b2[1], r: 1.8, fill: INK });
+      marks.push({ k: "text", x: (a2[0] + b2[0]) / 2, y: (a2[1] + b2[1]) / 2, text: String(mm), size: 10, weight: 700, fill: INK, anchor: "middle", halo: true });
+    });
+  }
+  /* each face in sight named, a dot on one still to set; the one being set outlined */
+  if (o.faces) {
+    const by: Record<string, { P: V2[]; ar: number }[]> = {};
+    for (const { fc } of shown) {
+      const Q = fc.v.map(P);
+      (by[fc.id ?? ""] ??= []).push({ P: Q, ar: area2(Q) });
+    }
+    const E = new Map<string, { a: V2; b: V2; n: number }>();
+    for (const { P: Q } of by[o.face ?? ""] ?? [])
+      Q.forEach((a2, i) => {
+        const b2 = Q[(i + 1) % Q.length];
+        const k = [P2(a2), P2(b2)].sort().join("|");
+        const e = E.get(k);
+        if (e) e.n++;
+        else E.set(k, { a: a2, b: b2, n: 1 });
+      });
+    let d = "";
+    for (const e of E.values()) if (e.n === 1) d += `M${P2(e.a)}L${P2(e.b)}`;
+    if (d) marks.push({ k: "path", d, stroke: BLUE, width: 2.4, round: true });
+    for (const fd of faceList(pc)) {
+      const g = by[fd.id];
+      if (!g || g.reduce((a2, x) => a2 + x.ar, 0) < 700) continue;
+      const big = g.reduce((a2, x) => (x.ar > a2.ar ? x : a2));
+      const c: V2 = [big.P.reduce((a2, q) => a2 + q[0], 0) / big.P.length, big.P.reduce((a2, q) => a2 + q[1], 0) / big.P.length];
+      const want = faceWants(pc, fd);
+      const on = fd.id === o.face;
+      const x = c[0] + (want ? 5 : 0);
+      marks.push({ k: "text", x, y: c[1], text: fd.name, size: 11, weight: on ? 700 : 600, fill: on ? INK : GREYQ, anchor: "middle", halo: true });
+      if (want) marks.push({ k: "dot", x: x - (fd.name.length * 6.1) / 2 - 6, y: c[1], r: 3.5, fill: ORANGE });
+    }
+  }
+  return { w, h, marks: marks.concat(hits), label: `${pc.name} in 3D`, grips };
+}
+/** A spigot in 3D: its ring on the face where it sits, and the same ring its length out. */
+function spig3(pc: BoxPiece, sp: Spigot) {
+  const { W, D0, D1, H0, H1 } = pc.p;
+  const Hm = Math.min(H0, H1), Dm = (D0 + D1) / 2, Hc = (H0 + H1) / 2;
+  const F = {
+    front: { c: [W / 2, Hm / 2, Dm] as V3, u: [1, 0, 0] as V3, v: [0, 1, 0] as V3, n: [0, 0, 1] as V3 },
+    back: { c: [W / 2, Hm / 2, 0] as V3, u: [1, 0, 0] as V3, v: [0, 1, 0] as V3, n: [0, 0, -1] as V3 },
+    top: { c: [W / 2, Hc, Dm / 2] as V3, u: [1, 0, 0] as V3, v: [0, 0, 1] as V3, n: [0, 1, 0] as V3 },
+    left: { c: [0, H0 / 2, D0 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [-1, 0, 0] as V3 },
+    right: { c: [W, H1 / 2, D1 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [1, 0, 0] as V3 },
+  }[sp.face];
+  const q = spPos(pc, sp);
+  /* the face's corner, and the spigot's centre where it's been put */
+  const O = add3(F.c, add3(mul(F.u, -q.U / 2), mul(F.v, -q.V / 2)));
+  const C = add3(O, add3(mul(F.u, q.x), mul(F.v, q.y)));
+  const ring = stad(sp.w ?? sp.d, sp.h ?? sp.d).map(([a, b]) => add3(C, add3(mul(F.u, a), mul(F.v, b))));
+  const out = ring.map((r) => add3(r, mul(F.n, sp.len)));
+  return { ring, out, n: F.n, O, u: F.u, v: F.v, q };
+}
+
+/* ---------- flat views ---------- */
+type Seg = { a: V2; b: V2; t: string | null };
+type Dim = { a: V2; b: V2; off: V2; t: string; text: string };
+type Lab = { p: V2; text: string; dx?: number; dy?: number; anchor?: "start" | "middle" | "end"; fitW?: number; col?: string };
+type Shp = { pts: V2[]; t: string; dash?: boolean };
+export type Flat = {
+  name: string;
+  pts: V2[];
+  segs: Seg[];
+  dims: Dim[];
+  labels: Lab[];
+  flanges: { a: V2; dir: V2 }[];
+  shapes?: Shp[];
+  light?: [V2, V2][];
+  radius?: { c: V2; p: V2; t: string; text: string } | null;
+  dashed?: ((s: number) => V2[]) | null;
+  /** Room the view needs round it at a dimension spacing of 15, when more than the default. */
+  margin?: [number, number, number, number] | null;
+};
+const rect = (x0: number, y0: number, x1: number, y1: number): V2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const oval = (cx: number, cy: number, w: number, h: number): V2[] => stad(w, h).map(([a, b]) => [cx + a, cy + b]);
+
+export function views(pc: Piece): Flat[] {
+  const V: Flat[] = [];
+  if (pc.kind === "elbow") {
+    const { W, L, H, R, A, B } = pc.p;
+    const E = bEnd(pc.p);
+    const th = throat(pc);
+    const { P, T } = elbowProfile(pc.p);
+    const S = P.map((q) => [q[0], -q[1]] as V2);
+    const segs = S.map((a, i) => ({ a, b: S[(i + 1) % S.length], t: T[i] }));
+    /* with a throat: each opening, the throat's two sides, and the overall outside them */
+    const dims: Dim[] = th
+      ? [
+          { a: [0, 0], b: [E, 0], off: [0, 1], t: "E", text: txt(pc, "E") },
+          { a: [L, -B], b: [L, -H], off: [1, 0], t: "F", text: txt(pc, "F") },
+          { a: [0, 0], b: [L, 0], off: [0, 2.3], t: "L", text: txt(pc, "L") },
+          { a: [L, 0], b: [L, -H], off: [2.6, 0], t: "H", text: txt(pc, "H") },
+        ]
+      : [
+          { a: [0, 0], b: [L, 0], off: [0, 1], t: "L", text: txt(pc, "L") },
+          { a: [L, 0], b: [L, -H], off: [1, 0], t: "H", text: txt(pc, "H") },
+        ];
+    if (B > 0) dims.push({ a: [E, 0], b: [E, -B], off: [1, 0], t: "B", text: txt(pc, "B") });
+    if (A > 0) dims.push({ a: [E, 0], b: [L, 0], off: [0, 1], t: "A", text: txt(pc, "A") });
+    if (L - R > 1) dims.push({ a: [R, -H], b: [L, -H], off: [0, -1], t: "S", text: txt(pc, "S") });
+    const ang = Math.PI * 0.75;
+    const ins = pc.ins.at === "none" ? 0 : pc.ins.mm;
+    const fl: Flat["flanges"] = [];
+    if (pc.ends.bottom === "TDF") fl.push({ a: [0, 0], dir: [-1, 0] }, { a: [E, 0], dir: [1, 0] });
+    if (pc.ends.side === "TDF") fl.push({ a: [L, -B], dir: [0, 1] }, { a: [L, -H], dir: [0, -1] });
+    const lab: Lab[] = [];
+    if (pc.ends.bottom !== "Closed") lab.push({ p: [E, 0], dx: -8, dy: -9, anchor: "end", text: endShort(pc, "bottom") });
+    if (pc.ends.side !== "Closed") lab.push({ p: [L, -(B + (H - B) * 0.55)], dx: -6, anchor: "end", text: endShort(pc, "side") });
+    V.push({
+      name: "Side", pts: th ? S.concat([[L, 0]]) : S, segs, dims, flanges: fl, labels: lab,
+      /* the corner the throat leaves, faint, so the overall reads to it */
+      light: th ? [[[E, 0], [L, 0]], [[L, 0], [L, -B]]] : [],
+      margin: th ? [34, 64, 58, 34] : null,
+      radius: R > 1 ? { c: [R, -(H - R)], p: [R + R * Math.cos(ang), -(H - R + R * Math.sin(ang))], t: "R", text: "R" + R } : null,
+      dashed: ins && pc.ins.at !== "out"
+        ? (s) => {
+            const t = Math.max(ins, 3 / s);
+            const out: V2[] = [[L, -(H - t)], [R, -(H - t)]];
+            const rr = Math.max(R - t, 0);
+            for (let i = 0; i <= 14; i++) {
+              const a = Math.PI / 2 + ((Math.PI / 2) * i) / 14;
+              out.push([R + rr * Math.cos(a), -(H - R + rr * Math.sin(a))]);
+            }
+            out.push([t, 0]);
+            return out;
+          }
+        : null,
+    });
+    const top: V2[] = [[0, 0], [L, 0], [L, W], [0, W]];
+    V.push({
+      name: "From above", pts: top,
+      segs: [{ a: top[0], b: top[1], t: "L" }, { a: top[1], b: top[2], t: "W" }, { a: top[2], b: top[3], t: "L" }, { a: top[3], b: top[0], t: "W" }],
+      light: A > 0 ? [[[R, 0], [R, W]], [[E, 0], [E, W]]] : [[[R, 0], [R, W]]],
+      dims: [
+        { a: [0, W], b: [L, W], off: [0, 1], t: "L", text: txt(pc, "L") },
+        { a: [L, 0], b: [L, W], off: [1, 0], t: "W", text: txt(pc, "W") },
+        ...(A > 0 ? [{ a: [0, 0] as V2, b: [E, 0] as V2, off: [0, -1] as V2, t: "E", text: txt(pc, "E") }] : []),
+      ],
+      labels: pc.ends.bottom === "Closed" ? [] : [{ p: [E / 2, W / 2], fitW: E, text: endShort(pc, "bottom") + " underneath" }],
+      flanges: [],
+    });
+    return V;
+  }
+  const { W, D0, D1, H0, H1 } = pc.p;
+  const fr: V2[] = [[0, 0], [W, 0], [W, -H1], [0, -H0]];
+  const Hm = Math.min(H0, H1), Dm = (D0 + D1) / 2, Hc = (H0 + H1) / 2;
+  const fsh: Shp[] = [], tsh: Shp[] = [], flab: Lab[] = [], tlab: Lab[] = [];
+  const o = viewOpts(pc);
+  pc.spig.forEach((sp, i) => {
+    const t = "SP" + i, Lg = sp.len, sw = sp.w ?? sp.d, sh = sp.h ?? sp.d;
+    const { x, y } = spPos(pc, sp);
+    if (sp.face === "front" || sp.face === "back") {
+      fsh.push({ pts: oval(x, -y, sw, sh), t, dash: sp.face === "back" });
+      tsh.push({ pts: rect(x - sw / 2, sp.face === "back" ? -Lg : Dm, x + sw / 2, sp.face === "back" ? 0 : Dm + Lg), t });
+      flab.push({ p: [x, -y], fitW: sw, text: sp.shape === "oval" ? `${sw} × ${sh}` : spSize(sp), col: textCol(t, o) });
+    }
+    if (sp.face === "top") {
+      fsh.push({ pts: rect(x - sw / 2, -Hc - Lg, x + sw / 2, -Hc), t });
+      tsh.push({ pts: oval(x, y, sw, sh), t });
+    }
+    if (sp.face === "left") {
+      fsh.push({ pts: rect(-Lg, -y - sh / 2, 0, -y + sh / 2), t });
+      tsh.push({ pts: rect(-Lg, x - sw / 2, 0, x + sw / 2), t });
+    }
+    if (sp.face === "right") {
+      fsh.push({ pts: rect(W, -y - sh / 2, W + Lg, -y + sh / 2), t });
+      tsh.push({ pts: rect(W, x - sw / 2, W + Lg, x + sw / 2), t });
+    }
+  });
+  if (pc.ends.front && pc.ends.front !== "Closed" && !pc.spig.some((s) => s.face === "front" || s.face === "back"))
+    flab.push({ p: [W / 2, -Hm / 2], fitW: W, text: "Open, " + endShort(pc, "front").toLowerCase() });
+  if (pc.ends.back && pc.ends.back !== "Closed") tlab.push({ p: [W / 2, 0], dy: 9, fitW: W, text: "Back, " + endShort(pc, "back").toLowerCase() });
+  for (const k of ["left", "right"] as const)
+    if (pc.ends[k] && pc.ends[k] !== "Closed")
+      tlab.push(k === "right" ? { p: [W, Dm / 2], dx: -8, anchor: "end", text: endShort(pc, k) + " end" } : { p: [0, Dm / 2], dx: 8, anchor: "start", text: endShort(pc, k) + " end" });
+  V.push({
+    name: "Front", pts: fr,
+    segs: [{ a: fr[0], b: fr[1], t: "W" }, { a: fr[1], b: fr[2], t: "H1" }, { a: fr[2], b: fr[3], t: "W" }, { a: fr[3], b: fr[0], t: "H0" }],
+    shapes: fsh,
+    dims: [
+      { a: [0, 0], b: [W, 0], off: [0, 1], t: "W", text: txt(pc, "W") },
+      { a: [0, 0], b: [0, -H0], off: [-1, 0], t: "H0", text: txt(pc, "H0") },
+      ...(linkedH(pc) ? [] : [{ a: [W, 0] as V2, b: [W, -H1] as V2, off: [1, 0] as V2, t: "H1", text: txt(pc, "H1") }]),
+    ],
+    labels: flab, flanges: [],
+  });
+  const tp: V2[] = [[0, 0], [W, 0], [W, D1], [0, D0]];
+  const fl: Flat["flanges"] = [];
+  for (const k of ["left", "right"] as const)
+    if (pc.ends[k] === "TDF") {
+      const x = k === "right" ? W : 0;
+      fl.push({ a: [x, 0], dir: [0, -1] }, { a: [x, k === "right" ? D1 : D0], dir: [0, 1] });
+    }
+  V.push({
+    name: "From above", pts: tp,
+    segs: [{ a: tp[0], b: tp[1], t: "W" }, { a: tp[1], b: tp[2], t: "D1" }, { a: tp[2], b: tp[3], t: "W" }, { a: tp[3], b: tp[0], t: "D0" }],
+    shapes: tsh,
+    dims: [
+      /* the width goes to the front edge when a back spigot stands where it would be */
+      pc.spig.some((s) => s.face === "back")
+        ? { a: [0, D0] as V2, b: [W, D1] as V2, off: [0, 1] as V2, t: "W", text: txt(pc, "W") }
+        : { a: [0, 0] as V2, b: [W, 0] as V2, off: [0, -1] as V2, t: "W", text: txt(pc, "W") },
+      { a: [0, 0], b: [0, D0], off: [-1, 0], t: "D0", text: txt(pc, "D0") },
+      ...(linkedD(pc) ? [] : [{ a: [W, 0] as V2, b: [W, D1] as V2, off: [1, 0] as V2, t: "D1", text: txt(pc, "D1") }]),
+    ],
+    labels: tlab, flanges: fl,
+  });
+  return V;
+}
+
+export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
+  const m0 = o.margin ?? [30, 34, 30, 34];
+  const m = spec.margin ? (m0.map((x, i) => Math.max(x, (spec.margin![i] * (o.dd ?? 15)) / 15)) as [number, number, number, number]) : m0;
+  const { s, f } = fit(spec.pts.concat((spec.shapes ?? []).flatMap((x) => x.pts)), w, h, m);
+  const fs = o.fs ?? 11, d = o.dd ?? 15;
+  const marks: Mark[] = [];
+  const hits: Mark[] = [];
+  for (const L of spec.light ?? []) marks.push({ k: "path", d: `M${P2(f(L[0]))}L${P2(f(L[1]))}`, stroke: FAINT, width: 1, dash: "3 3" });
+  if (spec.dashed) {
+    const pts = spec.dashed(s);
+    if (pts.length) marks.push({ k: "path", d: "M" + pts.map((q) => P2(f(q))).join("L"), stroke: GREYQ, width: 1.1, dash: "4 3" });
+  }
+  for (const g of spec.segs) {
+    const a = f(g.a), b = f(g.b);
+    const on = !!g.t && g.t === o.sel;
+    marks.push({ k: "path", d: `M${P2(a)}L${P2(b)}`, stroke: strokeFor(g.t, o), width: on ? 2.8 : 1.6, round: true });
+    if (o.hit && g.t) hits.push({ k: "hit", d: `M${P2(a)}L${P2(b)}`, tag: g.t, width: 20 });
+  }
+  for (const x of spec.shapes ?? []) {
+    const pts = x.pts.map(f);
+    marks.push({ k: "path", d: poly(pts), stroke: strokeFor(x.t, o), width: x.t === o.sel ? 2.6 : 1.4, dash: x.dash ? "4 3" : undefined });
+    if (o.hit) hits.push({ k: "hit", d: poly(pts), tag: x.t, width: 14, area: true });
+  }
+  for (const fl of spec.flanges) {
+    const a = f(fl.a);
+    marks.push({ k: "path", d: `M${P2(a)}L${P2([a[0] + fl.dir[0] * 7, a[1] + fl.dir[1] * 7])}`, stroke: INK, width: 3.2 });
+  }
+  for (const dm of spec.dims) {
+    const a = f(dm.a), b = f(dm.b), off = dm.off;
+    const A: V2 = [a[0] + off[0] * d, a[1] + off[1] * d];
+    const B: V2 = [b[0] + off[0] * d, b[1] + off[1] * d];
+    const c = textCol(dm.t, o);
+    const ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;
+    const u: V2 = [ux / ul, uy / ul];
+    const tk: V2 = [(u[0] + off[0]) * 3.2, (u[1] + off[1]) * 3.2];
+    marks.push({ k: "path", d: `M${P2([a[0] + off[0] * 3, a[1] + off[1] * 3])}L${P2([A[0] + off[0] * 4, A[1] + off[1] * 4])}M${P2([b[0] + off[0] * 3, b[1] + off[1] * 3])}L${P2([B[0] + off[0] * 4, B[1] + off[1] * 4])}`, stroke: FAINT, width: 1 });
+    marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: c === INK ? "rgba(5,5,5,.55)" : c, width: 1 });
+    const M: V2 = [(A[0] + B[0]) / 2 + off[0] * (fs * 0.75), (A[1] + B[1]) / 2 + off[1] * (fs * 0.75)];
+    const vert = Math.abs(off[0]) > 0.5;
+    marks.push({ k: "text", x: M[0], y: M[1], text: dm.text, size: fs, weight: 700, fill: c, anchor: "middle", rotate: vert ? -90 : undefined, halo: true });
+    if (o.hit) hits.push({ k: "hit", d: `M${P2(A)}L${P2(B)}`, tag: dm.t, width: 22 });
+  }
+  if (spec.radius) {
+    const r = spec.radius;
+    const c = f(r.c), p = f(r.p);
+    const col = textCol(r.t, o);
+    const M: V2 = [c[0] + (p[0] - c[0]) * 0.5, c[1] + (p[1] - c[1]) * 0.5];
+    marks.push({ k: "path", d: `M${P2(c)}L${P2(p)}`, stroke: col === INK ? "rgba(5,5,5,.55)" : col, width: 1 });
+    marks.push({ k: "dot", x: c[0], y: c[1], r: 1.6, fill: GREYQ });
+    marks.push({ k: "text", x: M[0] + 4, y: M[1] + fs * 0.2, text: r.text, size: fs, weight: 700, fill: col, anchor: "start", halo: true });
+    if (o.hit) hits.push({ k: "hit", d: `M${P2(c)}L${P2(p)}`, tag: r.t, width: 20 });
+  }
+  for (const l of spec.labels) {
+    if (l.fitW && l.fitW * s < l.text.length * (fs - 1) * 0.6 + 8) continue;
+    const p = f(l.p);
+    marks.push({ k: "text", x: p[0] + (l.dx ?? 0), y: p[1] + (l.dy ?? 0), text: l.text, size: fs - 1, weight: 600, fill: l.col ?? GREYQ, anchor: l.anchor ?? "middle" });
+  }
+  return { w, h, marks: marks.concat(hits), label: spec.name };
+}
+
+/* ---------- as an SVG string, for the web and the PDF ---------- */
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** Text is centred on its y: the phone has no dominant-baseline, so both place the baseline at y + 0.35 × size. */
+export function svgString(sc: Scene, font = "Plus Jakarta Sans, sans-serif"): string {
+  let out = "";
+  for (const m of sc.marks) {
+    if (m.k === "path")
+      out += `<path d="${m.d}" stroke="${m.stroke}" stroke-width="${m.width}" fill="${m.fill ?? "none"}"${m.dash ? ` stroke-dasharray="${m.dash}"` : ""}${m.round ? ' stroke-linecap="round"' : ""} stroke-linejoin="round"/>`;
+    else if (m.k === "dot") out += `<circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="${m.r}" fill="${m.fill}"/>`;
+    else if (m.k === "text") {
+      const y = m.y + m.size * 0.35;
+      const tr = m.rotate ? ` transform="rotate(${m.rotate} ${m.x.toFixed(1)} ${m.y.toFixed(1)})"` : "";
+      const base = `x="${m.x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${m.anchor}" font-family="${font}" font-size="${m.size}" font-weight="${m.weight}"${tr}`;
+      if (m.halo) out += `<text ${base} fill="#fff" stroke="#fff" stroke-width="3">${esc(m.text)}</text>`;
+      out += `<text ${base} fill="${m.fill}">${esc(m.text)}</text>`;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sc.w} ${sc.h}" width="${sc.w}" height="${sc.h}" role="img" aria-label="${esc(sc.label)}">${out}</svg>`;
+}

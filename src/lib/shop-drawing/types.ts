@@ -1,0 +1,74 @@
+/* A shop drawing: the pieces of sheetmetal drawn from a site sketch, kept on a job.
+   Plain data, framework free: the same file is copied into the phone app. */
+
+export type Kind = "elbow" | "box";
+
+/** How an open end joins, in the terms page's words. */
+export type End = "TDF" | "Raw" | "Turnout" | "Turn-in" | "Slide" | "Swage" | "Closed";
+export type EndKey = "bottom" | "side" | "front" | "back" | "left" | "right" | "top";
+export type Face = "back" | "front" | "top" | "left" | "right";
+
+/** Elbow: W across both ends, L along the bottom, H up the side, R the heel. A and B are its square throat, the
+    corner between the two ends, across and up: the bottom end's opening is L − A, the side end's H − B. A throat
+    of 0 both ways is the ends meeting at the corner (Isaac, 30 November 2026, the Pyrl Rd elbow). */
+export type ElbowSizes = { W: number; L: number; H: number; R: number; A: number; B: number };
+/** Box: W left to right, D0/D1 depth at the left/right end, H0/H1 height at each end. */
+export type BoxSizes = { W: number; D0: number; D1: number; H0: number; H1: number };
+/** S, E and F are worked out: the straight after the heel, the bottom end's opening, the side end's. */
+export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1";
+
+export type Spigot = {
+  face: Face;
+  /** Inches when given in inches; null when given in mm. */
+  inch: number | null;
+  /** The round's diameter, mm. */
+  d: number;
+  len: number;
+  /** Worked out from the face: round while it fits with 25 clear each side, else an oval of the same perimeter. */
+  shape?: "round" | "oval" | "nofit";
+  w?: number;
+  h?: number;
+  /** Where its centre sits on its face, mm: x along the face, y up it (front to back on the top). Absent, centred;
+      kept 25 clear of every edge (Isaac, 30 November 2026: "drag spigot across face its on to postion"). */
+  x?: number;
+  y?: number;
+};
+
+export type Insulation = { mm: number; type: "Rubber" | "Fibreglass" | null; at: "in" | "out" | "none" | null };
+
+/** Something the sketch didn't settle, for Tiff to ask. */
+export type Check = { row: string; q: string; opts: [string, string][]; a: string | null; tags: Tag[] };
+
+type Common = {
+  n: number;
+  name: string;
+  ends: Partial<Record<EndKey, End>>;
+  /** Turnout / turn-in size per end, mm. */
+  turn: Partial<Record<EndKey, number>>;
+  ins: Insulation;
+  qty: number;
+  gauge: string | null;
+  note: string;
+  spig: Spigot[];
+  /** Sizes not yet set by a person: drawn orange until each is pressed or told. */
+  unset: Tag[];
+  checks: Record<string, Check>;
+  /** A line's own name on this piece, e.g. a straight duct's W is its Length. */
+  names?: Partial<Record<Tag, [string, string]>>;
+};
+export type ElbowPiece = Common & { kind: "elbow"; p: ElbowSizes };
+export type BoxPiece = Common & { kind: "box"; p: BoxSizes };
+export type Piece = ElbowPiece | BoxPiece;
+
+export type Drawing = {
+  pieces: Piece[];
+  note: string;
+  /** Storage path of the sketch photo, when there is one. */
+  sketchPath: string | null;
+  /** When it was last shared, and the drawing as it was then. */
+  sharedAt: string | null;
+  sharedState: string | null;
+};
+
+/** One line that moved because another did. */
+export type Follow = { name: string; from: string; to: string; why: string };

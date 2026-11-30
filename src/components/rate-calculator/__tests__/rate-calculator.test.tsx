@@ -139,7 +139,7 @@ describe("RateCalculator — Your rates", () => {
     renderCalc();
     const calc = expected();
     await user.click(screen.getByRole("button", { name: "Use these rates for quotes" }));
-    expect(putRatesOnQuotes).toHaveBeenCalledWith(Math.round(calc.recInst!));
+    expect(putRatesOnQuotes).toHaveBeenCalledWith(Math.round(calc.recInst!), Math.round(calc.recSvc!));
     await waitFor(() => expect(screen.getByText(`Quotes use ${rate0(Math.round(calc.recInst!))}`)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Use these rates for quotes" })).toBeNull();
     await waitFor(() => expect(saveRateCalcState).toHaveBeenCalled(), { timeout: 3000 });

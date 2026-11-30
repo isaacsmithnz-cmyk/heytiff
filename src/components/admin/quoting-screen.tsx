@@ -34,7 +34,7 @@ import {
   type StarterWhen,
   type TaskKey,
 } from "@/lib/quotes/settings";
-import { orgDayOf, type CalcDay } from "@/lib/quotes/org-day";
+import { daySide, hourCostCentsOf, orgDayOf, type CalcDay, type JobSide } from "@/lib/quotes/org-day";
 import { hourCostOf } from "@/lib/quotes/profit";
 import { withCleanup } from "@/lib/ui/with-cleanup";
 import "@/components/settings/quoting.css";
@@ -132,7 +132,7 @@ export function QuotingScreen({
     <>
       <SectionTitle>Quoting</SectionTitle>
       <RatesGroup
-        key={JSON.stringify([saved.chargeOutCents, saved.dayHours, saved.unitMarkupPct, saved.materialMarkupPct, saved.contingencyPct, saved.contingencyHours, saved.profitTargetPct, saved.labourCostCents])}
+        key={JSON.stringify([saved.chargeOutCents, saved.serviceRateCents, saved.dayHours, saved.unitMarkupPct, saved.materialMarkupPct, saved.contingencyPct, saved.contingencyHours, saved.profitTargetPct, saved.labourCostCents])}
         saved={saved}
         calc={calc}
         busy={busy}
@@ -140,6 +140,7 @@ export function QuotingScreen({
         error={errorAt("rates")}
         onSave={save}
       />
+      <WhichRateGroup saved={saved} calc={calc} />
       <AllowancesGroup key={JSON.stringify(saved.allowances)} saved={saved} busy={busy} saving={pending === "allowances"} error={errorAt("allowances")} onSave={save} />
       <TaskHoursGroup key={JSON.stringify(saved.taskHours)} saved={saved} busy={busy} saving={pending === "tasks"} error={errorAt("tasks")} onSave={save} />
       <StartersGroup key={JSON.stringify(saved.starterTasks)} saved={saved} busy={busy} saving={pending === "starters"} error={errorAt("starters")} onSave={save} />
@@ -204,9 +205,16 @@ type GroupProps = { saved: QuoteSettings; busy: boolean; saving: boolean; error:
 /* RATE AND MARKUP: the mock's group, with the two figures it didn't draw
    that a quote also uses (the duct contingency's hours, and what an hour
    costs when it isn't the rate less the target). Save rates is the
-   section's one main button. */
+   section's one main button.
+
+   TWO RATES AND A COST, EACH THE CALCULATOR'S UNLESS TYPED (Isaac, 30
+   November 2026: "should be able to override both options", then "Yes,
+   build it" to the mock on this page). Blank, a figure follows the Rate
+   Calculator; typed, it's kept until cleared, and its line says what the
+   calculator says with one button to go back to it. */
 function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & { calc: CalcDay | null }) {
   const [rate, setRate] = useState(dollarsField(saved.chargeOutCents));
+  const [service, setService] = useState(dollarsField(saved.serviceRateCents));
   const [hours, setHours] = useState(field(saved.dayHours));
   const [unit, setUnit] = useState(field(saved.unitMarkupPct));
   const [material, setMaterial] = useState(field(saved.materialMarkupPct));
@@ -219,6 +227,7 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
     unitMarkupPct: numOrNone(unit),
     materialMarkupPct: numOrNone(material),
     chargeOutCents: centsOrNone(rate),
+    serviceRateCents: centsOrNone(service),
     dayHours: numOrNone(hours),
     contingencyPct: numOrNone(contPct),
     contingencyHours: numOrNone(contHours),
@@ -229,7 +238,8 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
 
   /* each figure's bounds, and what to say when one is past them */
   const checks: { key: string; ok: boolean; why: string }[] = [
-    { key: "rate", ok: inRange(bare(rate), 0.01, MAX_CHARGE_OUT_CENTS / 100), why: `A charge-out rate is more than $0 and at most ${$(MAX_CHARGE_OUT_CENTS)} an hour.` },
+    { key: "rate", ok: inRange(bare(rate), 0.01, MAX_CHARGE_OUT_CENTS / 100), why: `An install rate is more than $0 and at most ${$(MAX_CHARGE_OUT_CENTS)} an hour.` },
+    { key: "service", ok: inRange(bare(service), 0.01, MAX_CHARGE_OUT_CENTS / 100), why: `A service rate is more than $0 and at most ${$(MAX_CHARGE_OUT_CENTS)} an hour.` },
     { key: "hours", ok: inRange(hours, 1, MAX_DAY_HOURS), why: `A working day is 1 to ${MAX_DAY_HOURS} hours.` },
     { key: "unit", ok: inRange(unit, 0, MAX_MARKUP_PCT), why: `A markup is 0 to ${MAX_MARKUP_PCT}%.` },
     { key: "material", ok: inRange(material, 0, MAX_MARKUP_PCT), why: `A markup is 0 to ${MAX_MARKUP_PCT}%.` },
@@ -245,21 +255,41 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
   /* what a quote will use, as typed: this page's figure, else the Rate Calculator's */
   const shown = valid ? typed : saved;
   const day = orgDayOf(shown, calc);
-  const fromCalc = orgDayOf({ chargeOutCents: null, dayHours: null }, calc);
-  const hourCostCents = day.rate ? hourCostOf(day.rate.perHourCents, shown.profitTargetPct, shown.labourCostCents) : shown.labourCostCents;
-  /* the labour cost a blank field stands for: the rate less the target */
-  const rateLessTarget = day.rate ? hourCostOf(day.rate.perHourCents, shown.profitTargetPct, null) : null;
+  /* what the calculator itself says, for each figure's line */
+  const calcInstall = calc?.recommendedCents ?? calc?.chargedCents ?? null;
+  const calcService = calc?.recommendedServiceCents ?? null;
+  const calcCost = calc?.breakEvenCents ?? null;
+  /* what an hour costs on each side, as a quote reckons it */
+  const costAt = (side: JobSide) => {
+    const d = daySide(day, side);
+    return d.rate ? hourCostOf(d.rate.perHourCents, shown.profitTargetPct, hourCostCentsOf(d)) : null;
+  };
+  const sides = (["install", "service"] as const).map((side) => ({ side, rate: daySide(day, side).rate?.perHourCents ?? null, cost: costAt(side) }));
 
-  /* the facts the figures make, the mock's line: where a blank figure came
-     from, then what an hour costs and what a day on site is */
-  const borrowed = [
-    day.rate && day.rate.from !== "quoting" ? `${$(day.rate.perHourCents)} an hour${day.rate.from === "recommended" ? ", its recommendation" : ""}` : null,
-    day.hours && day.hours.from !== "quoting" ? `${day.hours.hours} hours a day` : null,
-  ].filter(Boolean);
+  const said = (calcCents: number | null, own: string, word: string) =>
+    calcCents == null ? undefined : own.trim() === "" ? "From the calculator" : `The calculator says ${$(calcCents)}. ${word} is kept until you clear it.`;
+  const back = (calcCents: number | null, own: string, clear: () => void) =>
+    calcCents != null && own.trim() !== "" && centsOrNone(own) !== calcCents ? (
+      <Button kind="second" size={36} disabled={busy} onClick={clear}>
+        {`Use ${$(calcCents)}`}
+      </Button>
+    ) : null;
+  const costSaid =
+    calcCost?.install != null && calcCost.service != null
+      ? hourCost.trim() === ""
+        ? `From the calculator: ${$(calcCost.install)} install, ${$(calcCost.service)} service`
+        : `The calculator says ${$(calcCost.install)} install, ${$(calcCost.service)} service. Yours is used for both.`
+      : undefined;
+
+  const [inst, svc] = sides;
+  /* the labour cost a blank field stands for, without a calculator: the rate less the target */
+  const rateLessTarget = inst!.rate != null ? hourCostOf(inst!.rate, shown.profitTargetPct, null) : null;
   const facts = [
-    borrowed.length ? `From your Rate Calculator: ${borrowed.join(" and ")}.` : null,
-    hourCostCents != null ? `An hour costs you ${$(hourCostCents)}.` : null,
-    day.dayCents != null ? `A day on site is ${$(day.dayCents)} a person.` : "A day on site needs a charge-out rate and a working day.",
+    inst!.rate != null
+      ? `Install and Construction jobs are charged ${$(inst!.rate)} an hour${inst!.cost != null ? ` and cost ${$(inst!.cost)}` : ""}.`
+      : "Jobs need an install rate.",
+    svc!.rate != null ? `Service and Maintenance jobs are charged ${$(svc!.rate)}${svc!.cost != null ? ` and cost ${$(svc!.cost)}` : ""}.` : null,
+    day.dayCents != null ? `A day on site is ${$(day.dayCents)} a person.` : "A day on site needs a rate and a working day.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -269,18 +299,27 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
     <Group heading="Rate and markup">
       <Amount
         id="q-rate"
-        name="Charge-out rate"
+        name="Install rate"
+        line={said(calcInstall, rate, "Yours")}
         unit="dollars an hour"
         value={rate}
         onChange={setRate}
-        placeholder={fromCalc.rate ? placeDollars(fromCalc.rate.perHourCents) : "Not set"}
+        placeholder={calcInstall != null ? placeDollars(calcInstall) : "Not set"}
         invalid={bad("rate")}
         disabled={off}
-        tail={
-          <Button kind="second" size={36} href="/dashboard/admin/rate-calculator">
-            Work out the rate
-          </Button>
-        }
+        tail={back(calcInstall, rate, () => setRate(""))}
+      />
+      <Amount
+        id="q-service"
+        name="Service rate"
+        line={said(calcService, service, "Yours")}
+        unit="dollars an hour"
+        value={service}
+        onChange={setService}
+        placeholder={calcService != null ? placeDollars(calcService) : day.rate ? placeDollars(day.rate.perHourCents) : "Not set"}
+        invalid={bad("service")}
+        disabled={off}
+        tail={back(calcService, service, () => setService(""))}
       />
       <Amount
         id="q-day"
@@ -288,7 +327,7 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
         unit="hours"
         value={hours}
         onChange={setHours}
-        placeholder={fromCalc.hours ? String(fromCalc.hours.hours) : "Not set"}
+        placeholder={calc?.workingHours ? String(calc.workingHours) : "Not set"}
         invalid={bad("hours")}
         disabled={off}
         tail={null}
@@ -301,13 +340,18 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
       <Amount
         id="q-cost"
         name="Labour cost"
+        line={costSaid}
         unit="dollars an hour"
         value={hourCost}
         onChange={setHourCost}
-        placeholder={rateLessTarget != null ? placeDollars(rateLessTarget) : "Not set"}
+        placeholder={calcCost?.install != null ? placeDollars(calcCost.install) : rateLessTarget != null ? placeDollars(rateLessTarget) : "Not set"}
         invalid={bad("hourCost")}
         disabled={off}
-        tail={null}
+        tail={hourCost.trim() !== "" && calcCost?.install != null ? (
+          <Button kind="second" size={36} disabled={off} onClick={() => setHourCost("")}>
+            Use the calculator&apos;s
+          </Button>
+        ) : null}
       />
       <p className="st2-q-fact">{facts}</p>
       {(firstWrong || error) && <Wrong>{firstWrong ?? error}</Wrong>}
@@ -315,7 +359,28 @@ function RatesGroup({ saved, calc, busy, saving, error, onSave }: GroupProps & {
         <Button kind="main" size={36} disabled={off || !changed || !valid} onClick={() => void onSave("rates", { ...saved, ...typed }, "Rates saved")}>
           {saving ? "Saving the rates" : "Save rates"}
         </Button>
+        <Button kind="second" size={36} href="/dashboard/admin/rate-calculator">
+          Work out the rate
+        </Button>
       </div>
+    </Group>
+  );
+}
+
+/* WHICH RATE A JOB IS CHARGED: said, not set. A job goes by its ServiceM8
+   category's role (Reports' kinds of job), on quotes and invoices alike. */
+function WhichRateGroup({ saved, calc }: { saved: QuoteSettings; calc: CalcDay | null }) {
+  const day = orgDayOf(saved, calc);
+  const at = (side: JobSide) => {
+    const r = daySide(day, side).rate;
+    return r ? `${side === "service" ? "Service" : "Install"} rate, ${$(r.perHourCents)}` : "No rate yet";
+  };
+  return (
+    <Group heading="Which rate a job is charged">
+      <Setting name="Install and Construction" line="By the job's ServiceM8 category">{at("install")}</Setting>
+      <Setting name="Service and Maintenance" line="By the job's ServiceM8 category">{at("service")}</Setting>
+      <Setting name="No category yet">{at("install")}</Setting>
+      <p className="st2-q-fact">Quotes and invoices both go by the job. A rate typed on one quote line is kept for that line.</p>
     </Group>
   );
 }

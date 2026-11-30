@@ -61,7 +61,7 @@ export async function readJobQuote(orgId: string, cardId: string): Promise<JobQu
   const [lines, row, day] = await Promise.all([
     readLines(orgId, cardId),
     supabaseAdmin.from("quote_drafts").select("draft").eq("org_id", orgId).eq("sm8_job_uuid", cardId).maybeSingle(),
-    readOrgDay(orgId),
+    readOrgDay(orgId, cardId),
   ]);
   const raw = (row.data as { draft: unknown } | null)?.draft ?? null;
   const byHand = byHandOf(raw);

@@ -37,6 +37,7 @@ it("draws the section as the mock does, its two groups first and the rest after"
   expect(screen.getByRole("heading", { level: 1, name: "Quoting" })).toBeInTheDocument();
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
     "Rate and markup",
+    "Which rate a job is charged",
     "Allowances, at cost",
     "Task hours",
     "Every job starts with",
@@ -56,17 +57,17 @@ it("draws the section as the mock does, its two groups first and the rest after"
    make sure that you can set the rate without completing the rate calc". */
 it("blank here: shows the Rate Calculator's figures in the fields, and says where they came from", () => {
   screenWith({ chargedCents: 14000, recommendedCents: null, workingHours: 8 });
-  expect(screen.getByLabelText("Charge-out rate")).toHaveValue("");
-  expect(screen.getByLabelText("Charge-out rate")).toHaveAttribute("placeholder", "140.00");
+  expect(screen.getByLabelText("Install rate")).toHaveValue("");
+  expect(screen.getByLabelText("Install rate")).toHaveAttribute("placeholder", "140.00");
   expect(screen.getByLabelText("Working day")).toHaveAttribute("placeholder", "8");
-  expect(facts()).toHaveTextContent("From your Rate Calculator: $140.00 an hour and 8 hours a day. A day on site is $1,120.00 a person.");
+  expect(facts()).toHaveTextContent("Install and Construction jobs are charged $140.00 an hour. Service and Maintenance jobs are charged $140.00. A day on site is $1,120.00 a person.");
 });
 
 it("with no Rate Calculator, a rate and a day typed here make the day", () => {
   screenWith(null);
-  expect(screen.getByLabelText("Charge-out rate")).toHaveAttribute("placeholder", "Not set");
-  expect(facts()).toHaveTextContent("A day on site needs a charge-out rate and a working day.");
-  fireEvent.change(screen.getByLabelText("Charge-out rate"), { target: { value: "150" } });
+  expect(screen.getByLabelText("Install rate")).toHaveAttribute("placeholder", "Not set");
+  expect(facts()).toHaveTextContent("A day on site needs a rate and a working day.");
+  fireEvent.change(screen.getByLabelText("Install rate"), { target: { value: "150" } });
   fireEvent.change(screen.getByLabelText("Working day"), { target: { value: "7.5" } });
   expect(facts()).toHaveTextContent("A day on site is $1,125.00 a person.");
   expect(facts()).not.toHaveTextContent("Rate Calculator");
@@ -95,12 +96,12 @@ it("takes the business's own duct contingency, a share and hours, and saves them
 /* Isaac, 2026-10-07: "profit will be part of quoting setting" */
 it("takes a profit target, and costs an hour at the rate less it until one's typed", () => {
   screenWith({ chargedCents: 14000, recommendedCents: null, workingHours: 8 });
-  expect(facts()).not.toHaveTextContent("An hour costs you");
+  expect(facts()).not.toHaveTextContent("and cost");
   fireEvent.change(screen.getByLabelText("Profit target"), { target: { value: "20" } });
-  expect(facts()).toHaveTextContent("An hour costs you $112.00.");
+  expect(facts()).toHaveTextContent("Install and Construction jobs are charged $140.00 an hour and cost $112.00.");
   expect(screen.getByLabelText("Labour cost")).toHaveAttribute("placeholder", "112.00");
   fireEvent.change(screen.getByLabelText("Labour cost"), { target: { value: "95" } });
-  expect(facts()).toHaveTextContent("An hour costs you $95.00.");
+  expect(facts()).toHaveTextContent("Install and Construction jobs are charged $140.00 an hour and cost $95.00.");
   expect(screen.getByRole("button", { name: "Save rates" })).toBeEnabled();
   /* a target past its bounds is said, on the field and under the group */
   fireEvent.change(screen.getByLabelText("Profit target"), { target: { value: "120" } });
@@ -112,20 +113,20 @@ it("takes a profit target, and costs an hour at the rate less it until one's typ
 it("says a refused save under its own group, and keeps what was typed", async () => {
   saveQuoteSettingsMock.mockResolvedValueOnce({ ok: false, reason: "The settings couldn't be saved. Try again." });
   screenWith(null);
-  fireEvent.change(screen.getByLabelText("Charge-out rate"), { target: { value: "150" } });
+  fireEvent.change(screen.getByLabelText("Install rate"), { target: { value: "150" } });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save rates" }));
   });
   const rates = screen.getByRole("region", { name: "Rate and markup" });
   expect(within(rates).getByRole("alert")).toHaveTextContent("The settings couldn't be saved. Try again.");
-  expect(screen.getByLabelText("Charge-out rate")).toHaveValue("150");
+  expect(screen.getByLabelText("Install rate")).toHaveValue("150");
 });
 
 it("puts the rates back with the toast's Undo", async () => {
   const saved = { ...DEFAULT_QUOTE_SETTINGS, chargeOutCents: 15000 };
   saveQuoteSettingsMock.mockResolvedValueOnce({ ok: true, settings: saved }).mockResolvedValueOnce({ ok: true, settings: DEFAULT_QUOTE_SETTINGS });
   screenWith(null);
-  fireEvent.change(screen.getByLabelText("Charge-out rate"), { target: { value: "150" } });
+  fireEvent.change(screen.getByLabelText("Install rate"), { target: { value: "150" } });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Save rates" }));
   });
@@ -133,7 +134,7 @@ it("puts the rates back with the toast's Undo", async () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
   });
   expect(saveQuoteSettingsMock).toHaveBeenLastCalledWith(DEFAULT_QUOTE_SETTINGS);
-  expect(screen.getByLabelText("Charge-out rate")).toHaveValue("");
+  expect(screen.getByLabelText("Install rate")).toHaveValue("");
 });
 
 it("keeps the business's own allowances, at cost, and none until it sets them", async () => {
@@ -208,4 +209,19 @@ it("saves the usual layout and what the customer sees on pick", async () => {
   await user.click(screen.getByRole("combobox", { name: "A rough price from Tiff, on site" }));
   await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "For anyone on a job, as a rounded price" }));
   expect(saveQuoteSettingsMock).toHaveBeenLastCalledWith(expect.objectContaining({ staffRoughPrice: true, showLines: true }));
+});
+
+/* Isaac, 30 November 2026: "should be able to override both options" */
+it("takes each rate and the labour cost from the calculator unless typed, with one button back to it", () => {
+  screenWith({ chargedCents: 14000, recommendedCents: 15000, recommendedServiceCents: 14400, breakEvenCents: { install: 12000, service: 11600 }, workingHours: 8 });
+  expect(screen.getByLabelText("Service rate")).toHaveAttribute("placeholder", "144.00");
+  expect(screen.getByLabelText("Labour cost")).toHaveAttribute("placeholder", "120.00");
+  expect(screen.getByText("From the calculator: $120.00 install, $116.00 service")).toBeInTheDocument();
+  expect(facts()).toHaveTextContent("Install and Construction jobs are charged $150.00 an hour and cost $120.00. Service and Maintenance jobs are charged $144.00 and cost $116.00.");
+  fireEvent.change(screen.getByLabelText("Install rate"), { target: { value: "145" } });
+  expect(screen.getByText("The calculator says $150.00. Yours is kept until you clear it.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Use $150.00" }));
+  expect(screen.getByLabelText("Install rate")).toHaveValue("");
+  expect(screen.getByRole("heading", { level: 2, name: "Which rate a job is charged" })).toBeInTheDocument();
+  expect(screen.getByText("Service rate, $144.00")).toBeInTheDocument();
 });

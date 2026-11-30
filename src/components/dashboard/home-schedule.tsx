@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
-import Image from "next/image";
+import NextImage from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/parts/button";
 import { Fade } from "@/components/parts/fade";
@@ -376,7 +376,7 @@ function Holiday() {
       <div className="hm-holiday-art">
         <i className="hm-sea hm-sea--l" />
         <i className="hm-sea hm-sea--r" />
-        <Image src="/brand/today-holiday.png" alt="" width={900} height={860} sizes="400px" />
+        <NextImage src="/brand/today-holiday.png" alt="" width={900} height={860} sizes="400px" />
       </div>
     </div>
   );

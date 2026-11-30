@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { auth0 } from "@/lib/auth0";
-import { getCapabilities, getOrgName, getOwnership } from "@/lib/permissions-server";
+import { getCapabilities, getOrgName, getOwnership, hasLeftTeam } from "@/lib/permissions-server";
+import { redirect } from "next/navigation";
 import { getViewerName } from "@/lib/staff/query";
 import { ownerLabel } from "@/lib/permissions";
 import type { Role } from "@/lib/roles-shared";
@@ -72,6 +73,8 @@ export const loadShell = cache(async (): Promise<ShellData> => {
 
      The staff record owns the name: the Auth0 session has no name claim here,
      and trusting it showed people their own email address in the topbar. */
+  // someone whose card here says they've left is signed out (lib/staff/left-team)
+  if (orgId && (await hasLeftTeam())) redirect("/auth/logout");
   const [viewer, ownership, caps, orgName, hasVehicle] = await Promise.all([
     orgId && userId
       ? getViewerName(orgId, userId, fallbackName)

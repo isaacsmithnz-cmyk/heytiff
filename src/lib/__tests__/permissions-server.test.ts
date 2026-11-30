@@ -216,3 +216,21 @@ describe("requireOrg() — the server actions' shared front door", () => {
     await expect(requireOrg("studio")).rejects.toThrow("Insufficient permissions");
   });
 });
+
+describe("someone whose card here says they've left", () => {
+  const leaving = async (role: string) => {
+    jest.resetModules();
+    jest.doMock("../staff/left-team", () => ({ leftIn: jest.fn().mockResolvedValue(new Set(["org-1"])) }));
+    return load(session(), { role, permissions: null });
+  };
+  afterEach(() => jest.dontMock("../staff/left-team"));
+
+  it("opens nothing, even with a session already open", async () => {
+    jest.doMock("../staff/left-team", () => ({ leftIn: jest.fn().mockResolvedValue(new Set(["org-1"])) }));
+    const { can, hasLeftTeam, requireOrg, getDbRole } = await leaving("staff");
+    expect(await hasLeftTeam()).toBe(true);
+    expect(await can("tools")).toBe(false);
+    expect(await getDbRole()).toBeNull();
+    await expect(requireOrg()).rejects.toThrow("No longer on this team");
+  });
+});

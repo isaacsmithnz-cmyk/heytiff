@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase-server";
+import { leftIn, stillIn } from "@/lib/staff/left-team";
 import { resolve, type Capability } from "@/lib/permissions";
 import type { Role } from "@/lib/roles-shared";
 import { checkMobileToken, KEYS_UNREACHABLE, mobileIssuers, tenantKeys, type KeyLookup } from "./token";
@@ -99,7 +100,9 @@ export async function requireMobile(
     console.error(`[mobile] couldn't read memberships: ${error.message}`);
     return json(503, "HeyTiff couldn't be reached. Try again.");
   }
-  const rows = (data ?? []) as MembershipRow[];
+  /* A business whose card says they've left opens nothing (lib/staff/left-team). */
+  const all = (data ?? []) as MembershipRow[];
+  const rows = stillIn(all, await leftIn(userId, all.map((r) => r.org_id)));
   /* `code` lets a phone that knows the first door (GET /start) open it rather
      than signing out; an older phone reads only the sentence. */
   if (rows.length === 0)

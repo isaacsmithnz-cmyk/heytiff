@@ -165,6 +165,10 @@ export interface EngineData {
   simpleLabourData?: SimpleLabourData | null;
   simpleBusinessData?: SimpleBusinessData | null;
   simpleVehicleData?: SimpleVehicleData | null;
+  /** The share of paid hours that is billed, typed by the owner (0 to 100).
+      When set it decides billable time; the check-ins only split it between
+      install and service. Unset, the check-ins decide it, as before. */
+  billablePct?: number | null;
 }
 
 export interface Confidence {
@@ -251,6 +255,11 @@ export interface CalcResult {
   effSvc: number;
   totalAnnualPaid: number;
   utilFromDefault: boolean;
+  /** Billable time as the check-ins measured it, install and service (0-100),
+      whether or not it decided the rate; null without any. */
+  measuredUtil: { inst: number; svc: number } | null;
+  /** Billable time is the owner's typed figure. */
+  utilTyped: boolean;
   // confidence
   weeksSubmitted: number;
   confidence: Confidence;
@@ -690,7 +699,7 @@ export function calculate(data: EngineData): CalcResult {
         enteredBiz: enteredBiz2, payrollTax: payrollTax2, totalWages,
         instUtil: instUtil2 * 100, svcUtil: svcUtil2 * 100,
         effInst: effInst2, effSvc: effSvc2, totalAnnualPaid: totalAnnualPaid2,
-        utilFromDefault: true,
+        utilFromDefault: true, measuredUtil: null, utilTyped: false,
         weeksSubmitted: 0, confidence: confidenceLabel(0),
         staffBreakdown: bd, vehicleBreakdown: vehicleBreakdown2,
         hasStaff: totalAnnual > 0,
@@ -776,6 +785,32 @@ export function calculate(data: EngineData): CalcResult {
       instUtil = 0.45;  // 60% install × 75% — safe fallback
       svcUtil  = 0.225; // 30% service × 75%
     }
+  }
+
+  /* What the check-ins measured, kept whether or not it decides: the Team
+     step offers it as a suggestion once there are weeks enough to trust. */
+  const measuredUtil = paidHrs > 0 ? { inst: safeDiv(instBillable, paidHrs) * 100, svc: safeDiv(svcBillable, paidHrs) * 100 } : null;
+
+  /* TYPED BILLABLE TIME (Isaac, 30 November 2026: "billable time from sm8
+     will be very innacurate", then "manual and suggested from check ins once
+     info is reliable"). The owner's figure is the billable share; the check-
+     ins, or failing them the team's splits, only say how it divides between
+     install and service. */
+  const typed = data.billablePct;
+  const utilTyped = typed != null && Number.isFinite(typed) && typed > 0;
+  if (utilTyped) {
+    const b = Math.min(100, typed!) / 100;
+    const billed = instBillable + svcBillable;
+    let instShare: number;
+    if (billed > 0) instShare = instBillable / billed;
+    else {
+      const i = sum(staff, s => (s.install_pct || 0) * (s.contracted_hours_per_week || 38));
+      const v = sum(staff, s => (s.service_pct || 0) * (s.contracted_hours_per_week || 38));
+      instShare = i + v > 0 ? i / (i + v) : 0.5;
+    }
+    instUtil = b * instShare;
+    svcUtil = b * (1 - instShare);
+    utilFromDefault = false;
   }
 
   // ── Step 3: effective annual billable hours ────────────────────────────
@@ -875,7 +910,7 @@ export function calculate(data: EngineData): CalcResult {
     // utilisation
     instUtil: instUtil * 100,
     svcUtil:  svcUtil * 100,
-    effInst, effSvc, totalAnnualPaid, utilFromDefault,
+    effInst, effSvc, totalAnnualPaid, utilFromDefault, measuredUtil, utilTyped,
 
     // confidence
     weeksSubmitted: minWeeks,

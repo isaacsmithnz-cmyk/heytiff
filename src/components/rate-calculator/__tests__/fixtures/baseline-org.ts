@@ -207,6 +207,7 @@ export function buildBaselineState(): RateCalcState {
   return {
     businessName: d.businessName,
     quotedWages: null,
+  billablePct: null,
     staff: d.staff,
     timesheets: d.timesheets,
     vehicles: d.vehicles,

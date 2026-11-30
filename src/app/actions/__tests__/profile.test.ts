@@ -46,7 +46,9 @@ describe("saveMyProfileSection — section guard", () => {
   it("refuses an invented section without touching the database", async () => {
     const res = await saveMyProfileSection("__proto__", { first_name: "x" });
     expect(res.ok).toBe(false);
-    expect(from).not.toHaveBeenCalled();
+    // only the front door's own read of whether they have left (lib/staff/left-team)
+    expect(from.mock.calls.every(([t]: [string]) => t === "staff_profiles")).toBe(true);
+    expect(from.mock.calls.length).toBeLessThanOrEqual(1);
   });
 
   it("accepts a legitimate section", async () => {

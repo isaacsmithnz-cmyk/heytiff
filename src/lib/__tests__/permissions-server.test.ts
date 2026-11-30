@@ -229,7 +229,7 @@ describe("someone whose card here says they've left", () => {
     jest.doMock("../staff/left-team", () => ({ leftIn: jest.fn().mockResolvedValue(new Set(["org-1"])) }));
     const { can, hasLeftTeam, requireOrg, getDbRole } = await leaving("staff");
     expect(await hasLeftTeam()).toBe(true);
-    expect(await can("tools")).toBe(false);
+    expect(await can("toolbox")).toBe(false);
     expect(await getDbRole()).toBeNull();
     await expect(requireOrg()).rejects.toThrow("No longer on this team");
   });

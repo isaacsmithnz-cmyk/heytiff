@@ -137,7 +137,10 @@ export async function requireOrg(
   if (!session) throw new Error("Not authenticated");
   const orgId = session.orgId as string | undefined;
   if (!orgId) throw new Error("No active organization");
-  if ((await getMembership()).left) throw new Error("No longer on this team");
+  // a card here that says they have left closes every action (lib/staff/left-team);
+  // the session's role keeps an owner in, as getMembership does
+  if (session.orgRole !== "owner" && (await leftIn(session.user.sub as string, [orgId])).has(orgId))
+    throw new Error("No longer on this team");
   if (capability && !(await can(capability))) throw new Error("Insufficient permissions");
   return { orgId, userId: session.user.sub as string };
 }

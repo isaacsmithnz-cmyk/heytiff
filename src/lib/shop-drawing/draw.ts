@@ -2,7 +2,7 @@
    Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
    elements, with every sized line carrying a tag so a press on it opens that size.
    Framework free: the same file is copied into the phone app. */
-import { bEnd, endShort, linkedD, linkedH, spSize, checkTags, throat, txt } from "./rules";
+import { bEnd, endShort, faceList, faceWants, linkedD, linkedH, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
 import type { BoxPiece, ElbowSizes, Piece, Spigot, Tag } from "./types";
 
 export const INK = "#050505";
@@ -11,6 +11,11 @@ export const BLUE = "#2563EB";
 export const ORANGE_WORD = "#B45309";
 export const RED_WORD = "#BE123C";
 export const FAINT = "rgba(5,5,5,.22)";
+/** A dot on a face with a size still to set: orange's bright value, beside the face's name. */
+export const ORANGE = "#F97316";
+/** Insulation as it looks: fibreglass yellow, rubber grey (the palette's bright values). */
+export const FIBREGLASS = "#FACC15";
+export const RUBBER = "#9CA3AF";
 
 export type Mark =
   | { k: "path"; d: string; stroke: string; width: number; fill?: string; dash?: string; round?: boolean }
@@ -18,7 +23,10 @@ export type Mark =
   | { k: "dot"; x: number; y: number; r: number; fill: string }
   /** A wide, invisible target over a line or shape; pressing it opens that size (or spigot "SP0"). */
   | { k: "hit"; d: string; tag: string; width: number; area?: boolean };
-export type Scene = { w: number; h: number; marks: Mark[]; label: string };
+/** A spigot that can be dragged across its face: where it's drawn, and how far one mm along and up its face is on the
+    scene, so a finger's move is the spigot's in mm. */
+export type Grip = { i: number; hull: [number, number][]; u: [number, number]; v: [number, number]; x: number; y: number };
+export type Scene = { w: number; h: number; marks: Mark[]; label: string; grips?: Grip[] };
 
 export type ViewOpts = {
   sel?: string | null;
@@ -30,6 +38,13 @@ export type ViewOpts = {
   fs?: number;
   dd?: number;
   margin?: [number, number, number, number];
+  /** The 3D's faces are pressed, not its lines: each named, a dot on one still to set, `face` outlined. */
+  faces?: boolean;
+  face?: string | null;
+  /** Lines drawn blue as the one pressed is: the face being set's own. */
+  sels?: string[] | null;
+  /** Spigots whose gap to each edge is drawn on their face. */
+  gaps?: number[];
 };
 export function viewOpts(pc: Piece, extra: ViewOpts = {}): ViewOpts {
   return {
@@ -117,20 +132,21 @@ function fit(pts: V2[], w: number, h: number, m: [number, number, number, number
 const P2 = (a: V2) => a[0].toFixed(1) + " " + a[1].toFixed(1);
 const poly = (pts: V2[], close = true) => "M" + pts.map(P2).join("L") + (close ? "Z" : "");
 
+const isSel = (tag: string | null | undefined, o: ViewOpts) => !!tag && (tag === o.sel || !!o.sels?.includes(tag));
 function strokeFor(tag: string | null | undefined, o: ViewOpts) {
-  if (tag && tag === o.sel) return BLUE;
+  if (isSel(tag, o)) return BLUE;
   if (tag && o.bad?.includes(tag)) return RED_WORD;
   return INK;
 }
 function textCol(tag: string | null | undefined, o: ViewOpts) {
-  if (tag && tag === o.sel) return BLUE;
+  if (isSel(tag, o)) return BLUE;
   if (tag && o.bad?.includes(tag)) return RED_WORD;
   if (tag && o.warn?.includes(tag as Tag)) return ORANGE_WORD;
   return INK;
 }
 
 /* ---------- solids ---------- */
-type Face3 = { v: V3[]; t: (string | null)[] };
+type Face3 = { v: V3[]; t: (string | null)[]; id?: string };
 /** Round from the heel's foot: the bottom end, the throat (up, then across), the side end, the straight, the heel.
     A line of no length is left out. */
 export function elbowProfile(p: ElbowSizes) {
@@ -179,6 +195,40 @@ function solidElbow(p: ElbowSizes): Face3[] {
   }
   return F;
 }
+/** Which of the piece's faces each polygon is: an elbow's by the line its profile runs along, a box's in order. */
+function faceIds(pc: Piece, F: Face3[]): void {
+  if (pc.kind === "box") {
+    ["bottom", "top", "back", "front", "left", "right"].forEach((id, i) => { if (F[i]) F[i].id = id; });
+    return;
+  }
+  const L = pc.p.L;
+  F[0].id = F[1].id = "cheek";
+  for (let k = 2; k < F.length; k++) {
+    const fc = F[k];
+    const t = fc.t[0];
+    const onSide = Math.abs(fc.v[0][0] - L) < 0.5 && Math.abs(fc.v[1][0] - L) < 0.5;
+    fc.id = t === "L" || t === "E" ? "bottom" : t === "A" || t === "B" ? "throat" : t === "F" ? "side" : t === "H" && onSide ? "side" : "heel";
+  }
+}
+const area2 = (P: V2[]) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+/** The face's outline moved d out (or in) in its own plane: a frame round an opening, or the lining inside it. */
+function band(v: V3[], n: V3, d: number, out: boolean): V3[] {
+  const c = cent(v);
+  const N = v.length;
+  const en = v.map((a, i) => {
+    const e = sub(v[(i + 1) % N], a);
+    let m: V3 = [e[1] * n[2] - e[2] * n[1], e[2] * n[0] - e[0] * n[2], e[0] * n[1] - e[1] * n[0]];
+    const l = Math.hypot(...m) || 1;
+    m = [m[0] / l, m[1] / l, m[2] / l];
+    const mid = add3(a, mul(e, 0.5));
+    return dot(m, sub(mid, c)) < 0 ? (mul(m, -1) as V3) : m;
+  });
+  return v.map((q, i) => {
+    const a = en[(i - 1 + N) % N], b = en[i];
+    const k = (out ? d : -d) / (1 + dot(a, b));
+    return add3(q, mul(add3(a, b), k));
+  });
+}
 function solidBox(p: BoxPiece["p"]): Face3[] {
   const { W, D0, D1, H0, H1 } = p;
   const b0: V3 = [0, 0, 0], b1: V3 = [W, 0, 0], b2: V3 = [W, 0, D1], b3: V3 = [0, 0, D0];
@@ -192,7 +242,157 @@ function solidBox(p: BoxPiece["p"]): Face3[] {
     { v: [b1, t1, t2, b2], t: ["H1", "D1", "H1", "D1"] },
   ];
 }
-/** A spigot in 3D: its ring on the face, and the same ring its length out. */
+
+/* ---------- the piece in 3D ---------- */
+/* A duct is hollow (Isaac, 30 November 2026: "its not showing internal. looks like a solid piece"): an open end is
+   no face but a way in, the far walls inside seen through it, darker, its frame round it (TDF's 35 and a turnout
+   fold out, a turn-in folds in) and its lining inside it ("insulation not showing"). */
+export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
+  const CV = camVecs(o.cam ?? DEFCAM);
+  const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
+  const F = pc.kind === "elbow" ? solidElbow(pc.p) : solidBox(pc.p);
+  faceIds(pc, F);
+  const S = pc.kind === "box" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
+  const all = F.flatMap((f) => f.v);
+  const bc = cent(all);
+  const Lt = ((): V3 => { const l: V3 = [0.35, 1, 0.62]; const n = Math.hypot(...l); return [l[0] / n, l[1] / n, l[2] / n]; })();
+  const { f } = fit(all.concat(S.flatMap((s) => s.out)).map(pj), w, h, o.thumb ? [4, 4, 4, 4] : [14, 14, 14, 14]);
+  const P = (q: V3) => f(pj(q));
+  const sw = o.thumb ? 1 : 1.4;
+  const marks: Mark[] = [];
+  const hits: Mark[] = [];
+  const grips: Grip[] = [];
+  const spig = (s: (typeof S)[number]) => {
+    const t = "SP" + s.i;
+    const c = strokeFor(t, o);
+    const H = hull(s.ring.concat(s.out).map(P));
+    const R = s.out.map(P);
+    marks.push({ k: "path", d: poly(H), stroke: c, width: sw, fill: "#EDEDEE" });
+    marks.push({ k: "path", d: poly(R), stroke: c, width: sw, fill: "rgba(5,5,5,.28)" });
+    if (o.hit) hits.push({ k: "hit", d: poly(H), tag: t, width: 10, area: true });
+    if (o.hit && s.vis) {
+      const z = P(s.O), pu = P(add3(s.O, s.u)), pv = P(add3(s.O, s.v));
+      grips.push({ i: s.i, hull: H, u: [pu[0] - z[0], pu[1] - z[1]], v: [pv[0] - z[0], pv[1] - z[1]], x: s.q.x, y: s.q.y });
+    }
+  };
+  S.filter((s) => !s.vis).forEach(spig);
+  const open = new Set(Object.entries(pc.ends).filter(([, e]) => e && e !== "Closed").map(([k]) => k));
+  const shown: { fc: Face3; n: V3 }[] = [];
+  const inside: { fc: Face3; n: V3 }[] = [];
+  for (const fc of F) {
+    let n = normal(fc.v);
+    if (dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
+    if (dot(n, CV.v) > 1e-6) shown.push({ fc, n });
+    else if (!open.has(fc.id ?? "")) inside.push({ fc, n });
+  }
+  /* farthest faces first, each with its own edges, so a throat's faces sit behind the end that's nearer */
+  const far = (a: { fc: Face3 }, b: { fc: Face3 }) => dot(cent(a.fc.v), CV.v) - dot(cent(b.fc.v), CV.v);
+  shown.sort(far);
+  inside.sort(far);
+  /* the inside, in sight only through an open end */
+  if (shown.some((x) => open.has(x.fc.id ?? "")))
+    for (const { fc, n } of inside) {
+      const g = Math.round(168 + Math.max(0, dot(mul(n, -1) as V3, Lt)) * 52);
+      marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill: `rgb(${g},${g},${g})` });
+      fc.v.forEach((q, i) => { if (fc.t[i] !== "~") marks.push({ k: "path", d: `M${P2(P(q))}L${P2(P(fc.v[(i + 1) % fc.v.length]))}`, stroke: GREYQ, width: o.thumb ? 0.6 : 0.9, round: true }); });
+    }
+  const key = (q: V3, r: V3) => [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
+  /* a seam between two curved faces both in sight is no edge */
+  const smooth = new Map<string, number>();
+  for (const { fc } of shown) fc.v.forEach((q, i) => { if (fc.t[i] === "~") { const k = key(q, fc.v[(i + 1) % fc.v.length]); smooth.set(k, (smooth.get(k) ?? 0) + 1); } });
+  const ins = pc.ins.at !== "none" ? pc.ins.mm : 0;
+  for (const { fc, n } of shown) {
+    const lum = Math.max(0, dot(n, Lt));
+    const a = 0.03 + (1 - lum) * 0.2;
+    const g = Math.round(255 - 250 * a);
+    const fill = `rgb(${g},${g},${g})`;
+    const id = fc.id ?? "";
+    if (open.has(id)) {
+      const e = pc.ends[id as keyof typeof pc.ends];
+      const t = pc.turn[id as keyof typeof pc.turn];
+      const d = e === "TDF" ? 35 : e === "Turnout" ? (t ?? 20) : e === "Turn-in" ? (t ?? 15) : 0;
+      if (d) {
+        const B = band(fc.v, n, d, e !== "Turn-in");
+        const [outer, inner] = e === "Turn-in" ? [fc.v, B] : [B, fc.v];
+        marks.push({ k: "path", d: poly(outer.map(P)) + poly(inner.slice().reverse().map(P)), stroke: "none", width: 0, fill });
+        marks.push({ k: "path", d: poly((e === "Turn-in" ? B : outer).map(P)), stroke: INK, width: o.thumb ? 0.8 : 1 });
+      }
+      if (ins) {
+        const out = pc.ins.at === "out";
+        const I = band(fc.v, n, ins, out);
+        const [x, y] = out ? [I, fc.v] : [fc.v, I];
+        marks.push({ k: "path", d: poly(x.map(P)) + poly(y.slice().reverse().map(P)), stroke: "none", width: 0, fill: pc.ins.type === "Fibreglass" ? FIBREGLASS : RUBBER });
+        marks.push({ k: "path", d: poly(I.map(P)), stroke: INK, width: 0.8 });
+      }
+    } else marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill });
+    fc.v.forEach((q, i) => {
+      const r = fc.v[(i + 1) % fc.v.length];
+      let t = fc.t[i];
+      if (t === "~") {
+        if ((smooth.get(key(q, r)) ?? 0) > 1) return;
+        t = "R";
+      }
+      const a2 = P(q), b2 = P(r);
+      const on = !!t && t === o.sel;
+      marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: strokeFor(o.faces ? null : t, o), width: on ? 2.6 : sw, round: true });
+      if (o.hit && t && !o.faces) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
+    });
+    if (o.hit && o.faces && id) hits.push({ k: "hit", d: poly(fc.v.map(P)), tag: "face:" + id, width: 0, area: true });
+  }
+  S.filter((s) => s.vis).forEach(spig);
+  /* the gaps from a spigot to each edge of its face */
+  for (const s of S) {
+    if (!s.vis || !o.gaps?.includes(s.i)) continue;
+    const { O, u, v, q } = s;
+    const at = (x: number, y: number) => P(add3(O, add3(mul(u, x), mul(v, y))));
+    const G: [V2, V2][] = [
+      [at(0, q.y), at(q.x - q.w / 2, q.y)],
+      [at(q.x + q.w / 2, q.y), at(q.U, q.y)],
+      [at(q.x, 0), at(q.x, q.y - q.h / 2)],
+      [at(q.x, q.y + q.h / 2), at(q.x, q.V)],
+    ];
+    spGaps(pc as BoxPiece, s.sp).forEach(([, mm], k) => {
+      const [a2, b2] = G[k];
+      marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: INK, width: 1 });
+      marks.push({ k: "dot", x: a2[0], y: a2[1], r: 1.8, fill: INK });
+      marks.push({ k: "dot", x: b2[0], y: b2[1], r: 1.8, fill: INK });
+      marks.push({ k: "text", x: (a2[0] + b2[0]) / 2, y: (a2[1] + b2[1]) / 2, text: String(mm), size: 10, weight: 700, fill: INK, anchor: "middle", halo: true });
+    });
+  }
+  /* each face in sight named, a dot on one still to set; the one being set outlined */
+  if (o.faces) {
+    const by: Record<string, { P: V2[]; ar: number }[]> = {};
+    for (const { fc } of shown) {
+      const Q = fc.v.map(P);
+      (by[fc.id ?? ""] ??= []).push({ P: Q, ar: area2(Q) });
+    }
+    const E = new Map<string, { a: V2; b: V2; n: number }>();
+    for (const { P: Q } of by[o.face ?? ""] ?? [])
+      Q.forEach((a2, i) => {
+        const b2 = Q[(i + 1) % Q.length];
+        const k = [P2(a2), P2(b2)].sort().join("|");
+        const e = E.get(k);
+        if (e) e.n++;
+        else E.set(k, { a: a2, b: b2, n: 1 });
+      });
+    let d = "";
+    for (const e of E.values()) if (e.n === 1) d += `M${P2(e.a)}L${P2(e.b)}`;
+    if (d) marks.push({ k: "path", d, stroke: BLUE, width: 2.4, round: true });
+    for (const fd of faceList(pc)) {
+      const g = by[fd.id];
+      if (!g || g.reduce((a2, x) => a2 + x.ar, 0) < 700) continue;
+      const big = g.reduce((a2, x) => (x.ar > a2.ar ? x : a2));
+      const c: V2 = [big.P.reduce((a2, q) => a2 + q[0], 0) / big.P.length, big.P.reduce((a2, q) => a2 + q[1], 0) / big.P.length];
+      const want = faceWants(pc, fd);
+      const on = fd.id === o.face;
+      const x = c[0] + (want ? 5 : 0);
+      marks.push({ k: "text", x, y: c[1], text: fd.name, size: 11, weight: on ? 700 : 600, fill: on ? INK : GREYQ, anchor: "middle", halo: true });
+      if (want) marks.push({ k: "dot", x: x - (fd.name.length * 6.1) / 2 - 6, y: c[1], r: 3.5, fill: ORANGE });
+    }
+  }
+  return { w, h, marks: marks.concat(hits), label: `${pc.name} in 3D`, grips };
+}
+/** A spigot in 3D: its ring on the face where it sits, and the same ring its length out. */
 function spig3(pc: BoxPiece, sp: Spigot) {
   const { W, D0, D1, H0, H1 } = pc.p;
   const Hm = Math.min(H0, H1), Dm = (D0 + D1) / 2, Hc = (H0 + H1) / 2;
@@ -203,66 +403,13 @@ function spig3(pc: BoxPiece, sp: Spigot) {
     left: { c: [0, H0 / 2, D0 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [-1, 0, 0] as V3 },
     right: { c: [W, H1 / 2, D1 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [1, 0, 0] as V3 },
   }[sp.face];
-  const ring = stad(sp.w ?? sp.d, sp.h ?? sp.d).map(([a, b]) => add3(F.c, add3(mul(F.u, a), mul(F.v, b))));
-  const out = ring.map((q) => add3(q, mul(F.n, sp.len)));
-  return { ring, out, n: F.n };
-}
-
-/* ---------- the piece in 3D ---------- */
-export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
-  const CV = camVecs(o.cam ?? DEFCAM);
-  const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
-  const F = pc.kind === "elbow" ? solidElbow(pc.p) : solidBox(pc.p);
-  const S = pc.kind === "box" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
-  const all = F.flatMap((f) => f.v);
-  const bc = cent(all);
-  const Lt = ((): V3 => { const l: V3 = [0.35, 1, 0.62]; const n = Math.hypot(...l); return [l[0] / n, l[1] / n, l[2] / n]; })();
-  const { f } = fit(all.concat(S.flatMap((s) => s.out)).map(pj), w, h, o.thumb ? [4, 4, 4, 4] : [14, 14, 14, 14]);
-  const sw = o.thumb ? 1 : 1.4;
-  const marks: Mark[] = [];
-  const hits: Mark[] = [];
-  const spig = (s: (typeof S)[number]) => {
-    const t = "SP" + s.i;
-    const c = strokeFor(t, o);
-    const H = hull(s.ring.concat(s.out).map((q) => f(pj(q))));
-    const R = s.out.map((q) => f(pj(q)));
-    marks.push({ k: "path", d: poly(H), stroke: c, width: sw, fill: "#EDEDEE" });
-    marks.push({ k: "path", d: poly(R), stroke: c, width: sw, fill: "rgba(5,5,5,.28)" });
-    if (o.hit) hits.push({ k: "hit", d: poly(H), tag: t, width: 10, area: true });
-  };
-  S.filter((s) => !s.vis).forEach(spig);
-  /* farthest faces first, each with its own edges, so a throat's faces sit behind the end that's nearer */
-  const shown: { fc: Face3; n: V3 }[] = [];
-  for (const fc of F) {
-    let n = normal(fc.v);
-    if (dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
-    if (dot(n, CV.v) > 1e-6) shown.push({ fc, n });
-  }
-  shown.sort((a, b) => dot(cent(a.fc.v), CV.v) - dot(cent(b.fc.v), CV.v));
-  const key = (q: V3, r: V3) => [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
-  /* a seam between two curved faces both in sight is no edge */
-  const smooth = new Map<string, number>();
-  for (const { fc } of shown) fc.v.forEach((q, i) => { if (fc.t[i] === "~") { const k = key(q, fc.v[(i + 1) % fc.v.length]); smooth.set(k, (smooth.get(k) ?? 0) + 1); } });
-  for (const { fc, n } of shown) {
-    const lum = Math.max(0, dot(n, Lt));
-    const a = 0.03 + (1 - lum) * 0.2;
-    const g = Math.round(255 - 250 * a);
-    marks.push({ k: "path", d: poly(fc.v.map((q) => f(pj(q)))), stroke: "none", width: 0, fill: `rgb(${g},${g},${g})` });
-    fc.v.forEach((q, i) => {
-      const r = fc.v[(i + 1) % fc.v.length];
-      let t = fc.t[i];
-      if (t === "~") {
-        if ((smooth.get(key(q, r)) ?? 0) > 1) return;
-        t = "R";
-      }
-      const a2 = f(pj(q)), b2 = f(pj(r));
-      const on = !!t && t === o.sel;
-      marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: strokeFor(t, o), width: on ? 2.6 : sw, round: true });
-      if (o.hit && t) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
-    });
-  }
-  S.filter((s) => s.vis).forEach(spig);
-  return { w, h, marks: marks.concat(hits), label: `${pc.name} in 3D` };
+  const q = spPos(pc, sp);
+  /* the face's corner, and the spigot's centre where it's been put */
+  const O = add3(F.c, add3(mul(F.u, -q.U / 2), mul(F.v, -q.V / 2)));
+  const C = add3(O, add3(mul(F.u, q.x), mul(F.v, q.y)));
+  const ring = stad(sp.w ?? sp.d, sp.h ?? sp.d).map(([a, b]) => add3(C, add3(mul(F.u, a), mul(F.v, b))));
+  const out = ring.map((r) => add3(r, mul(F.n, sp.len)));
+  return { ring, out, n: F.n, O, u: F.u, v: F.v, q };
 }
 
 /* ---------- flat views ---------- */
@@ -361,22 +508,23 @@ export function views(pc: Piece): Flat[] {
   const o = viewOpts(pc);
   pc.spig.forEach((sp, i) => {
     const t = "SP" + i, Lg = sp.len, sw = sp.w ?? sp.d, sh = sp.h ?? sp.d;
+    const { x, y } = spPos(pc, sp);
     if (sp.face === "front" || sp.face === "back") {
-      fsh.push({ pts: oval(W / 2, -Hm / 2, sw, sh), t, dash: sp.face === "back" });
-      tsh.push({ pts: rect(W / 2 - sw / 2, sp.face === "back" ? -Lg : Dm, W / 2 + sw / 2, sp.face === "back" ? 0 : Dm + Lg), t });
-      flab.push({ p: [W / 2, -Hm / 2], fitW: sw, text: sp.shape === "oval" ? `${sw} × ${sh}` : spSize(sp), col: textCol(t, o) });
+      fsh.push({ pts: oval(x, -y, sw, sh), t, dash: sp.face === "back" });
+      tsh.push({ pts: rect(x - sw / 2, sp.face === "back" ? -Lg : Dm, x + sw / 2, sp.face === "back" ? 0 : Dm + Lg), t });
+      flab.push({ p: [x, -y], fitW: sw, text: sp.shape === "oval" ? `${sw} × ${sh}` : spSize(sp), col: textCol(t, o) });
     }
     if (sp.face === "top") {
-      fsh.push({ pts: rect(W / 2 - sw / 2, -Hc - Lg, W / 2 + sw / 2, -Hc), t });
-      tsh.push({ pts: oval(W / 2, Dm / 2, sw, sh), t });
+      fsh.push({ pts: rect(x - sw / 2, -Hc - Lg, x + sw / 2, -Hc), t });
+      tsh.push({ pts: oval(x, y, sw, sh), t });
     }
     if (sp.face === "left") {
-      fsh.push({ pts: rect(-Lg, -H0 / 2 - sh / 2, 0, -H0 / 2 + sh / 2), t });
-      tsh.push({ pts: rect(-Lg, D0 / 2 - sw / 2, 0, D0 / 2 + sw / 2), t });
+      fsh.push({ pts: rect(-Lg, -y - sh / 2, 0, -y + sh / 2), t });
+      tsh.push({ pts: rect(-Lg, x - sw / 2, 0, x + sw / 2), t });
     }
     if (sp.face === "right") {
-      fsh.push({ pts: rect(W, -H1 / 2 - sh / 2, W + Lg, -H1 / 2 + sh / 2), t });
-      tsh.push({ pts: rect(W, D1 / 2 - sw / 2, W + Lg, D1 / 2 + sw / 2), t });
+      fsh.push({ pts: rect(W, -y - sh / 2, W + Lg, -y + sh / 2), t });
+      tsh.push({ pts: rect(W, x - sw / 2, W + Lg, x + sw / 2), t });
     }
   });
   if (pc.ends.front && pc.ends.front !== "Closed" && !pc.spig.some((s) => s.face === "front" || s.face === "back"))

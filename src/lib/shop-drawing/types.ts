@@ -28,6 +28,10 @@ export type Spigot = {
   shape?: "round" | "oval" | "nofit";
   w?: number;
   h?: number;
+  /** Where its centre sits on its face, mm: x along the face, y up it (front to back on the top). Absent, centred;
+      kept 25 clear of every edge (Isaac, 30 November 2026: "drag spigot across face its on to postion"). */
+  x?: number;
+  y?: number;
 };
 
 export type Insulation = { mm: number; type: "Rubber" | "Fibreglass" | null; at: "in" | "out" | "none" | null };

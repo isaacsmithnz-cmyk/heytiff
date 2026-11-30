@@ -157,6 +157,112 @@ export function addSpig(pc: BoxPiece, face: Face, inch: number | null, d?: numbe
   return pc.spig.length - 1;
 }
 
+/** Where a spigot sits on its face: its centre, kept 25 clear of every edge; centred when it hasn't been put. */
+export function spPos(pc: BoxPiece, sp: Spigot) {
+  const [U, V] = faceUV(pc, sp.face);
+  const w = sp.w ?? sp.d;
+  const h = sp.h ?? sp.d;
+  const cl = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
+  return { U, V, w, h, x: cl(sp.x ?? U / 2, CLEAR + w / 2, U - CLEAR - w / 2), y: cl(sp.y ?? V / 2, CLEAR + h / 2, V - CLEAR - h / 2) };
+}
+/** The edges each way across a face, as they're called: along it, then up it. */
+const GAP_NAMES: Record<Face, [string, string, string, string]> = {
+  front: ["left end", "right end", "bottom", "top"],
+  back: ["left end", "right end", "bottom", "top"],
+  top: ["left end", "right end", "back", "front"],
+  left: ["back", "front", "bottom", "top"],
+  right: ["back", "front", "bottom", "top"],
+};
+/** A spigot's gap to each edge of its face, mm, named by the edge. */
+export function spGaps(pc: BoxPiece, sp: Spigot): [string, number][] {
+  const q = spPos(pc, sp);
+  const n = GAP_NAMES[sp.face];
+  return [
+    [n[0], Math.round(q.x - q.w / 2)],
+    [n[1], Math.round(q.U - q.x - q.w / 2)],
+    [n[2], Math.round(q.y - q.h / 2)],
+    [n[3], Math.round(q.V - q.y - q.h / 2)],
+  ];
+}
+/** A spigot put at x, y on its face: the gap to its first edge each way in 5s, never closer than 25. */
+export function placeSpig(pc: BoxPiece, sp: Spigot, x: number, y: number): void {
+  sp.x = x;
+  sp.y = y;
+  const q = spPos(pc, sp);
+  sp.x = Math.round((q.x - q.w / 2) / 5) * 5 + q.w / 2;
+  sp.y = Math.round((q.y - q.h / 2) / 5) * 5 + q.h / 2;
+  const r = spPos(pc, sp);
+  sp.x = r.x;
+  sp.y = r.y;
+}
+/** Back to the middle of its face. */
+export function centreSpig(sp: Spigot): void {
+  delete sp.x;
+  delete sp.y;
+}
+
+/* ---------- a piece's faces (Isaac, 30 November 2026: "pick a side from a 3d shape then adjust size"): each with its
+   own sizes, how it joins, the spigots it carries, and where the 3D looks from to show it ---------- */
+export type FaceId = "bottom" | "side" | "heel" | "cheek" | "throat" | "front" | "back" | "top" | "left" | "right";
+export type FaceDef = { id: FaceId; name: string; tags: Tag[]; end?: EndKey; spig?: Face; cam: { yaw: number; pitch: number } };
+export function faceList(pc: Piece): FaceDef[] {
+  if (pc.kind === "elbow") {
+    const th = throat(pc);
+    return [
+      { id: "bottom", name: "Bottom end", tags: ["W", th ? "E" : "L"], end: "bottom", cam: { yaw: 28, pitch: -38 } },
+      { id: "side", name: "Side end", tags: ["W", th ? "F" : "H"], end: "side", cam: { yaw: 72, pitch: 14 } },
+      { id: "heel", name: "Heel", tags: ["R", "S"], cam: { yaw: -38, pitch: 30 } },
+      { id: "cheek", name: "Cheek", tags: ["L", "H", "A", "B"], cam: { yaw: 18, pitch: 16 } },
+      ...(th ? [{ id: "throat" as const, name: "Throat", tags: ["A", "B"] as Tag[], cam: { yaw: 62, pitch: -30 } }] : []),
+    ];
+  }
+  const lD = pc.p.D0 === pc.p.D1;
+  const lH = pc.p.H0 === pc.p.H1;
+  const across: Tag[] = lH ? ["W", "H0"] : ["W", "H0", "H1"];
+  const flat: Tag[] = lD ? ["W", "D0"] : ["W", "D0", "D1"];
+  return [
+    { id: "front", name: "Front", tags: across, end: "front", spig: "front", cam: { yaw: 22, pitch: 18 } },
+    { id: "left", name: "Left end", tags: ["D0", "H0"], end: "left", spig: "left", cam: { yaw: -62, pitch: 18 } },
+    { id: "right", name: "Right end", tags: ["D1", "H1"], end: "right", spig: "right", cam: { yaw: 68, pitch: 18 } },
+    { id: "top", name: "Top", tags: flat, end: "top", spig: "top", cam: { yaw: 30, pitch: 62 } },
+    { id: "back", name: "Back", tags: across, end: "back", spig: "back", cam: { yaw: 205, pitch: 18 } },
+    { id: "bottom", name: "Bottom", tags: flat, cam: { yaw: 30, pitch: -55 } },
+  ];
+}
+export const faceOf = (pc: Piece, id: string) => faceList(pc).find((f) => f.id === id) ?? null;
+/** An end that's open, by its key. */
+export const isOpen = (pc: Piece, k: EndKey | undefined) => !!k && !!pc.ends[k] && pc.ends[k] !== "Closed";
+/** Something on the face still wants a person: a size not set, how its end joins still asked, a spigot that doesn't fit. */
+export function faceWants(pc: Piece, f: FaceDef): boolean {
+  const w = checkTags(pc);
+  if (f.tags.some((t) => w.includes(t))) return true;
+  if (f.end && pc.checks[endCheck(f.end)] && !pc.checks[endCheck(f.end)].a) return true;
+  return !!f.spig && pc.spig.some((sp) => sp.face === f.spig && sp.shape === "nofit");
+}
+/** The next face still to set, in the piece's own order; null when every face is set. */
+export function nextFace(pc: Piece, id: string | null): FaceId | null {
+  return faceList(pc).find((f) => f.id !== id && faceWants(pc, f))?.id ?? null;
+}
+/** A face in a line: its size and how it joins. */
+export function faceSub(pc: Piece, f: FaceDef): string {
+  const j = (k: EndKey) => (pc.ends[k] ? endTxt(pc, k) : "Closed");
+  if (pc.kind === "elbow") {
+    const p = pc.p;
+    if (f.id === "bottom") return `${p.W} × ${bEnd(p)}, ${j("bottom")}`;
+    if (f.id === "side") return `${p.W} × ${sEnd(p)}, ${j("side")}`;
+    if (f.id === "heel") return `R${p.R}, then ${p.L - p.R} straight`;
+    if (f.id === "throat") return `Square, ${p.A} across, ${p.B} up`;
+    return `${p.L} long, ${p.H} high${throat(pc) ? `, a throat ${p.A} × ${p.B}` : ""}`;
+  }
+  const p = pc.p;
+  const h = p.H0 === p.H1 ? `${p.H0}` : `${p.H0} to ${p.H1}`;
+  const d = p.D0 === p.D1 ? `${p.D0}` : `${p.D0} to ${p.D1}`;
+  const sz = f.id === "left" ? `${p.D0} × ${p.H0}` : f.id === "right" ? `${p.D1} × ${p.H1}` : f.id === "top" || f.id === "bottom" ? `${p.W} × ${d}` : `${p.W} × ${h}`;
+  const end = f.end ? (isOpen(pc, f.end) ? (pc.ends[f.end] === "Raw" ? "open, raw edge" : endTxt(pc, f.end)) : "closed") : null;
+  const sp = pc.spig.filter((x) => x.face === f.spig).map((x) => `a ${spSize(x)} spigot`);
+  return [sz, end, ...sp].filter(Boolean).join(", ");
+}
+
 /* ---------- what is still to check ---------- */
 export const openChecks = (pc: Piece) => Object.values(pc.checks).filter((c) => !c.a);
 export const checkTags = (pc: Piece): Tag[] => [...openChecks(pc).flatMap((c) => c.tags), ...pc.unset];

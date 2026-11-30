@@ -1,4 +1,4 @@
-import { addSpig, change, lineName, newPiece, rows, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { addSpig, centreSpig, change, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
@@ -278,5 +278,60 @@ describe("drawing", () => {
         expect(s.startsWith("<svg")).toBe(true);
       }
     }
+  });
+});
+
+describe("a piece set by its faces (Isaac, 30 November 2026: \"pick a side from a 3d shape then adjust size\")", () => {
+  it("an elbow's faces carry their own sizes, and Next goes to the first still to set", () => {
+    const pc = newPiece("Radius heel elbow", 1) as ElbowPiece;
+    expect(faceList(pc).map((f) => f.id)).toEqual(["bottom", "side", "heel", "cheek"]);
+    expect(nextFace(pc, "side")).toBe("bottom");
+    okFollow(change(pc, "W", 915));
+    okFollow(change(pc, "L", 730));
+    okFollow(change(pc, "H", 330));
+    okFollow(change(pc, "R", 330));
+    expect(nextFace(pc, null)).toBeNull();
+    okFollow(change(pc, "A", 360));
+    expect(faceList(pc).map((f) => f.id)).toContain("throat");
+    expect(faceSub(pc, faceOf(pc, "bottom")!)).toBe("915 × 730, TDF");
+    expect(faceOf(pc, "bottom")!.tags).toEqual(["W", "E"]);
+  });
+  it("a box's open face takes no spigot; a closed one says what's on it", () => {
+    const pc = newPiece("Plenum box", 1) as BoxPiece;
+    expect(isOpen(pc, "front")).toBe(true);
+    addSpig(pc, "back", 14);
+    expect(faceSub(pc, faceOf(pc, "back")!)).toBe("1150 × 300, closed, a 14 in spigot");
+  });
+  it("a spigot is put where it's dragged, in 5s, never nearer an edge than 25, and centred again", () => {
+    const pc = newPiece("Plenum box", 1) as BoxPiece;
+    const i = addSpig(pc, "back", 14);
+    const sp = pc.spig[i];
+    expect(spGaps(pc, sp).map((g) => g[1])).toEqual([372, 372, 25, 25]);
+    placeSpig(pc, sp, 300, 999);
+    expect(spGaps(pc, sp)).toEqual([["left end", 95], ["right end", 648], ["bottom", 25], ["top", 25]]);
+    placeSpig(pc, sp, -500, 0);
+    expect(spGaps(pc, sp)[0]).toEqual(["left end", 25]);
+    centreSpig(sp);
+    expect(spGaps(pc, sp)[0][1]).toBe(372);
+    expect(badPieces([pc])).toBeNull();
+    expect(badPieces([{ ...pc, spig: [{ ...sp, x: -4 }] }])).toMatch(/where a spigot sits/);
+  });
+  it("the 3D is hollow: an open end shows the inside, with its frame and its lining; its faces are pressed by name", () => {
+    const pc = elbow();
+    pc.ins = { mm: 25, type: "Fibreglass", at: "in" };
+    const sc = iso(pc, 340, 190, viewOpts(pc, { hit: true, faces: true, cam: { yaw: 72, pitch: 14 } }));
+    const fills = sc.marks.filter((m) => m.k === "path").map((m) => (m as { fill?: string }).fill);
+    expect(fills).toContain("#FACC15");
+    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "face:side")).toBe(true);
+    expect(sc.marks.some((m) => m.k === "text" && m.text === "Side end")).toBe(true);
+    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "W")).toBe(false);
+  });
+  it("a spigot on its face can be gripped, and its gaps drawn", () => {
+    const pc = newPiece("Plenum box", 1) as BoxPiece;
+    addSpig(pc, "front", 10);
+    pc.ends = {};
+    const sc = iso(pc, 340, 190, viewOpts(pc, { hit: true, faces: true, gaps: [0] }));
+    expect(sc.grips?.[0]).toMatchObject({ i: 0, x: 575 });
+    expect(sc.marks.filter((m) => m.k === "text" && /^\d+$/.test(m.text)).map((m) => (m as { text: string }).text)).toEqual(["450", "450", "25", "25"]);
   });
 });

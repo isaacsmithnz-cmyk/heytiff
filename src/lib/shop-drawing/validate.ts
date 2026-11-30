@@ -50,6 +50,7 @@ export function badPieces(v: unknown): string | null {
     for (const s of pc.spig) {
       if (!isObj(s) || !FACES.has(s.face as string) || !size(s.d) || !size(s.len)) return at + "a spigot.";
       if (!(s.inch === null || (Number.isInteger(s.inch) && (s.inch as number) > 0 && (s.inch as number) <= 40))) return at + "a spigot's inches.";
+      for (const k of ["x", "y"]) if (s[k] !== undefined && !(typeof s[k] === "number" && Number.isFinite(s[k]) && (s[k] as number) >= 0 && (s[k] as number) <= 4000)) return at + "where a spigot sits.";
     }
     if (!Array.isArray(pc.unset) || !pc.unset.every((t) => TAGS.has(t as string))) return at + "unset sizes.";
     if (!isObj(pc.checks) || Object.keys(pc.checks).length > 10) return at + "checks.";

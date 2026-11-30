@@ -78,4 +78,16 @@ describe("Home's Schedule", () => {
     const css = fs.readFileSync(path.join(process.cwd(), "src/app/dashboard/shell.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).toMatch(/\.fg \.hm-sd--nomap \.hm-sd-list \{[^}]*height:auto;[^}]*max-height:368px;/);
   });
+
+  it("a day with nothing booked has Tiff on holiday under the words, the sea either side, hidden from a screen reader; a day with jobs hasn't", () => {
+    const { container, unmount } = render(<HomeSchedule first={day("2026-11-20", [], true)} days={DAYS} />);
+    expect(screen.getByText("Nothing booked today")).toBeInTheDocument();
+    const art = container.querySelector(".hm-holiday");
+    expect(art).toHaveAttribute("aria-hidden", "true");
+    expect(art!.querySelector("img")).toHaveAttribute("src", expect.stringContaining("today-holiday.png"));
+    expect(art!.querySelectorAll(".hm-sea")).toHaveLength(2);
+    unmount();
+    const busy = render(<HomeSchedule first={day("2026-11-20", [job("3001", "Ng")], true)} days={DAYS} />);
+    expect(busy.container.querySelector(".hm-holiday")).toBeNull();
+  });
 });

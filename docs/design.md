@@ -348,7 +348,13 @@ here rather than in the table below, each with his words and the day.
     suburb), the start, and where it's up to (On site, Done, Didn't go
     ahead, On now, Booked; a day ahead says its kind). Done goes grey. Who
     is free all day (Schedule capacity's people with nothing booked and no
-    time off) is said once over the list, and whose birthday it is today.
+    time off) is said once over the list, and whose birthday it is today. A
+    day with nothing booked says so, and under it Tiff is on holiday, as
+    on the phone's Today: his drawing of the mark on a lounger, black line
+    on the white, 400 wide in the middle of the card, with the sea a wavy
+    line across the card at the island's widest, broken by the island
+    (Isaac, 30 November 2026: "can you put nothing booked picture on web
+    home", "put a line across to show ocean around island", "wavy").
   - **The map** beside the list, 640 at most: Google's picture of the view
     under the page's own pins, the key on the server (`/api/home/day-map`).
     A job still to do is its number in its colour; a done one a grey dot;

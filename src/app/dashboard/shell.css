@@ -7630,6 +7630,17 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 /* no map beside it: the list is as tall as what it holds, up to the map's height */
 .fg .hm-sd--nomap .hm-sd-list { height:auto; max-height:368px; }
 .fg .hm-sd-note { margin:0; padding:0 0 8px; font-size:13px; line-height:18px; color:var(--q); }
+/* nothing booked: Tiff on holiday under the words, as on the phone, the
+   list taking the card's height so the drawing sits in the middle of it;
+   the sea a wavy line across, from the island's sides (4% and 96.9% of the
+   drawing, at 84.9% of its height) out to the card's */
+.fg .hm-sd--nomap .hm-sd-list:has(.hm-holiday) { max-height:none; }
+.fg .hm-holiday { flex:1 1 auto; display:flex; align-items:center; justify-content:center; overflow:hidden; padding:16px 0 0; }
+.fg .hm-holiday-art { position:relative; width:min(400px, 100%); }
+.fg .hm-holiday-art img { position:relative; display:block; width:100%; height:auto; }
+.fg .hm-sea { position:absolute; top:calc(84.9% - 6px); width:100vw; height:12px; background:var(--ink); -webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='12'%3E%3Cpath d='M0 6q9-4 18 0t18 0' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E"); mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='12'%3E%3Cpath d='M0 6q9-4 18 0t18 0' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E"); -webkit-mask-repeat:repeat-x; mask-repeat:repeat-x; -webkit-mask-size:36px 12px; mask-size:36px 12px; }
+.fg .hm-sea--l { right:96%; -webkit-mask-position:right center; mask-position:right center; }
+.fg .hm-sea--r { left:96.9%; -webkit-mask-position:left center; mask-position:left center; }
 .fg .hm-sd-list .hm-bdays { padding:0 0 8px; }
 .fg .hm-sd-rows { display:flex; flex-direction:column; margin:0; padding:0; list-style:none; }
 .fg .hm-sd-item { list-style:none; }

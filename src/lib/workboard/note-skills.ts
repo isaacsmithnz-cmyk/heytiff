@@ -431,7 +431,7 @@ export function skillRow(s: ProposedSkill, who: string): { lead: string; text: s
     case "vehicle_issue":
       return { lead: "Vehicle", text: join(s.vehicleHint, s.problem), needs: false };
     case "site_note":
-      return { lead: "Site note", text: s.text, needs: false };
+      return { lead: "Site info", text: s.text, needs: false };
     case "job_contact":
       return { lead: "Contact", text: join(s.name, s.role, s.phone, s.email), needs: false };
     case "stock_taken":

@@ -184,22 +184,22 @@ it("keeps Book a visit's room while the visits are read, so nothing jumps", () =
 
 /* Site notes (build 9): beside the address in the head, the orange asterisk
    on it only when the site has notes; no job, or no address, no button. */
-it("offers Site notes beside the site, marked only when the site has notes", async () => {
+it("offers Site info beside the site, marked only when the site has notes", async () => {
   const { rerender } = render(<JobSiteWords detail={detail({ purchaseOrder: "PO-77" })} jobUuid="job-3416" />);
-  const button = await screen.findByRole("button", { name: /^Site notes\s?, the site has notes$/ });
+  const button = await screen.findByRole("button", { name: /^Site info\s?, the site has info$/ });
   expect(button.querySelector(".stn-mark")).not.toBeNull();
   /* the phone's building on the button, always (Isaac, 15 November 2026) */
   expect(button.querySelector(".stn-bldg")).not.toBeNull();
   expect(screen.getByText("PO-77")).toBeInTheDocument();
 
   rerender(<JobSiteWords detail={detail()} jobUuid="job-bare" />);
-  expect(await screen.findByRole("button", { name: "Site notes" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Site notes" }).querySelector(".stn-mark")).toBeNull();
+  expect(await screen.findByRole("button", { name: "Site info" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Site info" }).querySelector(".stn-mark")).toBeNull();
 
   rerender(<JobSiteWords detail={detail()} jobUuid={null} />);
-  expect(screen.queryByRole("button", { name: /Site notes/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Site info/ })).toBeNull();
   rerender(<JobSiteWords detail={detail({ address: "", suburb: "" })} jobUuid="job-3416" />);
-  expect(screen.queryByRole("button", { name: /Site notes/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Site info/ })).toBeNull();
 });
 
 it("lays a one-line address over two lines at its last comma (3533)", () => {

@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const session = await auth0.getSession();
   const orgId = (session?.orgId as string | undefined) ?? null;
   if (!orgId || !session?.user?.sub || !(await can("workboard"))) {
-    return Response.json({ ok: false, reason: "Site notes need access to Jobs." }, { status: 403 });
+    return Response.json({ ok: false, reason: "Site info needs access to Jobs." }, { status: 403 });
   }
   const params = new URL(req.url).searchParams;
   const job = (params.get("job") ?? "").trim().slice(0, 80);

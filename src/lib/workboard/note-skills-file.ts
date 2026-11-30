@@ -256,7 +256,7 @@ export async function doSkill(
     case "site_note": {
       if (!job) return said(NO_JOB);
       const r = await addSiteNote({ jobUuid: job, kind: "other", words: s.text, whole: true });
-      return r.ok ? made(`A site note for next time: ${s.text}.`, { do: "siteNote", job, id: r.id }) : said(`The site note wasn't kept: ${r.error}`);
+      return r.ok ? made(`Site info for next time: ${s.text}.`, { do: "siteNote", job, id: r.id }) : said(`The site info wasn't kept: ${r.error}`);
     }
 
     case "job_contact": {

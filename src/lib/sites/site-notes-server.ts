@@ -407,7 +407,7 @@ export async function changeSiteNoteFor(
   input: { jobUuid: string; id: string; kind: SiteNoteKind; words: unknown; whole: boolean; video?: unknown },
 ): Promise<SiteWrite> {
   const found = await shownNote(w.orgId, input.jobUuid, input.id);
-  if (!found) return { ok: false, error: "That note has changed since. Close and open Site notes again." };
+  if (!found) return { ok: false, error: "That note has changed since. Close and open Site info again." };
   const words = cleanWords(input.words);
   if (!words) return { ok: false, error: "Write the note first." };
   if (!input.whole && !found.site.unit) return { ok: false, error: "This job isn't at a unit." };
@@ -426,7 +426,7 @@ export async function changeSiteNoteFor(
     .is("replaced_at", null)
     .is("removed_at", null)
     .select("id");
-  if (!took || took.length === 0) return { ok: false, error: "That note has changed since. Close and open Site notes again." };
+  if (!took || took.length === 0) return { ok: false, error: "That note has changed since. Close and open Site info again." };
   const { data, error } = await supabaseAdmin
     .from("site_notes")
     .insert({
@@ -452,7 +452,7 @@ export async function changeSiteNoteFor(
 
 export async function removeSiteNoteFor(w: Writer, input: { jobUuid: string; id: string }): Promise<SiteWrite> {
   const found = await shownNote(w.orgId, input.jobUuid, input.id);
-  if (!found) return { ok: false, error: "That note has changed since. Close and open Site notes again." };
+  if (!found) return { ok: false, error: "That note has changed since. Close and open Site info again." };
   const { data } = await supabaseAdmin
     .from("site_notes")
     .update({ removed_at: new Date().toISOString(), removed_by: w.userId })
@@ -461,7 +461,7 @@ export async function removeSiteNoteFor(w: Writer, input: { jobUuid: string; id:
     .is("replaced_at", null)
     .is("removed_at", null)
     .select("id");
-  if (!data || data.length === 0) return { ok: false, error: "That note has changed since. Close and open Site notes again." };
+  if (!data || data.length === 0) return { ok: false, error: "That note has changed since. Close and open Site info again." };
   return { ok: true, id: found.row.id };
 }
 

@@ -270,6 +270,11 @@ export type PageGuess = {
 const CUT_PAD = 0.02;
 /** Smaller than this either way, as a part of the page, a box is no floor plan. */
 const CUT_LEAST = 0.08;
+/** Two of her boxes overlapping by no more than this, as a part of the page,
+    touch: she drew them a hair wide, and they're parted in the middle of it
+    (3615: the ground floor and its garage to 50% of the page, the first
+    floor from 49%, one look in three; read whole, it stayed one floor). */
+const CUT_TOUCH = 0.04;
 
 /** The boxes Tiff gave the floors one page draws, each as a part of the page
     ({left, top, right, bottom}, 0 to 1), made into where each floor is cut:
@@ -285,18 +290,23 @@ export function cutsOf(boxes: readonly { left: number; top: number; right: numbe
   for (let i = 0; i < at.length; i++) {
     for (let j = i + 1; j < at.length; j++) {
       const [a, c] = [at[i]!, at[j]!];
-      const apartX = a.r <= c.l || c.r <= a.l;
-      const apartY = a.b <= c.t || c.b <= a.t;
+      /* apart, or touching, along an axis: the first box's far edge no more than a touch past the second's near one */
+      const leftFirst = a.l <= c.l;
+      const upFirst = a.t <= c.t;
+      const overX = leftFirst ? a.r - c.l : c.r - a.l;
+      const overY = upFirst ? a.b - c.t : c.b - a.t;
+      const apartX = overX <= CUT_TOUCH && (leftFirst ? a.r <= c.r : c.r <= a.r);
+      const apartY = overY <= CUT_TOUCH && (upFirst ? a.b <= c.b : c.b <= a.b);
       if (!apartX && !apartY) return null;
       const [p, q] = [out[i]!, out[j]!];
       if (p.l >= q.r || q.l >= p.r || p.t >= q.b || q.t >= p.b) continue;
       if (apartX) {
-        const mid = a.r <= c.l ? (a.r + c.l) / 2 : (c.r + a.l) / 2;
-        if (a.r <= c.l) [p.r, q.l] = [Math.min(p.r, mid), Math.max(q.l, mid)];
+        const mid = leftFirst ? (a.r + c.l) / 2 : (c.r + a.l) / 2;
+        if (leftFirst) [p.r, q.l] = [Math.min(p.r, mid), Math.max(q.l, mid)];
         else [q.r, p.l] = [Math.min(q.r, mid), Math.max(p.l, mid)];
       } else {
-        const mid = a.b <= c.t ? (a.b + c.t) / 2 : (c.b + a.t) / 2;
-        if (a.b <= c.t) [p.b, q.t] = [Math.min(p.b, mid), Math.max(q.t, mid)];
+        const mid = upFirst ? (a.b + c.t) / 2 : (c.b + a.t) / 2;
+        if (upFirst) [p.b, q.t] = [Math.min(p.b, mid), Math.max(q.t, mid)];
         else [q.b, p.t] = [Math.min(q.b, mid), Math.max(p.t, mid)];
       }
     }

@@ -24,12 +24,13 @@ import { Initials } from "@/components/parts/initials";
 import { StateWord } from "@/components/parts/state";
 import { Tray } from "@/components/parts/tabs";
 import type { JobTime } from "@/lib/staff/rate-inputs";
+import { XeroWagesLine, wage, xeroNote, type XeroWages } from "./xero-wages";
 
 /* The lazy import lives OUT HERE, not in the component: React Compiler
    cannot lower an `import()` inside a component and skips the whole one. */
 const rateCalcActions = () => import("@/app/actions/rate-calc");
 
-export type StageProps = StepBodyProps & { jobTime: JobTime | null };
+export type StageProps = StepBodyProps & { jobTime: JobTime | null; xeroWages?: XeroWages | null };
 
 function StepHead({ name, children }: { name: string; children?: React.ReactNode }) {
   return <div className="rc-steptop"><h2>{name}</h2>{children}</div>;
@@ -70,7 +71,7 @@ const weeksOf = (s: RateCalcState, id: string | number) =>
   new Set((s.timesheets[id] ?? []).map(e => e.week_ending_date)).size;
 
 // ── Step 1 · Team and wages ─────────────────────────────────────────────
-export function TeamStep({ s, calc, jobTime }: StageProps) {
+export function TeamStep({ s, calc, jobTime, xeroWages = null }: StageProps) {
   const cost = new Map(calc.staffBreakdown.map(b => [String(b.id), b.annualCost]));
   const why = new Map(calc.unpriced.map(u => [String(u.id), u.why]));
   const total = calc.staffBreakdown.reduce((a, b) => a + b.annualCost, 0);
@@ -79,6 +80,7 @@ export function TeamStep({ s, calc, jobTime }: StageProps) {
   const off = Math.max(0, 100 - inst - svc);
   const measured = !calc.utilFromDefault;
   const wk = calc.weeksSubmitted;
+  const note = (p: (typeof s.staff)[number]) => xeroNote(xeroWages, p);
 
   if (s.staff.length === 0) {
     return (
@@ -94,6 +96,7 @@ export function TeamStep({ s, calc, jobTime }: StageProps) {
   return (
     <>
       <StepHead name="Team and wages"><LinkButton href="/dashboard/team">Open Team</LinkButton></StepHead>
+      <XeroWagesLine x={xeroWages} staff={s.staff} />
       <div className="rc-q">
         <table className="rc-table">
           <thead>
@@ -112,7 +115,12 @@ export function TeamStep({ s, calc, jobTime }: StageProps) {
                       <span><b>{p.name}</b><em>{p.role || p.employment_type}</em></span>
                     </span>
                   </td>
-                  <td className="rc-r">{p.hourly_wage > 0 ? money(p.hourly_wage) : <StateWord tone="look">No wage</StateWord>}</td>
+                  <td className="rc-r">
+                    <span className="rc-wage">
+                      {p.hourly_wage > 0 ? wage(p.hourly_wage) : <StateWord tone="look">No wage</StateWord>}
+                      {note(p) && <em>{note(p)}</em>}
+                    </span>
+                  </td>
                   <td className="rc-r">{weeksOf(s, id)}</td>
                   <td className="rc-r">{hasSplit ? <SplitBar p={p} /> : <StateWord tone="look">No split</StateWord>}</td>
                   <td className="rc-r">{gap ? <LinkButton href={`/dashboard/team/${id}`}>Open card</LinkButton> : money(cost.get(id))}</td>

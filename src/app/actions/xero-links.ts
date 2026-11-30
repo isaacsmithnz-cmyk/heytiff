@@ -483,3 +483,155 @@ export async function adoptEmploymentType(
   revalidatePath("/dashboard/my-timesheet");
   return { ok: true };
 }
+
+/* ── wages from Xero, in the rate calculator ─────────────────────────────
+
+   The calculator's Team step offers one press: link everyone Xero's payroll
+   has by the same email, and give each of them with no wage here Xero's
+   hourly rate (Isaac, 30 November 2026, "Yes, build it" to
+   https://claude.ai/artifact/RXJeZCNBuFe5obpF3q8yrX). Before it, the same
+   took Link on Integrations and Use Xero's on Pay and holidays, a person at a
+   time. A wage already set here is never overwritten: that stays adoptWage,
+   one person, one press.
+
+   Only an EMAIL suggestion counts: a name match is a guess, and the linking
+   screen leaves those to a person. Reading the rates is one Xero call per
+   person, so it happens when the Team step opens, for the matched people
+   only, never in a sweep. */
+
+export type XeroWageRow = {
+  staffProfileId: string;
+  /** Already linked, or matched by email and waiting for the press. */
+  linked: boolean;
+  /** Xero's hourly rate, or null when Xero has none to offer (a salary with no
+      hours, nothing on the template, or a read that failed). */
+  xero: number | null;
+};
+
+export type XeroWagesView = { ok: true; rows: XeroWageRow[] } | { ok: false; error: string };
+
+type Candidate = { staffProfileId: string; employee: XeroEmployee; linked: boolean };
+
+async function wageCandidates(orgId: string, tenantId: string): Promise<{ ok: true; list: Candidate[] } | { ok: false; error: string }> {
+  const [staff, employeesRead, links] = await Promise.all([
+    linkingStaff(orgId),
+    listPayrollEmployees(orgId),
+    listPayrollLinks(orgId, tenantId),
+  ]);
+  if (!employeesRead.ok) return { ok: false, error: employeesRead.error };
+  const list: Candidate[] = [];
+  for (const row of buildLinkingRows(staff, employeesRead.data, links)) {
+    if (row.state.kind === "linked") list.push({ staffProfileId: row.staffProfileId, employee: row.state.employee, linked: true });
+    else if (row.state.kind === "suggested" && row.state.reason === "email")
+      list.push({ staffProfileId: row.staffProfileId, employee: row.state.employee, linked: false });
+  }
+  return { ok: true, list };
+}
+
+/** Each candidate's hourly rate in Xero, in the order given. */
+async function xeroRates(orgId: string, list: Candidate[]): Promise<(number | null)[]> {
+  const rates = await listEarningsRates(orgId);
+  const earnings = rates.ok ? rates.data : [];
+  const out: (number | null)[] = [];
+  // one at a time: Xero allows 60 calls a minute per organisation
+  for (const c of list) {
+    const line = await getOrdinaryPayLine(orgId, c.employee.employeeId);
+    const pay = line.ok ? resolveXeroPay(line.data, earnings) : null;
+    out.push(pay && pay.kind === "hourly" && isPlausibleHourly(pay.rate) ? pay.rate : null);
+  }
+  return out;
+}
+
+export async function readXeroWages(): Promise<XeroWagesView> {
+  const { orgId } = await requireOrg("financials");
+  const connection = await getConnectionView(orgId, "xero");
+  if (!connection?.tenantId || connection.status !== "connected") return { ok: true, rows: [] };
+  const found = await wageCandidates(orgId, connection.tenantId);
+  if (!found.ok) return found;
+  const rates = await xeroRates(orgId, found.list);
+  return {
+    ok: true,
+    rows: found.list.map((c, i) => ({ staffProfileId: c.staffProfileId, linked: c.linked, xero: rates[i] ?? null })),
+  };
+}
+
+export type XeroWagesTaken =
+  | { ok: true; linked: string[]; wages: { staffProfileId: string; rate: number }[] }
+  | { ok: false; error: string };
+
+/** The one press. Everything is re-derived here: the browser says nothing
+    about who matches whom or what anyone earns. */
+export async function takeXeroWages(): Promise<XeroWagesTaken> {
+  const { orgId, userId } = await requireOrg("financials");
+  const connection = await getConnectionView(orgId, "xero");
+  if (!connection?.tenantId) return { ok: false, error: "Xero isn't connected." };
+  const tenantId = connection.tenantId;
+
+  const found = await wageCandidates(orgId, tenantId);
+  if (!found.ok) return found;
+  if (found.list.length === 0) return { ok: true, linked: [], wages: [] };
+
+  const linked: string[] = [];
+  for (const c of found.list.filter((x) => !x.linked)) {
+    const r = await linkPayrollEmployee({
+      orgId, tenantId, staffProfileId: c.staffProfileId, remoteId: c.employee.employeeId,
+      remoteLabel: c.employee.name, matchedBy: "auto", userId,
+    });
+    if (r.ok) linked.push(c.staffProfileId);
+  }
+  const usable = found.list.filter((c) => c.linked || linked.includes(c.staffProfileId));
+
+  const { data } = await supabaseAdmin
+    .from("staff_profiles")
+    .select("id, hourly_wage")
+    .eq("org_id", orgId)
+    .in("id", usable.map((c) => c.staffProfileId));
+  const hasWage = new Set(
+    ((data ?? []) as { id: string; hourly_wage: number | string | null }[])
+      .filter((r) => Number(r.hourly_wage) > 0)
+      .map((r) => String(r.id))
+  );
+  const empty = usable.filter((c) => !hasWage.has(c.staffProfileId));
+  const rates = await xeroRates(orgId, empty);
+
+  const wages: { staffProfileId: string; rate: number }[] = [];
+  for (const [i, c] of empty.entries()) {
+    const rate = rates[i];
+    if (rate == null) continue;
+    const { error } = await supabaseAdmin
+      .from("staff_profiles")
+      .update({ hourly_wage: rate })
+      .eq("org_id", orgId)
+      .eq("id", c.staffProfileId);
+    if (!error) wages.push({ staffProfileId: c.staffProfileId, rate });
+  }
+
+  // the stored drift count is stale now; the next check or sweep recounts
+  await clearDrift(orgId);
+  refresh();
+  revalidatePath("/dashboard/admin/rate-calculator");
+  return { ok: true, linked, wages };
+}
+
+/** Undo the press: the wages it filled go back to empty, the links it made
+    come off. Ids from the browser are only ever matched inside this org. */
+export async function undoXeroWages(input: { linked: string[]; wages: string[] }): Promise<LinkActionResult> {
+  const { orgId } = await requireOrg("financials");
+  const connection = await getConnectionView(orgId, "xero");
+  if (!connection?.tenantId) return { ok: false, error: "Xero isn't connected." };
+
+  if (input.wages.length > 0) {
+    const { error } = await supabaseAdmin
+      .from("staff_profiles")
+      .update({ hourly_wage: null })
+      .eq("org_id", orgId)
+      .in("id", input.wages);
+    if (error) return { ok: false, error: "Couldn't put the wages back." };
+  }
+  for (const id of input.linked) await unlinkPayrollEmployee(orgId, connection.tenantId, id);
+
+  await clearDrift(orgId);
+  refresh();
+  revalidatePath("/dashboard/admin/rate-calculator");
+  return { ok: true };
+}

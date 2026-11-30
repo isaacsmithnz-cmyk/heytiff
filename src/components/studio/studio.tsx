@@ -105,7 +105,7 @@ import { measuredForJob, setupNeeds, shareAcrossSet } from "@/lib/studio/plan-se
 import { InstallQuestions } from "./install-questions";
 import { isAirCapable, moduleFor } from "@/lib/studio/modules";
 import { SystemBuilder, ZoneStanding } from "./system-builder";
-import { deleteZone, releaseSystem, releaseZones, moveZone, removeZone } from "@/lib/studio/builder";
+import { deleteZone, releaseSystem, releaseZones, moveZone, removeZone, unclaimWithoutPack } from "@/lib/studio/builder";
 import { roomAtPoint, roomCoverage, roomsServedBy, systemPairKw } from "@/lib/studio/coverage";
 import { nextMoveZones, type NextMove } from "@/lib/studio/next-move";
 import { StudioHelp } from "./studio-help";
@@ -1960,7 +1960,14 @@ function Editor({
      until it can, Discard changes the move undone */
   const onMoveZone = useCallback(
     (zoneId: string, from: string, to: string) => {
-      if (!pack) return;
+      /* no brand chosen yet: the claim moves, as a claim is all there is */
+      if (!pack) {
+        mutate((d) => {
+          const off = unclaimWithoutPack(d, from, zoneId);
+          return off ? claimZone(off, to, zoneId) : d;
+        });
+        return;
+      }
       const next = moveZone(docRef.current, pack, zoneId, from, to);
       const target = next.systems.find((s) => s.id === to);
       if (target && doneBlockers(systemFindings(next, pack, target)).length) {
@@ -1979,8 +1986,8 @@ function Editor({
   );
   const onRemoveZone = useCallback(
     (zoneId: string, from: string) => {
-      if (!pack) return;
-      mutate((d) => removeZone(d, pack, from, zoneId));
+      /* no brand chosen yet: the claim goes, as a claim is all there is */
+      mutate((d) => (pack ? removeZone(d, pack, from, zoneId) : (unclaimWithoutPack(d, from, zoneId) ?? d)));
     },
     [pack, mutate]
   );

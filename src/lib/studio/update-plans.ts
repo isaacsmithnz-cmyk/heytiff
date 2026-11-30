@@ -1,4 +1,4 @@
-import { designFromPlan, floorPagesOf, pageCaption, pageKey, readingOnto, type JobPlan, type JobPlanPage } from "@/lib/jobs/plans";
+import { designFromPlan, floorPagesOf, pageCaption, pageKey, readingOnto, sheetPageNo, type JobPlan, type JobPlanPage } from "@/lib/jobs/plans";
 import type { DesignDocument, DesignObject, PlanSheet } from "./document";
 import { areaUnitsToM2, polygonArea } from "./geometry";
 import { plansInDesign, withJobPlans } from "./job-plan-floors";
@@ -148,7 +148,7 @@ function readUnder(doc: DesignDocument, plan: JobPlan): DesignDocument {
     swap.set(was.sheet.id, {
       ...rest,
       imageRef: pg.ref,
-      pageNumber: plan.sourceKind === "pdf" ? pg.n : was.sheet.pageNumber,
+      pageNumber: plan.sourceKind === "pdf" ? sheetPageNo(plan, pg) : was.sheet.pageNumber,
       width: pg.width,
       height: pg.height,
       ...(same && crop ? { crop } : pg.trim ? { crop: { ...pg.trim } } : {}),

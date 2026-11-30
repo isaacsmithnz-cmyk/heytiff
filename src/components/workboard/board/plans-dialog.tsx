@@ -6,7 +6,7 @@ import { Chooser } from "@/components/parts/chooser";
 import { Dialog } from "@/components/parts/dialog";
 import { StateWord } from "@/components/parts/state";
 import { Tick } from "@/components/parts/tick";
-import { choosablePages, floorOptions, floorValueOf, planReadLine, planStateWord, replacedBy, type JobPlanRead } from "@/lib/jobs/plans";
+import { choosablePages, fileNo, floorOptions, floorValueOf, planReadLine, planStateWord, replacedBy, type JobPlanRead } from "@/lib/jobs/plans";
 
 /* PLANS (Isaac, 14 November 2026, "Is floor stacker step still needed?" →
    "Yes" to removing it, on https://claude.ai/artifact/61nqwanqUAtQx4iG6AxoYs).
@@ -130,11 +130,11 @@ export function PlansDialog({
                         {pages.map((pg) => (
                           <span key={pg.n} className="jpl-page">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={p.thumbs[pg.n]} alt={`Page ${pg.n}`} />
-                            <span>{`Page ${pg.n}`}</span>
+                            <img src={p.thumbs[pg.n]} alt={`Page ${fileNo(pg)}`} />
+                            <span>{`Page ${fileNo(pg)}`}</span>
                             <Chooser
                               size={36}
-                              aria-label={`Floor of page ${pg.n}`}
+                              aria-label={`Floor of page ${fileNo(pg)}${pg.cut && pg.name ? `, ${pg.name}` : ""}`}
                               options={options}
                               value={chosen[p.id]?.[pg.n] ?? floorValueOf(pg)}
                               onChange={(v) => choose(p.id, pg.n, v)}

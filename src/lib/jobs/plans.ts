@@ -80,7 +80,29 @@ export type JobPlanPage = {
   /** neither its words nor Tiff's look said what it is: filed "other", and
       said on the row, since it may be a floor plan that wasn't read */
   unlooked?: true;
+  /** ONE PAGE THAT DRAWS SEVERAL FLOORS (3615, 30 November 2026: an agent's
+      picture with the ground floor, the first floor and the site side by
+      side, read as one ground floor; Isaac: "cant split floor plan, why
+      didnt tiff do it?"). Each floor she finds on it is a page of its own,
+      cut out of the page's drawing as a picture of its own, so a design and
+      the read take it as they take any floor. `cut` is where it sits on the
+      file's page, as parts of the page's width and height; `of` is that
+      page's number, for a floor past the first one cut from it, whose own
+      `n` is then past the set's pages. */
+  cut?: CutBox;
+  of?: number;
 };
+
+/** Where on a page a floor is drawn, as parts (0 to 1) of the page's width and height. */
+export type CutBox = { x: number; y: number; w: number; h: number };
+
+/** The number of the file's page a page is drawn from: its own, or for a floor cut from another's, that one's. */
+export const fileNo = (p: Pick<JobPlanPage, "n" | "of">): number => p.of ?? p.n;
+
+/** A design sheet's page of its PDF: none for a picture, or for a floor cut
+    from a page, which is a picture of its own and in no set's page size. */
+export const sheetPageNo = (plan: { sourceKind: "pdf" | "image" }, p: Pick<JobPlanPage, "n" | "cut">): number | null =>
+  plan.sourceKind === "pdf" && !p.cut ? p.n : null;
 
 /** A scale set by hand: the length between two points pressed on the page
     (`a`, `b`, in the page's pixels), or the scale a design measured on its
@@ -235,7 +257,52 @@ export function levelOfTitle(title: string): { level: number; name: string } | n
   return null;
 }
 
-export type PageGuess = { kind: PlanPageKind; name: string; level: number | null; building?: string };
+export type PageGuess = {
+  kind: PlanPageKind;
+  name: string;
+  level: number | null;
+  building?: string;
+  /** a page Tiff saw draw two floors or more: each, and where (cutsOf) */
+  cuts?: { name: string; level: number; building?: string; box: CutBox }[];
+};
+
+/** Room round a floor her box is given, so a wall on its edge isn't lost, as a part of the page. */
+const CUT_PAD = 0.02;
+/** Smaller than this either way, as a part of the page, a box is no floor plan. */
+const CUT_LEAST = 0.08;
+
+/** The boxes Tiff gave the floors one page draws, each as a part of the page
+    ({left, top, right, bottom}, 0 to 1), made into where each floor is cut:
+    padded, kept to the page, and where two padded boxes meet, parted halfway
+    between the drawings. Null unless two or more are good boxes, and when
+    two of her boxes overlap, which says she didn't see them apart: the page
+    is then read whole, as before. Pure. */
+export function cutsOf(boxes: readonly { left: number; top: number; right: number; bottom: number }[]): CutBox[] | null {
+  const good = boxes.every((b) => [b.left, b.top, b.right, b.bottom].every(Number.isFinite) && b.right - b.left >= CUT_LEAST && b.bottom - b.top >= CUT_LEAST);
+  if (!good || boxes.length < 2) return null;
+  const at = boxes.map((b) => ({ l: Math.max(0, b.left), t: Math.max(0, b.top), r: Math.min(1, b.right), b: Math.min(1, b.bottom) }));
+  const out = at.map((b) => ({ l: Math.max(0, b.l - CUT_PAD), t: Math.max(0, b.t - CUT_PAD), r: Math.min(1, b.r + CUT_PAD), b: Math.min(1, b.b + CUT_PAD) }));
+  for (let i = 0; i < at.length; i++) {
+    for (let j = i + 1; j < at.length; j++) {
+      const [a, c] = [at[i]!, at[j]!];
+      const apartX = a.r <= c.l || c.r <= a.l;
+      const apartY = a.b <= c.t || c.b <= a.t;
+      if (!apartX && !apartY) return null;
+      const [p, q] = [out[i]!, out[j]!];
+      if (p.l >= q.r || q.l >= p.r || p.t >= q.b || q.t >= p.b) continue;
+      if (apartX) {
+        const mid = a.r <= c.l ? (a.r + c.l) / 2 : (c.r + a.l) / 2;
+        if (a.r <= c.l) [p.r, q.l] = [Math.min(p.r, mid), Math.max(q.l, mid)];
+        else [q.r, p.l] = [Math.min(q.r, mid), Math.max(p.l, mid)];
+      } else {
+        const mid = a.b <= c.t ? (a.b + c.t) / 2 : (c.b + a.t) / 2;
+        if (a.b <= c.t) [p.b, q.t] = [Math.min(p.b, mid), Math.max(q.t, mid)];
+        else [q.b, p.t] = [Math.min(q.b, mid), Math.max(p.t, mid)];
+      }
+    }
+  }
+  return out.map((b) => ({ x: b.l, y: b.t, w: b.r - b.l, h: b.b - b.t }));
+}
 
 /** What a page is, by the words printed on it. The title block names the
     sheet ("GROUND FLOOR PLAN" beside "A-103"), and the words are read in
@@ -660,7 +727,7 @@ export function planStateWord(plan: ScaledPlan, replaced?: JobPlan | null): { wo
 }
 
 /** A floor page's caption under its thumbnail: "Ground floor, page 3". */
-export const pageCaption = (p: JobPlanPage) => `${p.name || defaultFloorName(p.level ?? 0)}, page ${p.n}`;
+export const pageCaption = (p: JobPlanPage) => `${p.name || defaultFloorName(p.level ?? 0)}, page ${fileNo(p)}`;
 
 /** The line under a plan in the Studio's New design: what she read and when. */
 export function planReadLine(plan: JobPlanRead, replaced?: JobPlan | null): string {
@@ -735,7 +802,7 @@ export function designFromPlan(plan: JobPlan): DesignFromPlan {
     const sheets: UploadedSheet[] = on.map((p) => ({
       label: p.name || defaultFloorName(level),
       ref: p.ref!,
-      pageNumber: plan.sourceKind === "pdf" ? p.n : null,
+      pageNumber: sheetPageNo(plan, p),
       width: p.width,
       height: p.height,
       ...(p.trim ? { crop: { ...p.trim } } : {}),
@@ -822,7 +889,7 @@ export function designFromPlan(plan: JobPlan): DesignFromPlan {
     const pages = floors.filter((p) => p.building === name);
     for (const p of pages) {
       const level = p.level ?? 0;
-      const [sheet] = placeSheets([], [{ label: p.name || name, ref: p.ref!, pageNumber: plan.sourceKind === "pdf" ? p.n : null, width: p.width, height: p.height, ...(p.trim ? { crop: { ...p.trim } } : {}) }]);
+      const [sheet] = placeSheets([], [{ label: p.name || name, ref: p.ref!, pageNumber: sheetPageNo(plan, p), width: p.width, height: p.height, ...(p.trim ? { crop: { ...p.trim } } : {}) }]);
       const scale = pageScale(p, spacesOn(plan.reading, p.n), plan.pages);
       const fid = newId("flr");
       sheetOf.set(p.n, { floorId: fid, sheetId: sheet.id });

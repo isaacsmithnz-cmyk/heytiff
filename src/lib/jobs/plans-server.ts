@@ -1,6 +1,7 @@
 import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import sharp from "sharp";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { DOCUMENTS_BUCKET } from "@/lib/documents/query";
 import { newId } from "@/lib/studio/document";
@@ -25,7 +26,7 @@ import { fullInNode, pixelsInNode, previewsInNode, textsInNode, vectorsInNode } 
 import { airPages, pagesWords, plainWords } from "./take-in";
 import { staffDisplayNames } from "@/lib/workboard/job-notes-query";
 import type { DrawnFull, DrawnPreview, PlanPagesAnswer } from "@/app/print/plan-pages/plan-pages";
-import { chooseFloors, guessPageByWords, type ChooseHow, pageKey, pageScale, stateOfRead, type JobPlan, type JobPlanKind, type SpecWords, type JobPlanPage, type JobPlanRead, type PageGuess, type PlanPageKind, type PlanPick, type PlanProgress , type PageWalled } from "./plans";
+import { chooseFloors, cutsOf, fileNo, guessPageByWords, type ChooseHow, pageKey, pageScale, stateOfRead, type JobPlan, type JobPlanKind, type SpecWords, type CutBox, type JobPlanPage, type JobPlanRead, type PageGuess, type PlanPageKind, type PlanPick, type PlanProgress , type PageWalled } from "./plans";
 import { planRoomsOf, planRoomsSaid, type JobPlanRooms } from "./plan-rooms";
 import { plansWith, type KeptWrite } from "@/lib/studio/building-kept";
 
@@ -698,6 +699,33 @@ function progressWriter(orgId: string, planId: string): (p: PlanProgress) => voi
 
 const KINDS: PlanPageKind[] = ["floor", "site", "roof", "elevation", "section", "other"];
 
+/* ── a floor cut from a page that draws several ── */
+
+/** Where a cut sits on its page's full drawing, in that drawing's pixels. */
+function cutRect(cut: CutBox, page: { width: number; height: number }): { x: number; y: number; w: number; h: number } {
+  const x = Math.max(0, Math.round(cut.x * page.width));
+  const y = Math.max(0, Math.round(cut.y * page.height));
+  return { x, y, w: Math.max(1, Math.min(page.width - x, Math.round(cut.w * page.width))), h: Math.max(1, Math.min(page.height - y, Math.round(cut.h * page.height))) };
+}
+
+/** A picture's part that a cut says, as a picture of its own. */
+async function cutPicture(picture: Buffer, cut: CutBox, as: "png" | "jpeg"): Promise<Buffer> {
+  const meta = await sharp(picture).metadata();
+  const r = cutRect(cut, { width: meta.width ?? 0, height: meta.height ?? 0 });
+  const part = sharp(picture).extract({ left: r.x, top: r.y, width: r.w, height: r.h });
+  return as === "png" ? part.png().toBuffer() : part.jpeg().toBuffer();
+}
+
+/** The words inside a cut, where they sit on it. */
+function wordsIn(words: readonly PlanWord[], r: { x: number; y: number; w: number; h: number }): PlanWord[] {
+  return words.filter((w) => w.at.x >= r.x && w.at.x < r.x + r.w && w.at.y >= r.y && w.at.y < r.y + r.h).map((w) => ({ ...w, at: { x: w.at.x - r.x, y: w.at.y - r.y } }));
+}
+
+async function fetchPlanPicture(ref: string): Promise<Buffer | null> {
+  const { data, error } = await supabaseAdmin.storage.from(PLANS_BUCKET).download(ref);
+  return error || !data ? null : Buffer.from(await data.arrayBuffer());
+}
+
 /** Tiff looks at the small pages once and says what each is, for a set
     whose words don't say (a scan, a photographed set): at most
     CLASSIFY_LOOK_CAP of them (classify). */
@@ -717,13 +745,31 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
         items: {
           type: "object",
           additionalProperties: false,
-          required: ["page", "kind", "level_name", "level", "building"],
+          required: ["page", "kind", "level_name", "level", "building", "floors"],
           properties: {
             page: { type: "number" },
             kind: { type: "string", enum: KINDS },
             level_name: { type: "string", description: 'for a floor plan, the level as the set names it: "Ground floor", "Level 1", "Basement"; else ""' },
             level: { type: "number", description: "for a floor plan, its place in its building's stack: the ground 0, the floor above 1, a basement -1; else 0" },
             building: { type: "string", description: 'for a floor plan of a building on the site other than the main house, its name as the set gives it: "Garage", "Pool & cabana", "Granny flat"; else ""' },
+            floors: {
+              type: "array",
+              description: "when the page draws two floor plans or more (a ground floor and a first floor side by side), each of them; else []",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["level_name", "level", "building", "left", "top", "right", "bottom"],
+                properties: {
+                  level_name: { type: "string", description: 'the level as the page names it: "Ground floor", "First floor"' },
+                  level: { type: "number", description: "its place in its building's stack: the ground 0, the floor above 1, a basement -1" },
+                  building: { type: "string", description: 'as for the page: a building other than the main house, else ""' },
+                  left: { type: "number", description: "the left edge of a box round this floor plan and its title, as a percent of the page's width" },
+                  top: { type: "number", description: "its top edge, as a percent of the page's height" },
+                  right: { type: "number", description: "its right edge, as a percent of the page's width" },
+                  bottom: { type: "number", description: "its bottom edge, as a percent of the page's height" },
+                },
+              },
+            },
           },
         },
       },
@@ -731,7 +777,8 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
   };
   const text =
     `These are the pages of a building's drawing set, small. For each page say what it is: a floor plan (the rooms of one level, seen from above), a site plan, a roof plan, elevations, sections, or other (a cover, notes, details, a schedule, electrical or drainage, a demolition plan). ` +
-    `A floor plan of the existing building before the work is "other"; only the proposed floors are floor plans. A floor plan of another building on the site (a garage, a cabana, a granny flat) is a floor plan too: give its building, and its level in that building. Give one entry per page, in order.`;
+    `A floor plan of the existing building before the work is "other"; only the proposed floors are floor plans. A floor plan of another building on the site (a garage, a cabana, a granny flat) is a floor plan too: give its building, and its level in that building. ` +
+    `A page that draws two floor plans or more, such as a ground floor and a first floor side by side, is a floor plan named for its lowest; list each of its floor plans under floors, with a box round each that holds the whole of that plan and its title and none of another drawing (a site plan, another floor). Give one entry per page, in order.`;
   const response = await client.beta.messages.create({
     model: CLASSIFY_MODEL,
     max_tokens: 4000,
@@ -740,27 +787,49 @@ async function guessPagesByLook(previews: readonly DrawnPreview[], client: Anthr
     messages: [{ role: "user", content: [...blocks, { type: "text", text }] }],
   });
   const block = [...response.content].reverse().find((b) => b.type === "text");
-  const raw = block && block.type === "text" ? (JSON.parse(block.text) as { pages?: { page: number; kind: string; level_name: string; level: number; building?: string }[] }) : {};
+  type Drawn = { level_name: string; level: number; building?: string; left: number; top: number; right: number; bottom: number };
+  const raw = block && block.type === "text" ? (JSON.parse(block.text) as { pages?: { page: number; kind: string; level_name: string; level: number; building?: string; floors?: Drawn[] }[] }) : {};
   const out = new Map<number, PageGuess>();
+  const named = (building: string, level: number, name: string) => (building ? (level === 0 || !name ? building : `${building}, ${name.toLowerCase()}`) : name);
   for (const p of raw.pages ?? []) {
     const kind = (KINDS as string[]).includes(p.kind) ? (p.kind as PlanPageKind) : "other";
     const building = kind === "floor" ? (p.building ?? "").trim().slice(0, 40) : "";
     const level = kind === "floor" ? Math.round(Number(p.level) || 0) : null;
     const name = kind === "floor" ? p.level_name.trim() || "" : "";
-    out.set(p.page, { kind, name: building ? (level === 0 || !name ? building : `${building}, ${name.toLowerCase()}`) : name, level, ...(building ? { building } : {}) });
+    /* a page drawing several floors: each, where she saw it */
+    const drawn = kind === "floor" ? (p.floors ?? []) : [];
+    const boxes = cutsOf(drawn.map((d) => ({ left: Number(d.left) / 100, top: Number(d.top) / 100, right: Number(d.right) / 100, bottom: Number(d.bottom) / 100 })));
+    const cuts = boxes?.map((box, i) => {
+      const d = drawn[i]!;
+      const b = (d.building ?? "").trim().slice(0, 40);
+      const lv = Math.round(Number(d.level) || 0);
+      return { name: named(b, lv, d.level_name.trim()), level: lv, ...(b ? { building: b } : {}), box };
+    });
+    out.set(p.page, { kind, name: named(building, level ?? 0, name), level, ...(building ? { building } : {}), ...(cuts ? { cuts } : {}) });
   }
   return out;
 }
 
 /** Every page's kind: by its words, then by a look where the words decide
-    nothing for any page, then "other". A picture is one floor plan.
+    nothing for any page, then "other". A picture is a floor plan: looked
+    at for the floors it draws (an agent's picture draws the ground floor
+    and the first floor side by side, 3615), and one ground floor where
+    the look sees none, or fails (a photographed sketch).
     `unlooked`: the pages filed "other" that neither their words nor Tiff
     decided (the answer left them out, or its look failed); `lookFailed`: a
     look failed, so the pages it had weren't looked at. */
 async function classify(kind: "pdf" | "image", previews: readonly DrawnPreview[], client: Anthropic): Promise<{ guesses: Map<number, PageGuess>; unlooked: number[]; lookFailed: boolean }> {
   const out = new Map<number, PageGuess>();
   if (kind === "image") {
-    out.set(1, { kind: "floor", name: "Ground floor", level: 0 });
+    const ground: PageGuess = { kind: "floor", name: "Ground floor", level: 0 };
+    const looked = previews.length
+      ? await guessPagesByLook(previews.slice(0, 1), client).catch((e) => {
+          console.error(`[job-plans] the look at a picture failed: ${String(e)}`);
+          return null;
+        })
+      : null;
+    const g = looked?.get(previews[0]?.n ?? 1);
+    out.set(1, g?.kind === "floor" ? { ...g, name: g.name || ground.name, level: g.level ?? 0 } : ground);
     return { guesses: out, unlooked: [], lookFailed: false };
   }
   let decided = 0;
@@ -1194,51 +1263,68 @@ export async function readPlan(orgId: string, planId: string, origin: string, cl
       /* two at one level stay there, and the read says so (stateOfRead) */
       const floors = previews.map((p) => ({ n: p.n, ...guesses.get(p.n)! })).filter((p) => p.kind === "floor");
       if (!floors.length && unlooked.length) return failed(`No floor plan was found, and Tiff didn't get to look at ${pagesWords(unlooked)}`);
-      /* the floors' small pictures, for the row's thumbnails */
-      const previewRefs = new Map<number, string>();
-      for (const f of floors) {
-        const pv = previews.find((p) => p.n === f.n)!;
-        const ref = `org/${orgId}/${newId("plan")}.jpeg`;
-        const put = await supabaseAdmin.storage.from(PLANS_BUCKET).upload(ref, Buffer.from(pv.jpeg.replace(/^data:[^,]*,/, ""), "base64"), { contentType: PREVIEW_MIME, upsert: false });
-        if (!put.error) previewRefs.set(f.n, ref);
-      }
-      pages = previews.map((pv): JobPlanPage => {
+      /* each page as the pages it makes: itself, or a page drawing several
+         floors as one a floor, the first on its own number and the rest past
+         the set's pages, each cut from it (JobPlanPage.cut) */
+      let past = previews.length;
+      type Made = { pv: DrawnPreview; g: PageGuess; n: number; of?: number; cut?: CutBox };
+      const made = previews.flatMap((pv): Made[] => {
         const g = floors.find((f) => f.n === pv.n) ?? guesses.get(pv.n) ?? { kind: "other" as const, name: "", level: null };
+        if (g.kind !== "floor" || !g.cuts?.length) return [{ pv, g, n: pv.n }];
+        return g.cuts.map((c, i) => ({ pv, g: { kind: "floor", name: c.name, level: c.level, ...(c.building ? { building: c.building } : {}) }, n: i === 0 ? pv.n : ++past, ...(i === 0 ? {} : { of: pv.n }), cut: c.box }));
+      });
+      /* the floors' small pictures, for the row's thumbnails: a floor cut from its page, cut from its page's */
+      const previewRefs = new Map<number, string>();
+      for (const m of made) {
+        if (m.g.kind !== "floor") continue;
+        let jpeg: Buffer = Buffer.from(m.pv.jpeg.replace(/^data:[^,]*,/, ""), "base64");
+        if (m.cut) jpeg = await cutPicture(jpeg, m.cut, "jpeg").catch(() => jpeg);
+        const ref = `org/${orgId}/${newId("plan")}.jpeg`;
+        const put = await supabaseAdmin.storage.from(PLANS_BUCKET).upload(ref, jpeg, { contentType: PREVIEW_MIME, upsert: false });
+        if (!put.error) previewRefs.set(m.n, ref);
+      }
+      pages = made.map(({ pv, g, n, of, cut }): JobPlanPage => {
         const floor = g.kind === "floor";
         /* a floor's words are where they sit on its full drawing, which is the size given */
         const words = floor ? ((pv.words ?? []) as PlanWord[]) : [];
         const scale = floor ? printedScaleOf(words) : null;
         return {
-          n: pv.n,
+          n,
           kind: g.kind,
           name: floor ? g.name : "",
           level: floor ? (g.level ?? 0) : null,
           ...(floor && g.building ? { building: g.building } : {}),
           ref: null,
-          preview: previewRefs.get(pv.n) ?? null,
+          preview: previewRefs.get(n) ?? null,
           width: pv.width,
           height: pv.height,
           ...(words.length ? { words } : {}),
           mmPerPx: scale ? mmPerPxFor(scale, { width: pv.width, height: pv.height }) : null,
           scale: scale?.text ?? null,
           ...(unlooked.includes(pv.n) ? { unlooked: true as const } : {}),
+          ...(cut ? { cut } : {}),
+          ...(of ? { of } : {}),
         };
       });
       await write(orgId, planId, { pages, page_count: previews.length });
       if (Date.now() - started > HANDOFF_MS) return await handOff();
     }
 
-    /* 3. the floors drawn in full, each saved with its place in storage */
+    /* 3. the floors drawn in full, each saved with its place in storage: a
+       page once, however many floors are cut from it */
     const waiting = pages.filter((p) => p.kind === "floor" && !p.ref);
     if (waiting.length) {
-      tell({ step: "floors", done: 0, total: waiting.length });
+      const sources = [...new Set(waiting.map(fileNo))];
+      tell({ step: "floors", done: 0, total: sources.length });
       const report = (done: number, total: number) => tell({ step: "floors", done, total });
       const file = await bytesOf();
       let full: DrawnFull[] | null = null;
+      /* the pictures drawn here, by page, so a floor is cut from one without fetching it back */
+      const drawnPng = new Map<number, Buffer>();
       if (isPdf) {
         const drawnFull = await fullInNode(
           new Uint8Array(file.bytes),
-          waiting.map((p) => p.n),
+          sources,
           report,
         ).catch((e) => {
           console.error(`[job-plans] ${planId}/node floors: ${String(e)}`);
@@ -1250,44 +1336,66 @@ export async function readPlan(orgId: string, planId: string, origin: string, cl
             const ref = `org/${orgId}/${newId("plan")}.png`;
             const put = await supabaseAdmin.storage.from(PLANS_BUCKET).upload(ref, d.png, { contentType: "image/png", upsert: false });
             if (put.error) return failed(`A floor couldn't be saved: ${put.error.message}`);
+            drawnPng.set(d.n, d.png);
             full.push({ n: d.n, ref, width: d.width, height: d.height, ...(d.trim ? { trim: d.trim } : {}), ...(d.words ? { words: d.words } : {}) });
           }
         }
       }
       if (!full) {
         const slots: NonNullable<PlanPagesTicket["full"]> = [];
-        for (const f of waiting) {
+        for (const n of sources) {
           const ref = `org/${orgId}/${newId("plan")}.png`;
           const { data: slot, error } = await supabaseAdmin.storage.from(PLANS_BUCKET).createSignedUploadUrl(ref);
           if (error || !slot) return failed("A page's place in storage couldn't be made.");
-          slots.push({ n: f.n, ref, token: slot.token });
+          slots.push({ n, ref, token: slot.token });
         }
         full = (await draw({ orgId, url: signedUrl, kind: plan.sourceKind, full: slots }, origin, file, report)).full ?? [];
       }
       const fullOf = new Map(full.map((f) => [f.n, f]));
-      pages = pages.map((p): JobPlanPage => {
-        const f = fullOf.get(p.n);
-        if (!f) return p;
+      const drawnNow = new Set(waiting.map((p) => p.n));
+      const next: JobPlanPage[] = [];
+      for (const p of pages) {
+        const f = drawnNow.has(p.n) ? fullOf.get(fileNo(p)) : undefined;
+        if (!f) {
+          next.push(p);
+          continue;
+        }
         const words = (f.words ?? p.words) as PlanWord[] | undefined;
+        /* the scale the page prints, which a floor cut from it keeps, its title block or not */
         const scale = printedScaleOf(words);
-        return {
-          ...p,
-          ref: f.ref,
-          width: f.width,
-          height: f.height,
-          ...(f.trim ? { trim: f.trim } : {}),
-          ...(words?.length ? { words } : {}),
+        const drawn = {
           mmPerPx: scale ? mmPerPxFor(scale, { width: f.width, height: f.height }) : null,
           scale: scale?.text ?? null,
         };
-      });
+        if (!p.cut) {
+          next.push({ ...p, ref: f.ref, width: f.width, height: f.height, ...(f.trim ? { trim: f.trim } : {}), ...(words?.length ? { words } : {}), ...drawn });
+          continue;
+        }
+        /* a floor cut from its page: a picture of its own, its words where they sit on it */
+        const png = drawnPng.get(f.n) ?? (await fetchPlanPicture(f.ref));
+        if (!png) return failed("A floor couldn't be cut from its page.");
+        const at = cutRect(p.cut, f);
+        const ref = `org/${orgId}/${newId("plan")}.png`;
+        const put = await supabaseAdmin.storage.from(PLANS_BUCKET).upload(ref, await cutPicture(png, p.cut, "png"), { contentType: "image/png", upsert: false });
+        if (put.error) return failed(`A floor couldn't be saved: ${put.error.message}`);
+        drawnPng.set(f.n, png);
+        const { trim: _whole, words: _all, ...rest } = p;
+        const mine = wordsIn(words ?? [], at);
+        next.push({ ...rest, ref, width: at.w, height: at.h, ...(mine.length ? { words: mine } : {}), ...drawn });
+      }
+      pages = next;
+      /* a page drawn only to cut floors from isn't kept */
+      const shown = new Set(pages.map((p) => p.ref));
+      const spare = full.map((f) => f.ref).filter((ref) => !shown.has(ref));
+      if (spare.length) await supabaseAdmin.storage.from(PLANS_BUCKET).remove(spare).catch(() => {});
       await write(orgId, planId, { pages });
       if (pages.some((p) => p.kind === "floor" && !p.ref)) return failed("Not every floor could be drawn in full.");
       if (Date.now() - started > HANDOFF_MS) return await handOff();
     }
 
     /* 4. the floors read by measure, each kept on its page; then handed on */
-    const toMeasure = isPdf && (vectorOn() || measuredOn()) ? pages.filter((p) => p.kind === "floor" && p.ref && p.walled === undefined) : [];
+    /* a floor cut from a page that draws others is read by picture: the file's walls are the whole page's */
+    const toMeasure = isPdf && (vectorOn() || measuredOn()) ? pages.filter((p) => p.kind === "floor" && p.ref && p.walled === undefined && !p.cut) : [];
     if (toMeasure.length) {
       if (Date.now() - started > MEASURE_ROOM_MS) return await handOff();
       let done = 0;
@@ -1359,7 +1467,7 @@ export async function readPlan(orgId: string, planId: string, origin: string, cl
       /* the set's first floor plan page, whatever its level: the lowest floor
          of a set drawn from the top down comes after its upper floors and its
          roof plan, which a big set cut from there would leave out */
-      const first = Math.max(0, Math.min(...floors.map((p) => p.n)) - 1);
+      const first = Math.max(0, Math.min(...floors.map(fileNo)) - 1);
       const ground = sheets[0];
       /* the floors left to read: every one, or on a run handed on part-way,
          the ones the run before didn't get back in time */
@@ -1538,7 +1646,7 @@ export async function readPlan(orgId: string, planId: string, origin: string, cl
                each opens the whole set again. One read from the file isn't
                moved again: on 3570 that moved the file's own outlines off their
                walls and cost its ground floor's rooms a tenth of their area */
-            if (bytes) {
+            if (bytes && !p.cut) {
               const read = sh;
               sh = await onTheLines(bytes, p, read).catch((e) => {
                 console.error(`[job-plans] ${planId}/p${p.n} lines: ${String(e)}`);

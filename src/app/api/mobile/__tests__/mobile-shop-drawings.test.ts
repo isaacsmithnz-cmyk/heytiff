@@ -42,6 +42,10 @@ jest.mock("@/lib/workboard/all-jobs-query", () => ({
 const D = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
 const drawing = (v = 1) => ({ id: D, jobUuid: "job-3342", pieces: [], note: "", sketchUrl: null, sharedAt: null, sharedState: null, version: v, updatedAt: "2026-11-30T01:00:00Z" });
 jest.mock("@/lib/shop-drawing/store", () => ({
+  listAllDrawings: async (orgId: string, q: string) => {
+    asked.push(`all ${orgId} ${q || "-"}`);
+    return [{ id: D, pieceCount: 2, toCheck: 1, sharedAt: null, changedSinceShared: false, updatedAt: "x", jobUuid: "job-3342", jobNumber: "3342", client: "Cole Building Group", street: "Harbour Rd, Manly", first: null }];
+  },
   listDrawings: async (orgId: string, job: string) => {
     asked.push(`list ${orgId} ${job}`);
     return [{ id: D, pieceCount: 2, toCheck: 4, sharedAt: null, changedSinceShared: false, updatedAt: "x" }];
@@ -84,6 +88,7 @@ jest.mock("@/lib/shop-drawing/read-server", () => ({
 }));
 
 import { GET as list, POST as create } from "../jobs/[id]/shop-drawings/route";
+import { GET as listAll } from "../shop-drawings/route";
 import { POST as readSketchRoute } from "../jobs/[id]/shop-drawings/[drawing]/read/route";
 import { GET as read, PATCH as save, DELETE as remove } from "../jobs/[id]/shop-drawings/[drawing]/route";
 import { POST as shared } from "../jobs/[id]/shop-drawings/[drawing]/shared/route";
@@ -184,4 +189,19 @@ test("the sketch read once, on the job a claim belongs to, by a member with the 
   const no = await readSketchRoute(req("POST", "job-3342/shop-drawings/blur/read", undefined, "auth0|lyle"), dp("job-3342", "blur"));
   expect(no.status).toBe(422);
   expect((await no.json()).error).toMatch(/Too blurred/);
+});
+
+test("every job's drawing, for More: only for a member with the board, in their workspace, narrowed by what's searched", async () => {
+  const at = (q = "", sub?: string, org?: string) =>
+    new Request(`https://go.hey-tiff.com/api/mobile/shop-drawings${q ? `?q=${encodeURIComponent(q)}` : ""}`, { headers: { ...(sub ? { authorization: `Bearer ${mint(sub)}` } : {}), ...(org ? { "x-heytiff-org": org } : {}) } });
+  expect((await listAll(at())).status).toBe(401);
+  expect((await listAll(at("", "auth0|lyle", "org-other"))).status).toBe(403);
+  members[0]!.permissions = { workboard: false };
+  expect((await listAll(at("", "auth0|lyle"))).status).toBe(403);
+  expect(asked).toEqual([]);
+  members[0]!.permissions = {};
+  const r = await listAll(at("marsh", "auth0|lyle"));
+  expect(r.status).toBe(200);
+  expect((await r.json()).drawings[0]).toMatchObject({ jobNumber: "3342", street: "Harbour Rd, Manly", toCheck: 1 });
+  expect(asked).toEqual(["all org-diamond marsh"]);
 });

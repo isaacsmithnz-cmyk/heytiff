@@ -61,13 +61,16 @@ export async function saveRateCalcState(state: unknown): Promise<void> {
    every quote's labour reads first (lib/quotes/org-day.ts). Only that column
    is written; the rest of Quoting's settings stay as they are. Whole dollars,
    as the rates are shown. */
-export async function putRatesOnQuotes(installDollars: number): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function putRatesOnQuotes(installDollars: number, serviceDollars?: number | null): Promise<{ ok: true } | { ok: false; reason: string }> {
   const { orgId, userId } = await requireOrg("financials");
   const dollars = Math.round(Number(installDollars));
   if (!Number.isFinite(dollars) || dollars <= 0 || dollars > 1000) return { ok: false, reason: "That rate can't be used." };
+  // the service rate goes too, when the calculator has one (Quoting's two rates)
+  const sv = serviceDollars == null ? null : Math.round(Number(serviceDollars));
+  const service = sv != null && Number.isFinite(sv) && sv > 0 && sv <= 1000 ? sv : null;
   const { error } = await supabaseAdmin
     .from("quote_settings")
-    .upsert({ org_id: orgId, charge_out_cents: dollars * 100, updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "org_id" });
+    .upsert({ org_id: orgId, charge_out_cents: dollars * 100, ...(service != null ? { service_rate_cents: service * 100 } : {}), updated_by: userId, updated_at: new Date().toISOString() }, { onConflict: "org_id" });
   if (error) return { ok: false, reason: "Quoting's rate couldn't be saved. Try again." };
   revalidatePath("/dashboard/admin/quoting");
   revalidatePath("/dashboard/admin/rate-calculator");

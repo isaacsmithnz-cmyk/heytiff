@@ -312,12 +312,14 @@ function CalculatorApp({ initial, onPersist, onReset, saveState, xeroConnected, 
     if (calc.recInst == null) return;
     const install = Math.round(calc.recInst);
     const service = calc.recSvc != null ? Math.round(calc.recSvc) : s.currentRates.service;
+    // out here: the compiler can't lower a conditional inside a try
+    const toQuotes = calc.recSvc != null ? Math.round(calc.recSvc) : null;
     setUsing(true);
     setUseError(null);
     // no `finally`: React Compiler can't lower one, and skips the whole component
     let res: { ok: true } | { ok: false; reason: string };
     try {
-      res = await (await actions()).putRatesOnQuotes(install);
+      res = await (await actions()).putRatesOnQuotes(install, toQuotes);
     } catch {
       res = { ok: false, reason: "Quoting's rate couldn't be saved. Try again." };
     }

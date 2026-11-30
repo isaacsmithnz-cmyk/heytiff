@@ -32,7 +32,7 @@ export async function readQuoteLabour(orgId: string, jobUuid: string): Promise<Q
   const [{ data: job }, proposal, day] = await Promise.all([
     supabaseAdmin.from("sm8_jobs").select("job_description").eq("org_id", orgId).eq("uuid", jobUuid).maybeSingle(),
     readStoredProposal(orgId, jobUuid).catch(() => null),
-    readOrgDay(orgId),
+    readOrgDay(orgId, jobUuid),
   ]);
   const row = job as { job_description: string | null } | null;
   if (!row) return null;

@@ -1,3 +1,4 @@
+import { hourCostCentsOf } from "@/lib/quotes/org-day";
 import "server-only";
 import { bookProducts } from "../book-view-server";
 import type { Product } from "../families";
@@ -70,8 +71,8 @@ export function dbStore(orgId: string, jobUuid: string, origin: string | null = 
     },
     corrections: async (sameKind) => readCorrections(orgId, { kind: sameKind && jobUuid ? await jobKind(orgId, jobUuid) : null }),
     hourCost: () =>
-      (hour ??= Promise.all([readQuoteSettings(orgId), readOrgDay(orgId)]).then(([s, d]) =>
-        d.rate ? hourCostOf(d.rate.perHourCents, s.profitTargetPct, s.labourCostCents) : null
+      (hour ??= Promise.all([readQuoteSettings(orgId), readOrgDay(orgId, jobUuid)]).then(([s, d]) =>
+        d.rate ? hourCostOf(d.rate.perHourCents, s.profitTargetPct, hourCostCentsOf(d)) : null
       )),
     lookupUnit: (brand, model) => lookupUnit(brand, model, orgId),
     pairing: (brand, outdoor, indoors) => lookupPairing(brand, outdoor, indoors, orgId),

@@ -58,7 +58,7 @@ export async function readInvoiceDraft(orgId: string, caps: ReadonlySet<Capabili
     readLines(orgId, cardId).catch(() => []),
     bookProducts(orgId).catch(() => []),
     readQuoteSettings(orgId),
-    readOrgDay(orgId).catch(() => null),
+    readOrgDay(orgId, cardId).catch(() => null),
     supabaseAdmin.from("sm8_writes").select("subject, status, remote_uuid").eq("org_id", orgId).like("subject", `quote:${pressId}:%`),
     supabaseAdmin.from("sm8_job_materials").select("tax_rate_uuid").eq("org_id", orgId).eq("active", 1).limit(2000),
   ]);

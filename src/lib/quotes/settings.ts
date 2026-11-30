@@ -19,6 +19,8 @@ export type QuoteSettings = {
   materialMarkupPct: number | null;
   /** the install charge-out rate, cents an hour; null: the Rate Calculator's */
   chargeOutCents: number | null;
+  /** the service rate, cents an hour; null follows the Rate Calculator */
+  serviceRateCents: number | null;
   /** the working day; null: the Rate Calculator's working hours */
   dayHours: number | null;
   /** the duct contingency: a share of a quote's ductwork and grilles, and
@@ -115,6 +117,7 @@ export const DEFAULT_QUOTE_SETTINGS: QuoteSettings = {
   unitMarkupPct: null,
   materialMarkupPct: null,
   chargeOutCents: null,
+  serviceRateCents: null,
   dayHours: null,
   contingencyPct: null,
   contingencyHours: null,
@@ -223,6 +226,7 @@ export function normaliseQuoteSettings(raw: unknown): QuoteSettings {
     unitMarkupPct: clampTo(r.unit_markup_pct ?? r.unitMarkupPct, 0, MAX_MARKUP_PCT) ?? d.unitMarkupPct,
     materialMarkupPct: clampTo(r.material_markup_pct ?? r.materialMarkupPct, 0, MAX_MARKUP_PCT) ?? d.materialMarkupPct,
     chargeOutCents: chargeOutOf(r.charge_out_cents ?? r.chargeOutCents) ?? d.chargeOutCents,
+    serviceRateCents: chargeOutOf(r.service_rate_cents ?? r.serviceRateCents) ?? d.serviceRateCents,
     dayHours: clampTo(r.day_hours ?? r.dayHours, 1, MAX_DAY_HOURS) ?? d.dayHours,
     contingencyPct: clampTo(r.contingency_pct ?? r.contingencyPct, 0, MAX_CONTINGENCY_PCT) ?? d.contingencyPct,
     contingencyHours: clampTo(r.contingency_hours ?? r.contingencyHours, 0, MAX_CONTINGENCY_HOURS) ?? d.contingencyHours,
@@ -249,6 +253,7 @@ export function quoteSettingsRow(s: QuoteSettings) {
     unit_markup_pct: s.unitMarkupPct,
     material_markup_pct: s.materialMarkupPct,
     charge_out_cents: s.chargeOutCents,
+    service_rate_cents: s.serviceRateCents,
     day_hours: s.dayHours,
     contingency_pct: s.contingencyPct,
     contingency_hours: s.contingencyHours,

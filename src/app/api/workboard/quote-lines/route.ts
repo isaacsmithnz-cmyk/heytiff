@@ -100,7 +100,7 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     readChanges(orgId, jobUuid, 50),
     readByHand(orgId, jobUuid),
     readQuoteSettings(orgId),
-    readOrgDay(orgId),
+    readOrgDay(orgId, jobUuid),
     bookSuppliers(orgId),
     orgTemplates(orgId).catch(() => null),
     readVersions(orgId, jobUuid).catch(() => []),

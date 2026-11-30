@@ -29,7 +29,7 @@ export async function priceQuestions(orgId: string, jobUuid: string, events: rea
   for (const q of questions) if (answered.has(q.id)) out[q.id] = { deltas: [], answered: answered.get(q.id)! };
   if (open.length === 0) return out;
 
-  const [lines, settings, day] = await Promise.all([readLines(orgId, jobUuid), readQuoteSettings(orgId), readOrgDay(orgId)]);
+  const [lines, settings, day] = await Promise.all([readLines(orgId, jobUuid), readQuoteSettings(orgId), readOrgDay(orgId, jobUuid)]);
   const built = buildSettingsOf(settings, day);
   const { book, hourCost, supplier } = linePricer(orgId, jobUuid);
   const [products, buyFrom] = await Promise.all([book(), supplier()]);

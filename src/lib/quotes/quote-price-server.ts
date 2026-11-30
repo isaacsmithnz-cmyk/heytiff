@@ -5,6 +5,7 @@ import { readLines } from "./lines-server";
 import { buildLineOf, priceLines, stillUnknown, type LabourFrom, type Unpriced } from "./lines-price";
 import { buildSettingsOf, type BuildUnset } from "./build-settings";
 import { readOrgDay } from "./org-day-server";
+import { hourCostCentsOf } from "./org-day";
 import { recordQuoteItems } from "./book-view-server";
 import { readQuoteSettings } from "./settings-query";
 import { byHandOf, optionNames } from "./lines-job";
@@ -35,7 +36,7 @@ export type QuotePrice =
     };
 
 export async function readQuotePrice(orgId: string, jobUuid: string): Promise<QuotePrice> {
-  const [settings, day] = await Promise.all([readQuoteSettings(orgId), readOrgDay(orgId)]);
+  const [settings, day] = await Promise.all([readQuoteSettings(orgId), readOrgDay(orgId, jobUuid)]);
   const built = buildSettingsOf(settings, day);
   if (!built.ok) return { ok: false, unset: built.unset };
   const [lines, raw] = await Promise.all([
@@ -44,7 +45,7 @@ export async function readQuotePrice(orgId: string, jobUuid: string): Promise<Qu
   ]);
   const draft = (raw.data as { draft: unknown } | null)?.draft ?? null;
   const byHand = byHandOf(draft);
-  const options = priceLines(lines, optionNames(draft, byHand), built.settings, { pct: settings.profitTargetPct, labourCostCents: settings.labourCostCents }, byHand.loading);
+  const options = priceLines(lines, optionNames(draft, byHand), built.settings, { pct: settings.profitTargetPct, labourCostCents: hourCostCentsOf(day) }, byHand.loading);
   /* what this quote pulled from the price book, for the price book's Most used */
   const parts = lines.filter((l) => l.kind !== "labour" && !stillUnknown(l)).map(buildLineOf);
   if (parts.length > 0) await recordQuoteItems(orgId, jobUuid, parts);

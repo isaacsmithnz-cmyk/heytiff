@@ -101,11 +101,19 @@ export interface XeroCostSnapshot {
   annualise: boolean;
 }
 
+/** Billable time before the owner types their own: the usual share of paid
+    hours a trade business bills, the engine's long-standing estimate. */
+export const DEFAULT_BILLABLE_PCT = 75;
+
 export interface RateCalcState {
   businessName: string;
   /** Each person's wage when these rates went to quotes, so the page can say
       when one has changed since; null until they have (29 November 2026). */
   quotedWages: Record<string, number> | null;
+  /** The share of paid hours that is billed, typed on the Team step; the
+      check-ins are only a suggestion beside it until they're reliable
+      (30 November 2026). Null hands billable time back to the check-ins. */
+  billablePct: number | null;
   staff: StaffMember[];
   timesheets: Record<string | number, TimesheetEntry[]>;
   vehicles: VehicleRecord[];
@@ -216,6 +224,7 @@ export function emptyState(): RateCalcState {
     currentRates: { install: null, service: null },
     reviewState: { lastReviewed: null },
     quotedWages: null,
+    billablePct: DEFAULT_BILLABLE_PCT,
     settings: { ...DEFAULT_SETTINGS },
     eofy: { ...EMPTY_EOFY },
     risk: { ...DEFAULT_RISK },
@@ -418,6 +427,8 @@ export function hydrateState(raw: unknown): RateCalcState {
     businessCosts: Array.isArray(D.businessCosts) ? D.businessCosts.map(c => ({ ...c })) : base.businessCosts,
     currentRates: { ...base.currentRates, ...(D.currentRates ?? {}) },
     quotedWages: D.quotedWages && typeof D.quotedWages === "object" ? { ...D.quotedWages } : null,
+    // a row saved before billable time was typed starts on the usual figure
+    billablePct: D.billablePct === null ? null : typeof D.billablePct === "number" && D.billablePct > 0 ? D.billablePct : DEFAULT_BILLABLE_PCT,
     reviewState: {
       lastReviewed: D.reviewState?.lastReviewed ?? null,
       message: D.reviewState?.message ?? null,
@@ -628,6 +639,7 @@ export function buildEngineData(s: RateCalcState): EngineData {
     profit: s.profit,
     multipliers: s.multipliers,
     settings: s.settings,
+    billablePct: s.billablePct,
     ...(s.mode.staff === "Simple" ? { simpleLabourData: s.simpleLabour } : {}),
     /* Never both: simpleBusinessData makes the engine use a 3-month average
        instead of the itemised list, which would throw away the Xero figures it

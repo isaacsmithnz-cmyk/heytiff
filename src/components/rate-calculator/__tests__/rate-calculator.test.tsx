@@ -349,3 +349,35 @@ describe("RateCalculator — pay out of sight", () => {
     expect(table).not.toHaveClass("rc-pay-hidden");
   });
 });
+
+describe("RateCalculator — billable time is typed", () => {
+  const typed = (pct: number | null) => { const st = saved(); st.billablePct = pct; return st; };
+
+  it("prices on the typed figure, split the way the check-ins split", () => {
+    render(<RateCalculator initialState={typed(80)} orgId="org-a" roster={team} timesheets={weeks} fleet={fleet} quotingRateCents={11800} />);
+    expect(screen.getByRole("heading", { name: "Billable time, 80%" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Billed, of the hours you pay")).toHaveValue("80");
+    const calc = runEngine(liveState(hydrateState(typed(80)), { staff: team, timesheets: weeks, vehicles: fleet }, null)).calc;
+    expect(calc.utilTyped).toBe(true);
+    expect(calc.instUtil + calc.svcUtil).toBeCloseTo(80);
+  });
+
+  const job = { paid: 1000, install: 500, service: 90, warranty: 0 };
+
+  it("says what the check-ins measure before there are 12 weeks, with nothing to press", () => {
+    const fewWeeks = Object.fromEntries(Object.entries(weeks).map(([id, es]) => {
+      const keep = [...new Set(es.map(e => e.week_ending_date))].sort().slice(0, 4);
+      return [id, es.filter(e => keep.includes(e.week_ending_date))];
+    }));
+    render(<RateCalculator initialState={typed(80)} orgId="org-a" roster={team} timesheets={fewWeeks} fleet={fleet} quotingRateCents={11800} jobTime={job} />);
+    expect(screen.getByText("ServiceM8 check-ins say 59% so far, from 4 weeks. Offered here once there are 12.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use 59%" })).toBeNull();
+  });
+
+  it("offers the check-ins' figure once there are 12 weeks, and takes it in one press", async () => {
+    render(<RateCalculator initialState={typed(80)} orgId="org-a" roster={team} timesheets={weeks} fleet={fleet} quotingRateCents={11800} jobTime={job} />);
+    await userEvent.click(screen.getByRole("button", { name: "Use 59%" }));
+    expect(screen.getByRole("heading", { name: "Billable time, 59%" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use 59%" })).toBeNull();
+  });
+});

@@ -71,8 +71,28 @@ function SplitBar({ p }: { p: Split }) {
 const weeksOf = (s: RateCalcState, id: string | number) =>
   new Set((s.timesheets[id] ?? []).map(e => e.week_ending_date)).size;
 
+/* BILLABLE TIME IS TYPED; THE CHECK-INS SUGGEST (Isaac, 30 November 2026:
+   "billable time from sm8 will be very innacurate", then "manual and
+   suggested from check ins once info is reliable"). Check-ins miss time on
+   site nobody checked in for, so their figure is offered with a button only
+   once there are 12 weeks of it; before that it's said, so it can be judged. */
+function CheckinsSuggestion({ s, patch, jobTime, weeks }: { s: RateCalcState; patch: StageProps["patch"]; jobTime: JobTime | null; weeks: number }) {
+  if (!jobTime || jobTime.paid <= 0) return null;
+  const said = Math.round(((jobTime.install + jobTime.service) / jobTime.paid) * 100);
+  if (weeks < 12) {
+    return <p className="rc-note">{`ServiceM8 check-ins say ${said}% so far, from ${weeks} ${weeks === 1 ? "week" : "weeks"}. Offered here once there are 12.`}</p>;
+  }
+  if (s.billablePct === said) return null;
+  return (
+    <div className="rc-review">
+      <p><b>{`ServiceM8 check-ins say ${said}%`}</b>{`, over ${weeks} weeks.`}</p>
+      <Button size={32} onClick={() => patch({ billablePct: said })}>{`Use ${said}%`}</Button>
+    </div>
+  );
+}
+
 // ── Step 1 · Team and wages ─────────────────────────────────────────────
-export function TeamStep({ s, calc, jobTime, xeroWages = null }: StageProps) {
+export function TeamStep({ s, patch, calc, jobTime, xeroWages = null }: StageProps) {
   const cost = new Map(calc.staffBreakdown.map(b => [String(b.id), b.annualCost]));
   const why = new Map(calc.unpriced.map(u => [String(u.id), u.why]));
   const total = calc.staffBreakdown.reduce((a, b) => a + b.annualCost, 0);
@@ -145,12 +165,16 @@ export function TeamStep({ s, calc, jobTime, xeroWages = null }: StageProps) {
         </table>
       </div>
       <div className="rc-q">
-        <div className="rc-qhead"><h3>{measured ? `Billable time, ${inst + svc}% from ServiceM8` : `Billable time, the usual ${inst + svc}%`}</h3></div>
-        <Bar label={`Install jobs ${inst}%, service jobs ${svc}%, not on a job ${off}%`} parts={[
-          { name: "Install jobs", share: inst, hue: "purple", figure: `${inst}%` },
-          { name: "Service jobs", share: svc, hue: "pink", figure: `${svc}%` },
-          { name: "Not on a job", share: off, hue: "grey", figure: `${off}%` },
+        <div className="rc-qhead"><h3>{calc.utilTyped || !measured ? `Billable time, ${inst + svc}%` : `Billable time, ${inst + svc}% from ServiceM8`}</h3></div>
+        <Bar label={`Install ${inst}%, service ${svc}%, not billed ${off}%`} parts={[
+          { name: "Install", share: inst, hue: "purple", figure: `${inst}%` },
+          { name: "Service", share: svc, hue: "pink", figure: `${svc}%` },
+          { name: "Not billed", share: off, hue: "grey", figure: `${off}%` },
         ]} />
+        <SettingRow name="Billed, of the hours you pay">
+          <Amount label="Billed, of the hours you pay" unit="%" value={s.billablePct ?? inst + svc} clamp={between(1, 100)} onChange={n => patch({ billablePct: n })} />
+        </SettingRow>
+        <CheckinsSuggestion s={s} patch={patch} jobTime={jobTime} weeks={wk} />
         <div className="rc-tiles">
           <div className="rc-tile">
             <span>{measured ? `Job time, ${wk} weeks` : "Job time"}</span>

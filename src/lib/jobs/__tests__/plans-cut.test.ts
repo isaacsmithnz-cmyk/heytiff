@@ -259,6 +259,12 @@ describe("where each floor is cut", () => {
     expect(up!.y + up!.h).toBeCloseTo(0.46, 5);
     expect(down!.y).toBeCloseTo(0.46, 5);
   });
+  it("parts two boxes she drew a hair wide, so they touch, in the middle of where they meet", () => {
+    /* 3615's third look: the ground floor and its garage to 50%, the first floor from 49% */
+    const [ground, first] = cutsOf([box(0.05, 0.1, 0.5, 0.86), box(0.49, 0.1, 0.76, 0.86)])!;
+    expect(ground!.x + ground!.w).toBeCloseTo(0.495, 5);
+    expect(first!.x).toBeCloseTo(0.495, 5);
+  });
   it("cuts nothing from one box, a sliver, or boxes she drew over each other", () => {
     expect(cutsOf([box(0.1, 0.1, 0.5, 0.9)])).toBeNull();
     expect(cutsOf([box(0.1, 0.1, 0.5, 0.9), box(0.6, 0.1, 0.62, 0.9)])).toBeNull();

@@ -135,7 +135,13 @@ export async function changeLine(
   if (!data || data.length === 0) return { ok: false, reason: "Someone changed that line just now. It's been reloaded.", stale: true };
   const d = diffOf(line, applied.next);
   const changeId = await record(orgId, jobUuid, id, "change", d.before, d.after, by, why);
-  return { ok: true, line: lineFromRow(data[0])!, changeId };
+  const saved = lineFromRow(data[0])!;
+  /* a unit become another: the words Tiff wrote about it follow it (3615, 30 November 2026) */
+  if (saved.kind === "unit" && line.code !== saved.code)
+    await import("./lines-job-server")
+      .then((m) => m.followUnitWords(orgId, jobUuid, by, line, saved))
+      .catch((e) => console.error(`[quote-lines] ${jobUuid}: the words didn't follow the unit: ${String(e)}`));
+  return { ok: true, line: saved, changeId };
 }
 
 /** One line taken off, against the version it was read at; kept in its

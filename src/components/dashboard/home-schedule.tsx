@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import NextImage from "next/image";
 import Link from "next/link";
 import { Button } from "@/components/parts/button";
 import { Fade } from "@/components/parts/fade";
@@ -362,6 +363,25 @@ function DayMapView({ jobs, whereNow = [], hot, onHot, w, h }: MapProps & { w: n
   );
 }
 
+/* NOTHING BOOKED, TIFF ON HOLIDAY, as the phone's Today has it (Isaac, 30
+   November 2026: "can you put nothing booked picture on web home", then
+   "put a line across to show ocean around island" and "wavy"): his own
+   drawing of the mark on a lounger, black line on the white, under the
+   words, with the sea a wavy line across the card at the island's widest,
+   broken by the island. It says nothing a reader needs, so it is hidden
+   from a screen reader. */
+function Holiday() {
+  return (
+    <div className="hm-holiday" aria-hidden="true">
+      <div className="hm-holiday-art">
+        <i className="hm-sea hm-sea--l" />
+        <i className="hm-sea hm-sea--r" />
+        <NextImage src="/brand/today-holiday.png" alt="" width={900} height={860} sizes="400px" />
+      </div>
+    </div>
+  );
+}
+
 export function HomeSchedule({
   first,
   days,
@@ -416,7 +436,13 @@ export function HomeSchedule({
         action={unlinked.action ? <Button href={unlinked.action.href}>{unlinked.action.label}</Button> : null}
       />
     );
-  else if (jobs.length === 0) list = <Empty what={people === "you" ? `Nothing booked for you ${when}` : `Nothing booked ${when}`} action={null} />;
+  else if (jobs.length === 0)
+    list = (
+      <>
+        <Empty what={people === "you" ? `Nothing booked for you ${when}` : `Nothing booked ${when}`} action={null} />
+        <Holiday />
+      </>
+    );
   else
     list = (
       <ul className="hm-sd-rows" aria-label={`Jobs ${when}`}>

@@ -716,14 +716,14 @@ describe("the task's line and its doors", () => {
     });
   });
 
-  it("the link question: the line asks, and the viewer's own link comes with it for the Yes", async () => {
+  it("a link never answered asks nothing: the Done goes as the linked person (Isaac, 30 November 2026)", async () => {
     const link = (fake.db.integration_links as Row[])[0];
     Object.assign(link, { confirmed_remote_id: null, confirmed_answer: null });
     await tick();
     const got = await linesFor("staff-isaac");
-    expect(liveDone()).toMatchObject({ sm8_refusal: "confirm" });
-    expect(got.sender).toMatchObject({ state: "confirm", remoteId: ISAAC_SM8 });
-    expect(got.lines[TASK][0].state.acts).toEqual(["confirm", "undo"]);
+    expect(liveDone()?.sm8_refusal ?? null).not.toBe("confirm");
+    expect(got.sender).toMatchObject({ state: "ready", remoteId: ISAAC_SM8 });
+    expect(got.lines[TASK][0].state.acts).not.toContain("confirm");
   });
 
   it("(F) 17. a task closed by a reply that failed: the line shows the reply with Send again, and the retry re-sends the reply — no Done is made", async () => {

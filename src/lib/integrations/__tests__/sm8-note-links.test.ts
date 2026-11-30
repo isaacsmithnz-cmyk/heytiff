@@ -48,8 +48,9 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("who a note goes as", () => {
-  it("asks first, then is ready only for the link the person confirmed", async () => {
-    expect(await sm8NoteSender(ORG, "staff-isaac")).toEqual({ state: "confirm", remoteId: ISAAC, sm8Name: "Isaac Smith", handle: "isaacsmith" });
+  it("is ready once linked, with no question first (Isaac, 30 November 2026: \"if hes linked to sm8 it should work no?\"), and stays ready once they say yes", async () => {
+    const ready = { state: "ready", staffUuid: ISAAC, remoteId: ISAAC, sm8Name: "Isaac Smith", handle: "isaacsmith" };
+    expect(await sm8NoteSender(ORG, "staff-isaac")).toEqual(ready);
     expect(await confirmSm8Link({ orgId: ORG, tenantId: T, staffId: "staff-isaac", userId: "auth0|i", remoteId: ISAAC, answer: "yes" })).toEqual({ ok: true });
     expect(await sm8NoteSender(ORG, "staff-isaac")).toEqual({
       state: "ready",
@@ -99,9 +100,11 @@ describe("who a note goes as", () => {
     expect(await sm8NoteSender(ORG, "staff-isaac")).toEqual({ state: "inactive", remoteId: ISAAC, sm8Name: "Isaac Smith", handle: "isaacsmith" });
   });
 
-  it("a confirmation of an OLD link never counts for the link there now", async () => {
-    Object.assign(link(), { confirmed_remote_id: OTHER, confirmed_answer: "yes" });
-    expect((await sm8NoteSender(ORG, "staff-isaac")).state).toBe("confirm");
+  it("a \"Not me\" stops a note going as them, and one said of an OLD link doesn't", async () => {
+    Object.assign(link(), { confirmed_remote_id: ISAAC, confirmed_answer: "no" });
+    expect((await sm8NoteSender(ORG, "staff-isaac")).state).toBe("denied");
+    Object.assign(link(), { confirmed_remote_id: OTHER, confirmed_answer: "no" });
+    expect((await sm8NoteSender(ORG, "staff-isaac")).state).toBe("ready");
   });
 
   it("names the rest: no card, unlinked, a broken link, a staff member ServiceM8 no longer has, and a read that fails", async () => {

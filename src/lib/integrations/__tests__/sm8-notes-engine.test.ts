@@ -300,10 +300,9 @@ describe("a note goes, as the person who pressed it", () => {
     expect(createOf(id).as_staff_uuid).toBe(NEW);
   });
 
-  it("the sender at send time: unlinked, unconfirmed, denied or inactive fail with their words, and no request", async () => {
+  it("the sender at send time: unlinked, denied or inactive fail with their words, and no request", async () => {
     const cases: [Row, string][] = [
       [{ remove: true }, "Isaac Smith isn't linked to ServiceM8."],
-      [{ confirmed_answer: null, confirmed_remote_id: null }, "Isaac Smith hasn't confirmed their ServiceM8 link."],
       [{ confirmed_answer: "no" }, "Isaac Smith said the ServiceM8 link isn't them."],
     ];
     for (const [change, words] of cases) {
@@ -1283,7 +1282,7 @@ describe("record first", () => {
     expect(noteRow(id).sm8_refusal).toBeNull();
   });
 
-  it("unlinked, confirm, capped or unqueued are kept on the row, and the row stays", async () => {
+  it("unlinked is kept on the row, and the row stays; a link never answered is no refusal", async () => {
     const a = seedNote();
     fake.db.integration_links.splice(0, 1);
     expect(await queueNoteCreate(await pressAs("staff-isaac"), { noteId: a })).toEqual({ ok: false, refusal: "unlinked" });
@@ -1292,8 +1291,8 @@ describe("record first", () => {
     fake.db.integration_links[0].confirmed_answer = null;
     fake.db.integration_links[0].confirmed_remote_id = null;
     const b = seedNote();
-    expect(await queueNoteCreate(await pressAs("staff-isaac"), { noteId: b })).toEqual({ ok: false, refusal: "confirm" });
-    expect(noteRow(b).sm8_refusal).toBe("confirm");
+    expect(await queueNoteCreate(await pressAs("staff-isaac"), { noteId: b })).toMatchObject({ ok: true });
+    expect(noteRow(b).sm8_refusal ?? null).toBeNull();
   });
 
   it("(F) a press on a note whose create is queued, refused unlinked, stores nothing: the line still reads the queued create", async () => {

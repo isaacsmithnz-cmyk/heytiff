@@ -277,8 +277,9 @@ export async function sm8StaffLinkMap(orgId: string): Promise<Map<string, string
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Who a note would go as, for one HeyTiff person.
-    - `ready`: confirmed, active in ServiceM8 — `staffUuid` is the link.
-    - `confirm`: linked, not yet confirmed by them.
+    - `ready`: linked, active in ServiceM8, never denied — `staffUuid` is
+      the link.
+    - `confirm`: no longer returned; a linked person is ready.
     - `denied`: they said the link isn't them.
     - `inactive`: ServiceM8 has them inactive, or the staff member is gone.
     - `bad_link`: the stored link isn't a staff uuid at all. Final: never
@@ -354,9 +355,13 @@ export async function sm8NoteSender(orgId: string, staffId: string | null, tenan
     const sm8Name = `${(s.first ?? "").trim()} ${(s.last ?? "").trim()}`.trim() || "that person";
     const handle = sm8Handle(s.first, s.last);
 
+    /* LINKED IS ENOUGH (Isaac, 30 November 2026, of a tech whose notes all
+       stayed in HeyTiff because the phone never asked "Is this you?": "if
+       hes linked to sm8 it should work no?"). The link is the office's
+       word on who someone is; only their own "Not me" stops a note going
+       as them. `confirm` is no longer said. */
     const answered = row.confirmed_remote_id === remoteId;
     if (answered && row.confirmed_answer === "no") return { state: "denied", remoteId, sm8Name, handle };
-    if (!(answered && row.confirmed_answer === "yes")) return { state: "confirm", remoteId, sm8Name, handle };
     if (s.active !== 1) return { state: "inactive", remoteId, sm8Name, handle };
     return { state: "ready", staffUuid: remoteId, remoteId, sm8Name, handle };
   } catch (err) {

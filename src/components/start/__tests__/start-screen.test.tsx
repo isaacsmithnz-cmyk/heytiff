@@ -95,3 +95,8 @@ test("every door says who's signed in, with a way out", () => {
   expect(words()).toContain("Signed in as sam@example.com.");
   expect(screen.getAllByRole("link", { name: "Sign out" }).length).toBeGreaterThan(0);
 });
+
+test("the mark at the top goes to the front page", () => {
+  setup(INVITE);
+  expect(screen.getByRole("link", { name: "HeyTiff" })).toHaveAttribute("href", "/");
+});

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Chevron, Wordmark } from "@/components/logo";
 
 /* The frame every door outside the workspace wears: /start, the first run
@@ -55,10 +56,11 @@ export function DoorFrame({
 }) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-[var(--soft)] px-4 py-10">
-      <div className="flex items-center gap-2 text-[var(--ink)]">
+      {/* the mark goes to the front page, as it does on every public page (Isaac, 30 November 2026: "clicking the tiff symbol in top left should bring you to tiff landing") */}
+      <Link href="/" className="flex items-center gap-2 text-[var(--ink)]" aria-label="HeyTiff">
         <Chevron size={26} decorative />
         <Wordmark className="text-xl" />
-      </div>
+      </Link>
 
       <div className={`w-full ${wide ? "max-w-[560px]" : "max-w-md"} ${bare ? "" : `${GROUP} p-6`}`}>{children}</div>
 

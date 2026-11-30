@@ -45,6 +45,8 @@ const from = jest.fn((table: string) => {
     node.eq = () => node;
     return node;
   }
+  // the gate's own read of whether their card says they have left (lib/staff/left-team)
+  if (table === "staff_profiles") return tableChain([]);
   // a studio table — record the touch and serve an empty, error-free result
   studioTouch(table);
   return tableChain(table === "job_plans" ? jobPlans : []);

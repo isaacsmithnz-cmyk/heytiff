@@ -4,6 +4,7 @@ import type { NextResponse } from "next/server";
 import { supabaseAdmin } from "./supabase-server";
 import { seedNameFor, splitName } from "./staff/name";
 import { phoneSession } from "./phone-session";
+import { leftIn, stillIn } from "./staff/left-team";
 
 /* Make sure the user has a staff card in this org. Best effort, like the
    profiles upsert: a failure here must never block login — /dashboard/profile
@@ -159,10 +160,11 @@ export const auth0 = new Auth0Client({
       .select("org_id, role")
       .eq("user_id", userId)
       .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .limit(1);
+      .order("id", { ascending: true });
 
-    const existing = memberships?.[0];
+    /* A business whose card says they've left opens nothing (lib/staff/left-team). */
+    const seats = (memberships ?? []) as { org_id: string; role: string | null }[];
+    const existing = stillIn(seats, await leftIn(userId, seats.map((m) => m.org_id)))[0];
 
     if (existing) {
       await ensureStaffCard(existing.org_id, userId, session);

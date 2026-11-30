@@ -44,7 +44,10 @@ jest.mock("@/lib/supabase-server", () => ({
         then: (res: (v: unknown) => unknown) =>
           res({
             data:
-              table in TABLES
+              // nobody here has left (lib/staff/left-team's read)
+              table === "staff_profiles" && f.status === "Inactive"
+                ? []
+                : table in TABLES
                 ? TABLES[table]!.filter((r) => Object.entries(within).every(([c, v]) => v.includes(r[c])))
                 : members.filter((m) => m.user_id === f.user_id),
             error: null,

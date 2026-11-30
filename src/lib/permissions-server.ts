@@ -13,6 +13,7 @@ import { auth0 } from "./auth0";
 import { supabaseAdmin } from "./supabase-server";
 import { isMasterOwner, resolve, type Capability, type Ownership } from "./permissions";
 import type { Role } from "./roles-shared";
+import { leftIn } from "./staff/left-team";
 
 type Membership = {
   role: Role | null;
@@ -26,6 +27,9 @@ type Membership = {
       calendar anyone without their own override is paid against. Rides the
       query that was already being made. */
   orgState: string | null;
+  /** Their card here says they've left (lib/staff/left-team): the session is
+      still open but the business is closed to them. */
+  left?: boolean;
 };
 
 const EMPTY: Membership = {
@@ -45,7 +49,7 @@ const getMembership = cache(async (): Promise<Membership> => {
   const orgId = session?.orgId as string | undefined;
   if (!userId || !orgId) return EMPTY;
 
-  const [membership, org] = await Promise.all([
+  const [membership, org, left] = await Promise.all([
     supabaseAdmin
       .from("memberships")
       .select("role, permissions")
@@ -57,10 +61,13 @@ const getMembership = cache(async (): Promise<Membership> => {
       .select("primary_owner_user_id, trading_name, state")
       .eq("id", orgId)
       .maybeSingle(),
+    leftIn(userId, [orgId]),
   ]);
 
   // Fail closed: an error or missing row resolves to no capabilities.
   if (membership.error || !membership.data) return EMPTY;
+  // someone who has left opens nothing, an owner excepted
+  if (left.has(orgId) && membership.data.role !== "owner") return { ...EMPTY, left: true };
   return {
     role: (membership.data.role as Role) ?? null,
     permissions: membership.data.permissions,
@@ -130,6 +137,15 @@ export async function requireOrg(
   if (!session) throw new Error("Not authenticated");
   const orgId = session.orgId as string | undefined;
   if (!orgId) throw new Error("No active organization");
+  // a card here that says they have left closes every action (lib/staff/left-team);
+  // the session's role keeps an owner in, as getMembership does
+  if (session.orgRole !== "owner" && (await leftIn(session.user.sub as string, [orgId])).has(orgId))
+    throw new Error("No longer on this team");
   if (capability && !(await can(capability))) throw new Error("Insufficient permissions");
   return { orgId, userId: session.user.sub as string };
+}
+
+/** Their card in the open business says they've left: the frame signs them out. */
+export async function hasLeftTeam(): Promise<boolean> {
+  return !!(await getMembership()).left;
 }

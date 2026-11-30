@@ -38,16 +38,22 @@ describe("what the Rooms page offers", () => {
   };
   const floor = { plans: [{ id: "s1", imageRef: "r", pageNumber: 1, name: "p", width: 1000, height: 800, x: 100, y: 50 }] };
 
-  it("places her rooms on the floor, leaves out outside, stairs and what stays as it is, and ticks the served ones", () => {
+  it("places her rooms on the floor, leaves out outside and stairs, and ticks the served ones", () => {
     const s = suggestionsFor(floor, [sheet]);
     expect(s.map((x) => [x.name, x.keep])).toEqual([
       ["Bed 4", true],
       ["Bathroom", false],
       ["Robe", false],
+      ["Garage", false],
     ]);
     expect(s[0].points[0]).toEqual({ x: 100, y: 50 });
     expect(s[1].notes).toEqual(['"WC" is written inside Bathroom: a space of its own?']);
     expect(s[0].windows).toHaveLength(2);
+  });
+
+  it("brings in a room that stays as it is, ticked as any room is (3581's old front Living and Dining)", () => {
+    const old = { ...sheet, spaces: [{ name: "LIVING", named: true, kind: "room" as const, outline: rect(0, 0, 300, 300), written: "", existing: true, openTo: "", stair: "" }] };
+    expect(suggestionsFor(floor, [old]).map((x) => [x.name, x.keep])).toEqual([["LIVING", true]]);
   });
 
   it("ticks bedrooms, living spaces, kitchens and studies; not wet rooms or cupboards", () => {

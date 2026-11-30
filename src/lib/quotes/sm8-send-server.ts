@@ -114,8 +114,11 @@ export async function readSm8SendView(orgId: string, cardId: string, as: SendAs 
      (decision 21): the accepted quote sent again never takes them off */
   const byHand = quote.lines ? await readByHand(orgId, cardId) : null;
   const theirs = new Set((byHand?.variations ?? []).flatMap((v) => v.sm8?.lineUuids ?? []).map((u) => u.toLowerCase()));
-  /* the scope in the approved proposal's words, while its approval stands */
-  const proposal = byHand?.proposal && quote.lines && approvalStands(byHand.proposal, approvalTimes(quote.lines, byHand.choices)) ? byHand.proposal : null;
+  /* the scope in the proposal's words, approved or not: the customer has
+     accepted, and a proposal changed since its approval is still the
+     newest scope there is (Isaac, 30 November 2026, on 3054, sent with only
+     its option's name: "Yes, use its words") */
+  const proposal = byHand?.proposal && quote.lines ? byHand.proposal : null;
   const plan = sendPlan({
     draft: quote.draft,
     accepted: accepted.flatMap((index) => {

@@ -93,12 +93,15 @@ export function quoteRows(
     /** a quote sent as a quote: the job's description (a summary), the
         whole proposal in workDone, its status as it is */
     jobDescription?: string;
+    /** sent as a quote (sendAsQuotePlan); otherwise accepted */
+    asQuote?: true;
     lines: readonly { name: string; quantity: number; unitPriceCents: number; unitCostCents: number | null; materialUuid?: string }[];
     remove: readonly { uuid: string; name: string }[];
     taxRateUuid: string;
   }
 ): QuoteRowInput[] {
-  const asQuote = plan.jobDescription != null;
+  const asQuote = plan.asQuote === true;
+  const summary: Record<string, string> = plan.jobDescription != null ? { job_description: plan.jobDescription.slice(0, 20_000) } : {};
   const job: QuoteRowInput = {
     object: "job",
     op: "update",
@@ -106,10 +109,10 @@ export function quoteRows(
     fields: asQuote
       ? {
           work_done_description: plan.workDone.slice(0, 20_000),
-          job_description: plan.jobDescription!.slice(0, 20_000),
+          ...summary,
           ...(plan.status ? { status: QUOTE } : {}),
         }
-      : { work_done_description: plan.workDone.slice(0, 20_000), ...(plan.status ? { status: WORK_ORDER } : {}) },
+      : { work_done_description: plan.workDone.slice(0, 20_000), ...summary, ...(plan.status ? { status: WORK_ORDER } : {}) },
     label: asQuote ? (plan.status ? QUOTE_WORDS.label.asQuoteBack : QUOTE_WORDS.label.asQuoteJob) : QUOTE_WORDS.label.job,
     key: "job",
   };

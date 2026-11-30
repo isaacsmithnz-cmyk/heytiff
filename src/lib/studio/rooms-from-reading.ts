@@ -47,7 +47,7 @@ const GLAZED_DOOR_MM = 1500;
 export const glassOf = (s: Pick<ReadSpace, "kind">, o: ReadOpening) =>
   o.kind === "window" || (o.kind === "door" && o.external && o.widthMm >= GLAZED_DOOR_MM && s.kind !== "garage");
 
-/** Every space she read on a floor, placed on it, outside spaces and voids left out. */
+/** Every space she read on a floor, placed on it, outside spaces, voids and stairs left out; a room staying as it is comes in as any room. */
 export function suggestionsFor(floor: Pick<Floor, "plans">, sheets: SheetReading[]): Suggestion[] {
   const out: Suggestion[] = [];
   for (const r of sheets) {
@@ -55,7 +55,10 @@ export function suggestionsFor(floor: Pick<Floor, "plans">, sheets: SheetReading
     if (!sheet) continue;
     const at = (p: Point) => ({ x: sheet.x + p.x, y: sheet.y + p.y });
     for (const [i, s] of r.spaces.entries()) {
-      if (s.outline.length < 3 || ["void", "notch", "outdoor", "stair"].includes(s.kind) || s.existing) continue;
+      /* a room that stays as it is is still a room of the house: an alterations
+         set marks its old front rooms existing, and the design lost them (3581,
+         30 November 2026: Living and Dining, "didnt pick up rooms") */
+      if (s.outline.length < 3 || ["void", "notch", "outdoor", "stair"].includes(s.kind)) continue;
       const notes = r.flags.filter((f) => f.kind === "label_inside" && f.room === s.name).map((f) => `"${f.text}" is written inside ${s.name}: a space of its own?`);
       out.push({
         /* its sheet and its place in her read: the same every time it's asked */

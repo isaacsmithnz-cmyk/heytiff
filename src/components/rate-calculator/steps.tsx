@@ -102,11 +102,11 @@ export function TeamStep({ s, patch, calc, jobTime, xeroWages = null }: StagePro
   const measured = !calc.utilFromDefault;
   const wk = calc.weeksSubmitted;
   const note = (p: (typeof s.staff)[number]) => xeroNote(xeroWages, p);
-  /* Pay blurred until asked for, in case someone walks past (Isaac, 30
-     November 2026: "blur staff pay rate"): each wage, what Xero pays and
-     each person's cost. The total stays: it names nobody. */
+  /* Pay out of sight until Show pay is on, in case someone walks past (Isaac,
+     30 November 2026: "blur staff pay rate", then, as blur "makes my eyes go
+     wierd", "yes hide"): the wage and cost columns aren't drawn at all. The
+     total stays: it names nobody. */
   const [showPay, setShowPay] = React.useState(false);
-  const pay = showPay ? undefined : "rc-pay-hidden";
 
   if (s.staff.length === 0) {
     return (
@@ -127,11 +127,11 @@ export function TeamStep({ s, patch, calc, jobTime, xeroWages = null }: StagePro
           <LinkButton href="/dashboard/team">Open Team</LinkButton>
         </span>
       </StepHead>
-      <XeroWagesLine x={xeroWages} staff={s.staff} className={pay} />
+      <XeroWagesLine x={xeroWages} staff={s.staff} showPay={showPay} />
       <div className="rc-q">
-        <table className={pay ? `rc-table ${pay}` : "rc-table"}>
+        <table className="rc-table">
           <thead>
-            <tr><th>Person</th><th className="rc-r">Wage an hour</th><th className="rc-r">Weeks</th><th className="rc-r">Install, service, office</th><th className="rc-r">True cost a year</th></tr>
+            <tr><th>Person</th>{showPay && <th className="rc-r">Wage an hour</th>}<th className="rc-r">Weeks</th><th className="rc-r">Install, service, office</th><th className="rc-r">{showPay ? "True cost a year" : ""}</th></tr>
           </thead>
           <tbody>
             {s.staff.map(p => {
@@ -146,21 +146,22 @@ export function TeamStep({ s, patch, calc, jobTime, xeroWages = null }: StagePro
                       <span><b>{p.name}</b><em>{p.role || p.employment_type}</em></span>
                     </span>
                   </td>
+{showPay && (
                   <td className="rc-r">
-                    <span className="rc-wage rc-pay">
+                    <span className="rc-wage">
                       {p.hourly_wage > 0 ? wage(p.hourly_wage) : <StateWord tone="look">No wage</StateWord>}
                       {note(p) && <em>{note(p)}</em>}
                     </span>
-                  </td>
+                  </td>)}
                   <td className="rc-r">{weeksOf(s, id)}</td>
                   <td className="rc-r">{hasSplit ? <SplitBar p={p} /> : <StateWord tone="look">No split</StateWord>}</td>
-                  <td className="rc-r">{gap ? <LinkButton href={`/dashboard/team/${id}`}>Open card</LinkButton> : <span className="rc-pay">{money(cost.get(id))}</span>}</td>
+                  <td className="rc-r">{gap ? <LinkButton href={`/dashboard/team/${id}`}>Open card</LinkButton> : showPay ? money(cost.get(id)) : null}</td>
                 </tr>
               );
             })}
           </tbody>
           <tfoot>
-            <tr><td>True labour cost</td><td /><td /><td /><td className="rc-r">{money(total)}</td></tr>
+            <tr><td>True labour cost</td>{showPay && <td />}<td /><td /><td className="rc-r">{money(total)}</td></tr>
           </tfoot>
         </table>
       </div>

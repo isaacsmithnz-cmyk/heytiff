@@ -96,9 +96,10 @@ describe("RateCalculator — opens on the team, with no dialog", () => {
     expect(card).not.toHaveTextContent("enter .");
   });
 
-  it("names someone with no wage, opens their card, and leaves them out of the price", () => {
+  it("names someone with no wage, opens their card, and leaves them out of the price", async () => {
     const gap: StaffMember = { id: "gap", name: "Ben Walsh", hourly_wage: 0, employment_type: "Full time", contracted_hours_per_week: 38, install_pct: 100, service_pct: 0, admin_pct: 0 };
     renderCalc({ roster: [...team, gap] });
+    await userEvent.click(screen.getByRole("switch", { name: "Show pay" }));
     const row = screen.getByText("Ben Walsh").closest("tr")!;
     expect(within(row).getByText("No wage")).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "Open card" })).toHaveAttribute("href", "/dashboard/team/gap");
@@ -304,6 +305,7 @@ describe("RateCalculator — wages from Xero", () => {
 
   it("says who Xero has, shows what Xero pays under each wage, and takes the empty ones in one press", async () => {
     renderCalc({ roster, xeroConnected: true });
+    await userEvent.click(screen.getByRole("switch", { name: "Show pay" }));
     expect(await screen.findByText("Xero's payroll has 2 of your team.")).toBeInTheDocument();
     const ben = screen.getByText("Ben Walsh").closest("tr")!;
     expect(within(ben).getByText("Xero pays $38.50")).toBeInTheDocument();
@@ -323,6 +325,7 @@ describe("RateCalculator — wages from Xero", () => {
 
   it("undoes the press", async () => {
     renderCalc({ roster, xeroConnected: true });
+    await userEvent.click(screen.getByRole("switch", { name: "Show pay" }));
     await userEvent.click(await screen.findByRole("button", { name: "Use Xero's wages" }));
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
     expect(xeroLinks.undoXeroWages).toHaveBeenCalledWith({ linked: ["gap"], wages: ["gap"] });
@@ -338,15 +341,18 @@ describe("RateCalculator — wages from Xero", () => {
 });
 
 describe("RateCalculator — pay out of sight", () => {
-  it("blurs each wage and cost until Show pay is switched on", async () => {
+  it("draws no wage or cost until Show pay is switched on; the total stays", async () => {
     renderCalc();
-    const table = screen.getAllByRole("table")[0]!;
     const show = screen.getByRole("switch", { name: "Show pay" });
     expect(show).toHaveAttribute("aria-checked", "false");
-    expect(table).toHaveClass("rc-pay-hidden");
+    expect(screen.queryByRole("columnheader", { name: "Wage an hour" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "True cost a year" })).toBeNull();
+    expect(screen.queryByText(`$${team[0]!.hourly_wage}`)).toBeNull();
+    expect(screen.getByText("True labour cost")).toBeInTheDocument();
     await userEvent.click(show);
     expect(show).toHaveAttribute("aria-checked", "true");
-    expect(table).not.toHaveClass("rc-pay-hidden");
+    expect(screen.getByRole("columnheader", { name: "Wage an hour" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "True cost a year" })).toBeInTheDocument();
   });
 });
 

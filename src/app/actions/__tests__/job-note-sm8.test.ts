@@ -447,14 +447,9 @@ describe("replying to a note that mentions you", () => {
       nothingSaved();
     });
 
-    it("unconfirmed: the question, with who the server found", async () => {
+    it("a link never answered is no question: the reply goes, as linked (Isaac, 30 November 2026)", async () => {
       Object.assign(fake.db.integration_links[0], { confirmed_answer: null, confirmed_remote_id: null });
-      expect(await reply()).toMatchObject({
-        ok: false,
-        error: "Is Isaac Smith you?",
-        sender: { state: "confirm", remoteId: ISAAC_SM8, handle: "isaacsmith" },
-      });
-      nothingSaved();
+      expect(await reply()).toMatchObject({ ok: true });
     });
 
     it("a note that doesn't mention you", async () => {

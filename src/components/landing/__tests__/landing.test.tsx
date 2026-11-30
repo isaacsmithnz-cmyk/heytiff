@@ -34,3 +34,14 @@ describe("the front page", () => {
     expect(foot.getByRole("link", { name: "Staff HQ" }).getAttribute("href")).toBe("/auth/login?returnTo=/hq");
   });
 });
+
+describe("signed in, at /about", () => {
+  it("offers Open HeyTiff where Sign in stands, and no invitation notes", () => {
+    render(<Landing open="/dashboard" />);
+    expect(screen.queryAllByRole("link", { name: "Sign in" })).toHaveLength(0);
+    const opens = screen.getAllByRole("link", { name: "Open HeyTiff" });
+    expect(opens.length).toBe(2);
+    opens.forEach((a) => expect(a.getAttribute("href")).toBe("/dashboard"));
+    expect(document.body.textContent).not.toContain("by invitation");
+  });
+});

@@ -48,10 +48,11 @@ export function Sidebar({ user, newJob = false, pins = [] }: { user: ShellUser; 
 
   return (
     <aside className="side fr-side" aria-label="Sidebar">
-      <div className="fr-brand">
-        <Chevron size={24} />
+      {/* the mark shows the front page, as it reads signed in (app/about) */}
+      <Link href="/about" className="fr-brand" aria-label="HeyTiff, the front page">
+        <Chevron size={24} decorative />
         <span className="fr-wm">HeyTiff</span>
-      </div>
+      </Link>
 
       <NewButton newJob={newJob} />
 

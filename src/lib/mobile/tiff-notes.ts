@@ -6,6 +6,7 @@ import {
   dismissNote,
   fileNote,
   keepWords,
+  leaveNote,
   routeNote,
   undoNote,
   type FileAsk,
@@ -151,8 +152,9 @@ export async function tiffSays(input: SayInput): Promise<PhoneTurn[]> {
     const r = await undoNote(input.noteId);
     return [{ kind: "said", say: r.ok ? lastTiff(r.turns) || "Taken back." : lastTiff(r.turns) || r.error, failed: !r.ok }];
   }
+  /* gone with her question unanswered: what she had is filed, and only a note that can't go as it is is set aside (leaveNote) */
   if (input.do === "away") {
-    await dismissNote(input.noteId).catch(() => null);
+    await leaveNote(input.noteId).catch(() => null);
     return [];
   }
   if (input.do === "job") return file(input.noteId, { retarget: input.target });

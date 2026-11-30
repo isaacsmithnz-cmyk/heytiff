@@ -37,6 +37,7 @@ const undoNote = jest.fn();
 const keepWords = jest.fn();
 const publishNoteKb = jest.fn();
 const dismissNote = jest.fn();
+const leaveNote = jest.fn();
 const answerVisit = jest.fn();
 const openRecordByName = jest.fn(async (_words: string) => null as { href: string; label: string; line: string } | null);
 /* Save in the chat's box files a job note as written (actions/job-notes) */
@@ -53,6 +54,7 @@ jest.mock("@/app/actions/workboard-notes", () => ({
   keepWords: (...a: unknown[]) => keepWords(...a),
   publishNoteKb: (...a: unknown[]) => publishNoteKb(...a),
   dismissNote: (...a: unknown[]) => dismissNote(...a),
+  leaveNote: (...a: unknown[]) => leaveNote(...a),
   answerVisit: (...a: unknown[]) => answerVisit(...a),
 }));
 const fileCalendarLine = jest.fn();
@@ -941,7 +943,8 @@ describe("leaving", () => {
     expect(topButton()).toHaveFocus();
   });
 
-  it("sets a waiting note aside when you walk away from Tiff's question", async () => {
+  /* the server files what she had, or sets it aside when it can't go as it is (leaveNote; Alex, job 3586) */
+  it("leaves a waiting note to the server when you walk away from Tiff's question", async () => {
     routeNote.mockResolvedValue(
       routed({ say: "Who books it?", tasks: [task("Book it", null)], clarify: { question: "Who books it?", options: [] } })
     );
@@ -950,7 +953,8 @@ describe("leaving", () => {
     await flush();
     await user.click(within(dialog()).getByRole("button", { name: "Close" }));
     await flush();
-    expect(dismissNote).toHaveBeenCalledWith("n1");
+    expect(leaveNote).toHaveBeenCalledWith("n1", { leaveOut: [] });
+    expect(dismissNote).not.toHaveBeenCalled();
     expect(fileNote).not.toHaveBeenCalled();
   });
 

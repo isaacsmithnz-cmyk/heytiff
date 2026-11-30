@@ -130,12 +130,19 @@ export function quoteMove(before: { answer: string; detail: unknown } | null, ne
   return { kind: "open", revive: !was && b.quoteDropped === "noted" };
 }
 
-/** "Coming back, waiting on parts", "Finished, and a quote to build", "Can’t go ahead, unsafe"; then "No charge, site meeting". */
+/** "Coming back, waiting on parts", "Finished, and a quote to build", "Quote needed first: Swap the pump, Luke to quote", "Can’t go ahead, unsafe"; then "No charge, site meeting". */
 export function endingWords(e: Ending): string {
   let words = ANSWER_WORDS[e.answer];
   if (e.answer === "finished" && e.detail.quoteToo) words += ", and a quote to build";
   if (e.answer === "coming_back") words += e.detail.booked ? `, booked ${e.detail.booked}` : e.detail.waiting ? `, ${WAITING_WORDS[e.detail.waiting]}` : "";
   if (e.answer === "cant" && e.detail.reason) words += `, ${REASON_WORDS[e.detail.reason]}`;
+  /* WHAT TO QUOTE, AND WHO (Alex, job 3580, 30 November 2026): "Quote needed first" alone left ServiceM8 and the
+     job's diary without the quote he typed or the person he picked; both are said, as the office's Quotes list says
+     them. Finished's quote words go on the quote job it opens, so its line stays as it was. */
+  if (e.answer === "quote_first") {
+    const what = e.detail.quoteWords?.replace(/\s*·\s*/g, ", ").replace(/\s+/g, " ").trim();
+    words += [what ? `: ${what}` : "", e.detail.quoteWho ? `, ${e.detail.quoteWho} to quote` : ""].join("");
+  }
   return e.charge.kind === "none" ? `${words} · No charge, ${FREE_WORDS[e.charge.reason]}` : words;
 }
 

@@ -996,6 +996,11 @@ function noteFacts(ctx: NoteContext): string {
   return [
     whoBlock(ctx),
     "",
+    /* Alex, job 3586, 30 November 2026: "Gyprocker or Dave have to redo gyprock" was asked back as "Who redoes the
+       gyprock: the gyprocker, or Dave?", and the note waited on a choice he had left for later. */
+    "A choice the note leaves open itself (\"the gyprocker or Dave\", \"repair",
+    "the coil or swap the unit\") is part of what was said: file it as said",
+    "and never ask it back.",
     "Call clarify only when you genuinely cannot route the note without",
     "an answer — an ambiguous person, an unclear target, or a sentence that",
     "could be a task or a remark. Ask ONE short question and offer the",

@@ -182,3 +182,16 @@ export function conversationOf(turns: readonly EarlierTurn[]): EarlierTurn[] {
   });
   return out;
 }
+
+/** Her line with the question she ended it on taken off (the note prompt ends `say` with it, note-brain's
+    sayBlock): "I'm filing the leak. Who redoes the gyprock is the one thing I need from you." is "I'm filing the
+    leak.". A line that is only a question is "". For a note filed without its answer (leaveNote). */
+export function sayWithoutQuestion(say: string, question: string): string {
+  const line = say.trim();
+  const q = question.trim();
+  if (!line) return "";
+  if (q && line.endsWith(q)) return line.slice(0, -q.length).trim();
+  const sentences = line.match(/[^.!?]+[.!?]+|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [line];
+  if (sentences.length > 1) return sentences.slice(0, -1).join(" ");
+  return line.endsWith("?") ? "" : line;
+}

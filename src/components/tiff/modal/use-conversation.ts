@@ -10,6 +10,7 @@ import {
   answerVisit,
   continueNote,
   dismissNote,
+  leaveNote,
   fileNote,
   keepWords,
   publishNoteKb,
@@ -404,6 +405,8 @@ export function useConversation({
 
   /** The note was left waiting after you went: keep the words, file none. */
   const walkAway = (noteId: string) => void dismissNote(noteId);
+  /** Her question was left unanswered: what she had is filed, or set aside when it can't go as it is (leaveNote). */
+  const leaveQuestion = (noteId: string) => void leaveNote(noteId, { leaveOut: leave.current });
   /** Filed after her window closed: the page under it reads again. */
   const announceFiled = (noteId: string) => {
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(TIFF_FILED, { detail: { noteId } }));
@@ -470,8 +473,8 @@ export function useConversation({
       });
     }
     if (res.ask) {
-      /* nobody is there to answer her: the note is set aside, as leaving does */
-      if (closed.current) return walkAway(n.id);
+      /* nobody is there to answer her: what she had is filed, as leaving does */
+      if (closed.current) return leaveQuestion(n.id);
       n.waiting = true;
       const ask = res.ask;
       return settle(() => asks(n, tiffSince(res.turns) || ask.question, ask.options, ask.who));
@@ -485,8 +488,8 @@ export function useConversation({
     note.current = n;
     leave.current = [];
     const c = r.proposal.clarify;
-    /* a question nobody is left to answer sets the note aside */
-    if (c && closed.current) return walkAway(n.id);
+    /* a question nobody is left to answer: what she had is filed (leaveNote) */
+    if (c && closed.current) return leaveQuestion(n.id);
     /* "Which job?" is the one question a pick answers, and `fileNote` asks
        it with the jobs attached; every other question is a reply. */
     if (c && c.question !== WHICH_JOB) {
@@ -1205,13 +1208,14 @@ export function useConversation({
     timers.current.clear();
     /* Escape or × while listening routes nothing: the recording is binned. */
     if (dict.recording || dict.arming || dict.transcribing) dict.cancel();
-    /* A note Tiff was waiting on is set aside — unless a call on it is still
+    /* A note Tiff was waiting on is left: what she had is filed, or set
+       aside when it can't go as it is (leaveNote) — unless a call on it is still
        out. A picked job files straight past its question, and setting the
        note aside under a filing in flight would race it; the call's own
        answer sets it aside if it comes back unfiled. Nor one whose filing's
        answer was lost: it may have landed. */
     const n = note.current;
-    if (n?.waiting && !n.busy && !n.lost) walkAway(n.id);
+    if (n?.waiting && !n.busy && !n.lost) leaveQuestion(n.id);
     const landed = filed.current.length
       ? {
           noteIds: filed.current.flatMap((f) => (f.noteId ? [f.noteId] : [])),

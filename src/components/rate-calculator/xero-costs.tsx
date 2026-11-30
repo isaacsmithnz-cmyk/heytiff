@@ -135,6 +135,7 @@ export function XeroCostsPanel({ s, patch, onFetch }: XeroCostsPanelProps) {
         ...snap,
         lines: [...snap.lines, { name: line.name, amount: line.amount, allocated_to: "shared" }],
         excluded: snap.excluded.filter((_, n) => n !== i),
+        included: [...(snap.included ?? []), line.name],
       },
     });
   };
@@ -149,6 +150,7 @@ export function XeroCostsPanel({ s, patch, onFetch }: XeroCostsPanelProps) {
         ...snap,
         lines: snap.lines.filter((_, n) => n !== i),
         excluded: [...snap.excluded, { name: line.name, amount: line.amount, reason: "user" }],
+        included: (snap.included ?? []).filter(n => n !== line.name),
       },
     });
   };
@@ -163,6 +165,7 @@ export function XeroCostsPanel({ s, patch, onFetch }: XeroCostsPanelProps) {
         ...snap,
         lines: [...snap.lines, ...back.map(e => ({ name: e.name, amount: e.amount, allocated_to: "shared" as const }))],
         excluded: snap.excluded.filter(e => e.reason !== "vehicle"),
+        included: [...(snap.included ?? []), ...back.map(e => e.name)],
       },
     });
   };

@@ -1,7 +1,7 @@
 // the module imports the service-role client at load; stub it (toStaffMember is pure)
 jest.mock("@/lib/supabase-server", () => ({ supabaseAdmin: {} }));
 
-import { toStaffMember } from "../rate-roster";
+import { onTheRateTeam, toStaffMember } from "../rate-roster";
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "11111111-1111-1111-1111-111111111111",
@@ -61,5 +61,17 @@ describe("roster → StaffMember", () => {
     const m = toStaffMember(row({ preferred_name: null, cost_split: null }));
     expect(m.name).toBe("Sam Carter");
     expect([m.install_pct, m.service_pct, m.admin_pct]).toEqual([0, 0, 0]);
+  });
+});
+
+describe("who the rate prices", () => {
+  it("leaves subcontractors out: they invoice, and the invoice is the job's cost", () => {
+    expect(onTheRateTeam(toStaffMember(row({ employment_type: "Subcontractor" })))).toBe(false);
+    expect(onTheRateTeam(toStaffMember(row({ employment_type: "contractor" })))).toBe(false);
+  });
+  it("keeps everyone else, a card with no type included", () => {
+    for (const t of ["Full-time", "Part-time", "Casual", "Apprentice", "", null]) {
+      expect(onTheRateTeam(toStaffMember(row({ employment_type: t })))).toBe(true);
+    }
   });
 });

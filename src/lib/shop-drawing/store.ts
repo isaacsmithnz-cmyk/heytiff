@@ -4,7 +4,7 @@ import { signOne } from "@/lib/documents/query";
 import { shareState, toCheck } from "./rules";
 import { badPieces } from "./validate";
 import { readSaid, type Read } from "./read";
-import type { DrawingCard, DrawingDTO } from "./api";
+import type { AllDrawingCard, DrawingCard, DrawingDTO } from "./api";
 import type { Piece } from "./types";
 
 /* A JOB'S SHOP DRAWINGS, kept in `shop_drawings` (docs/migrations/shop_drawings.sql):
@@ -65,17 +65,58 @@ export async function listDrawings(orgId: string, jobUuid: string): Promise<Draw
     .order("created_at", { ascending: false })
     .limit(50);
   if (error) throw new Error(`shop_drawings list: ${error.message}`);
-  return ((data ?? []) as Row[]).map((r) => {
-    const pieces = Array.isArray(r.pieces) ? r.pieces : [];
-    return {
-      id: r.id,
-      pieceCount: pieces.length,
-      toCheck: pieces.reduce((a, pc) => a + toCheck(pc), 0),
-      sharedAt: r.shared_at,
-      changedSinceShared: !!r.shared_state && r.shared_state !== shareState(pieces, r.note ?? ""),
-      updatedAt: r.updated_at,
-    };
-  });
+  return ((data ?? []) as Row[]).map(cardOf);
+}
+
+const cardOf = (r: Row): DrawingCard => {
+  const pieces = Array.isArray(r.pieces) ? r.pieces : [];
+  return {
+    id: r.id,
+    pieceCount: pieces.length,
+    toCheck: pieces.reduce((a, pc) => a + toCheck(pc), 0),
+    sharedAt: r.shared_at,
+    changedSinceShared: !!r.shared_state && r.shared_state !== shareState(pieces, r.note ?? ""),
+    updatedAt: r.updated_at,
+  };
+};
+/** The job's street in one line: the address's first line, and its suburb when that line hasn't one. */
+export function streetOf(address: string | null, suburb: string | null): string | null {
+  const line = (address ?? "").split(/\r?\n|,/)[0]?.replace(/\s+/g, " ").trim() ?? "";
+  const city = (suburb ?? "").trim();
+  if (!line) return city || null;
+  return city && !line.toLowerCase().includes(city.toLowerCase()) ? `${line}, ${city}` : line;
+}
+/** EVERY JOB'S SHOP DRAWING, for More's Shop drawings (Isaac, 30 November 2026: "add shop drawing button in more to
+    view them all in one place like design"): newest first, each with its job's number, client and street from the
+    mirror (joined here, as the mirror has no foreign keys), and its first piece to draw small; `q` narrows by job,
+    client or street. A drawing whose job has gone from the mirror still shows, with no number. */
+export async function listAllDrawings(orgId: string, q = ""): Promise<AllDrawingCard[]> {
+  const { data, error } = await supabaseAdmin.from("shop_drawings").select(COLS).eq("org_id", orgId).order("updated_at", { ascending: false }).limit(200);
+  if (error) throw new Error(`shop_drawings list all: ${error.message}`);
+  const rows = (data ?? []) as Row[];
+  if (!rows.length) return [];
+  const jobIds = [...new Set(rows.map((r) => r.sm8_job_uuid))];
+  const { data: jobs } = await supabaseAdmin.from("sm8_jobs").select("uuid, generated_job_id, company_uuid, job_address, geo_city").eq("org_id", orgId).in("uuid", jobIds);
+  type J = { uuid: string; generated_job_id: string | null; company_uuid: string | null; job_address: string | null; geo_city: string | null };
+  const jobOf = new Map(((jobs ?? []) as J[]).map((j) => [j.uuid.toLowerCase(), j]));
+  const companies = [...new Set(((jobs ?? []) as J[]).map((j) => j.company_uuid).filter((c): c is string => !!c))];
+  const { data: names } = companies.length ? await supabaseAdmin.from("sm8_companies").select("uuid, name").eq("org_id", orgId).in("uuid", companies) : { data: [] };
+  const nameOf = new Map(((names ?? []) as { uuid: string; name: string | null }[]).map((c) => [c.uuid, c.name]));
+  const want = q.trim().toLowerCase();
+  return rows
+    .map((r) => {
+      const j = jobOf.get(r.sm8_job_uuid.toLowerCase());
+      const pieces = Array.isArray(r.pieces) ? r.pieces : [];
+      return {
+        ...cardOf(r),
+        jobUuid: r.sm8_job_uuid,
+        jobNumber: j?.generated_job_id ?? null,
+        client: (j?.company_uuid ? nameOf.get(j.company_uuid) : null)?.trim() || null,
+        street: j ? streetOf(j.job_address, j.geo_city) : null,
+        first: pieces[0] ?? null,
+      };
+    })
+    .filter((c) => !want || [c.jobNumber, c.client, c.street].some((s) => (s ?? "").toLowerCase().includes(want)));
 }
 
 export async function readDrawing(orgId: string, jobUuid: string, id: string): Promise<DrawingDTO | null> {

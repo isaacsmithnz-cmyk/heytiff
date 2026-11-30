@@ -1,6 +1,8 @@
 /* What the phone and the web say to each other about shop drawings.
    Framework free: the same file is copied into the phone app.
 
+   GET   /api/mobile/shop-drawings?q=                           → { drawings: AllDrawingCard[] }
+         every job's drawing in the workspace, newest first, for More's Shop drawings; q narrows by job, client or street
    GET   /api/mobile/jobs/:job/shop-drawings                    → { drawings: DrawingCard[] }
    POST  /api/mobile/jobs/:job/shop-drawings                    { id, sketchDocumentId? } → { drawing: DrawingDTO }
          (id is minted by the phone, so a retry doesn't make a second drawing)
@@ -37,4 +39,14 @@ export type DrawingCard = {
   sharedAt: string | null;
   changedSinceShared: boolean;
   updatedAt: string;
+};
+
+/** A drawing in More's list of every job's: the card, its job, and its first piece to draw small. */
+export type AllDrawingCard = DrawingCard & {
+  jobUuid: string;
+  jobNumber: string | null;
+  client: string | null;
+  /** The job's street and suburb, in one line. */
+  street: string | null;
+  first: Piece | null;
 };

@@ -213,3 +213,8 @@
 .rc-van { display:flex; flex-direction:column; }
 .rc-van b { font-weight:600; }
 .rc-van em { font-style:normal; color:var(--q); }
+
+/* Wages from Xero: what Xero pays under a wage, and the line's button keeping its size. */
+.rc-wage { display:inline-grid; justify-items:end; }
+.rc-wage em { font-style:normal; font-size:12px; line-height:16px; color:var(--q); }
+.rc-review > .pt-btn { flex:none; }

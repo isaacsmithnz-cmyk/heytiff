@@ -16,6 +16,14 @@ jest.mock("@/app/actions/rate-calc", () => ({
   putRatesOnQuotes: jest.fn().mockResolvedValue({ ok: true }),
   fetchXeroBusinessCosts: jest.fn(),
 }));
+jest.mock("@/app/actions/xero-links", () => ({
+  readXeroWages: jest.fn().mockResolvedValue({ ok: true, rows: [] }),
+  takeXeroWages: jest.fn(),
+  undoXeroWages: jest.fn().mockResolvedValue({ ok: true }),
+  adoptWage: jest.fn().mockResolvedValue({ ok: true }),
+}));
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const xeroLinks = require("@/app/actions/xero-links") as Record<"readXeroWages" | "takeXeroWages" | "undoXeroWages" | "adoptWage", jest.Mock>;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { saveRateCalcState, resetRateCalcState, putRatesOnQuotes } = require("@/app/actions/rate-calc") as {
   saveRateCalcState: jest.Mock;
@@ -270,5 +278,61 @@ describe("RateCalculator — start fresh", () => {
     renderCalc();
     await startFresh(user);
     await waitFor(() => expect(screen.getByText(/Couldn't clear your setup/)).toBeInTheDocument());
+  });
+});
+
+
+describe("RateCalculator — wages from Xero", () => {
+  const gap: StaffMember = { id: "gap", name: "Ben Walsh", hourly_wage: 0, employment_type: "Full time", contracted_hours_per_week: 38, install_pct: 100, service_pct: 0, admin_pct: 0 };
+  const paid = team[0]!;
+  const roster = [paid, gap];
+  beforeEach(() => {
+    xeroLinks.readXeroWages.mockResolvedValue({ ok: true, rows: [
+      { staffProfileId: "gap", linked: false, xero: 38.5 },
+      { staffProfileId: String(paid.id), linked: true, xero: paid.hourly_wage + 1.2 },
+    ] });
+    xeroLinks.takeXeroWages.mockResolvedValue({ ok: true, linked: ["gap"], wages: [{ staffProfileId: "gap", rate: 38.5 }] });
+    xeroLinks.undoXeroWages.mockClear();
+    xeroLinks.adoptWage.mockClear();
+  });
+
+  it("reads nothing from Xero without a connection", () => {
+    xeroLinks.readXeroWages.mockClear();
+    renderCalc({ roster });
+    expect(xeroLinks.readXeroWages).not.toHaveBeenCalled();
+  });
+
+  it("says who Xero has, shows what Xero pays under each wage, and takes the empty ones in one press", async () => {
+    renderCalc({ roster, xeroConnected: true });
+    expect(await screen.findByText("Xero's payroll has 2 of your team.")).toBeInTheDocument();
+    const ben = screen.getByText("Ben Walsh").closest("tr")!;
+    expect(within(ben).getByText("Xero pays $38.50")).toBeInTheDocument();
+    const own = screen.getByText(paid.name).closest("tr")!;
+    expect(within(own).getByText(`Xero pays $${(paid.hourly_wage + 1.2).toFixed(2)}`)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Use Xero's wages" }));
+    expect(xeroLinks.takeXeroWages).toHaveBeenCalledTimes(1);
+    expect(await within(ben).findByText("$38.50")).toBeInTheDocument();
+    expect(within(ben).getByText("From Xero")).toBeInTheDocument();
+    expect(screen.getByText("1 wage from Xero")).toBeInTheDocument();
+    // a wage set here stays, with one button to take Xero's
+    expect(within(own).getByText(`$${paid.hourly_wage}`)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: `Use Xero's for ${paid.name.split(" ")[0]}` }));
+    expect(xeroLinks.adoptWage).toHaveBeenCalledWith(String(paid.id));
+  });
+
+  it("undoes the press", async () => {
+    renderCalc({ roster, xeroConnected: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Use Xero's wages" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(xeroLinks.undoXeroWages).toHaveBeenCalledWith({ linked: ["gap"], wages: ["gap"] });
+    const ben = screen.getByText("Ben Walsh").closest("tr")!;
+    await waitFor(() => expect(within(ben).getByText("No wage")).toBeInTheDocument());
+  });
+
+  it("says when Xero can't be read", async () => {
+    xeroLinks.readXeroWages.mockResolvedValue({ ok: false, error: "Xero didn't answer. Try again in a moment." });
+    renderCalc({ roster, xeroConnected: true });
+    expect(await screen.findByText("Xero didn't answer. Try again in a moment.")).toBeInTheDocument();
   });
 });

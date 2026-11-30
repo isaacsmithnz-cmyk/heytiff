@@ -27,6 +27,8 @@ import { Button, LinkButton } from "@/components/parts/button";
 import { TextInput } from "@/components/parts/field";
 import { StateWord } from "@/components/parts/state";
 import { TeamStep, OverheadsStep, VansStep, BufferStep, ProfitStep } from "./steps";
+import { useXeroWages } from "./xero-wages";
+import { ToastProvider } from "@/components/parts/toast";
 import { SettingsDialog } from "./settings-panel";
 import type { JobTime } from "@/lib/staff/rate-inputs";
 
@@ -282,6 +284,12 @@ function CalculatorApp({ initial, onPersist, onReset, saveState, xeroConnected, 
   const [step, setStep] = React.useState(0);
   const [showSettings, setShowSettings] = React.useState(false);
   const [s, setS] = React.useState(initial);
+  // Wages taken from Xero land on the live team; the cards hold them, so nothing here saves.
+  const setWages = (w: Record<string, number | null>) => setS(prev => ({
+    ...prev,
+    staff: prev.staff.map(p => (String(p.id) in w ? { ...p, hourly_wage: w[String(p.id)] ?? 0 } : p)),
+  }));
+  const xeroWages = useXeroWages(xeroConnected, setWages);
   const [quoting, setQuoting] = React.useState<number | null>(quotingRateCents != null && quotingRateCents > 0 ? quotingRateCents / 100 : null);
   const [using, setUsing] = React.useState(false);
   const [useError, setUseError] = React.useState<string | null>(null);
@@ -344,7 +352,7 @@ function CalculatorApp({ initial, onPersist, onReset, saveState, xeroConnected, 
 
         <div className="rc-cols">
           <section className="rc-step" aria-label={STEPS[step]}>
-            <StepBody s={s} patch={patch} calc={calc} xeroConnected={xeroConnected} jobTime={jobTime} />
+            <StepBody s={s} patch={patch} calc={calc} xeroConnected={xeroConnected} jobTime={jobTime} xeroWages={xeroWages} />
             <div className="rc-foot">
               {step > 0 ? <Button onClick={() => setStep(step - 1)}>{`Back to ${STEPS[step - 1]!.toLowerCase()}`}</Button> : <span className="rc-foot-gap" />}
               <span>Step {step + 1} of 5, {SAVE_WORDS[saveState]}</span>
@@ -451,6 +459,7 @@ export function RateCalculator({ initialState, orgId = "", roster = [], timeshee
   const saved = hasServerState ? hydrateState(initialState) : (restored ?? emptyState());
   const initial = liveState(saved, { staff: roster, timesheets, vehicles: fleet }, orgSuperPct);
   return (
+    <ToastProvider>
     <CalculatorApp
       key={`${resetCount}:${hasServerState ? "server" : restored ? "buffer" : "fresh"}`}
       initial={initial}
@@ -462,5 +471,6 @@ export function RateCalculator({ initialState, orgId = "", roster = [], timeshee
       jobTime={jobTime}
       quotingRateCents={quotingRateCents}
     />
+    </ToastProvider>
   );
 }

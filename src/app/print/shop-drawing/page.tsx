@@ -99,7 +99,7 @@ export default async function PrintShopDrawingPage({ searchParams }: { searchPar
             <footer className="sdp-foot">
               <span>
                 Sizes are outside the metal, in mm.{insOn ? " Grey dashes are the insulation face." : ""}
-                {pc.unset.length ? " Orange sizes are still to check." : ""}
+                {pc.unset.length ? " An orange line has no size yet." : ""}
               </span>
               <span>
                 Page {i + 1} of {n}

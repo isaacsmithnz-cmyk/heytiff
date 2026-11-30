@@ -202,6 +202,7 @@ const proposal = (p: Record<string, unknown>) => ({
   issueEntries: [],
   kbEntries: [],
   plainNote: "",
+  jobNote: "",
   say: "",
   clarify: null,
   ...p,

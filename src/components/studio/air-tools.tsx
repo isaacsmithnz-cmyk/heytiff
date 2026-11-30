@@ -515,46 +515,62 @@ export function OutdoorWhereBar({
   );
 }
 
-/** The picked subfloor or roof space: where its outline comes from, and its
-    height, typed (the mock "Under the house"). */
+/** The picked subfloor or roof space (the mock "Roof space",
+    https://claude.ai/artifact/6ZRwfWLfxh2LxrFunsEeUw, Isaac, 30 November
+    2026: "1"; on 3581 he added a roof space and found a chip that followed a
+    floor, a greyed chip and a box that said mm). Its name, the one height
+    that matters, typed, Not set until it is, then its area and where its
+    shape comes from as a fact; once drawn by hand, a button puts the
+    floor's outline back. */
 export function SpaceBar({
   kind,
-  follows,
+  floorName,
+  fromPlans,
   byHand,
   onFollow,
+  areaM2,
   heightMm,
   onHeight,
   said,
 }: {
   kind: SpaceKind;
-  /** the first choice's words: "Follows the ground floor", or "From the plans" */
-  follows: string;
+  /** the floor it hangs off, in lower case: "first floor" */
+  floorName: string;
+  /** its outline is the one the plans drew */
+  fromPlans: boolean;
   byHand: boolean;
+  /** back to the floor's outline, or the plans' */
   onFollow: () => void;
+  /** its area, m²; null without a scale */
+  areaM2: number | null;
   heightMm: number | null;
   onHeight: (mm: number | null) => void;
   /** where on the plans its height was read, said after it */
   said?: string;
 }) {
+  const whose = fromPlans ? "the plans' outline" : `the ${floorName}'s outline`;
+  const shape = byHand ? "drawn by hand" : whose;
   return (
-    <OptionsHud label={SPACE_NAME[kind]}>
-      <div className="ds-hud-seg">
-        <button type="button" className={`ds-hud-chip${byHand ? "" : " on"}`} aria-pressed={!byHand} onClick={onFollow}>
-          {follows}
-        </button>
-        {/* a dragged corner makes it Drawn by hand: the chip says so, it isn't a way there */}
-        <button type="button" className={`ds-hud-chip${byHand ? " on" : ""}`} aria-pressed={byHand} disabled={!byHand}>
-          Drawn by hand
-        </button>
-      </div>
-      <span className="ds-hud-size" key={heightMm ?? "none"}>
-        <span className="ds-hud-label">Height</span>
-        <HeightField label={`${SPACE_NAME[kind]} height, mm`} value={heightMm} onCommit={onHeight} />
+    <div className="ds-hud ds-spacebar" role="toolbar" aria-label={`${SPACE_NAME[kind]} options`}>
+      <b className="ds-spacebar-name">{SPACE_NAME[kind]}</b>
+      <label className="ds-spacebar-field" key={heightMm ?? "none"}>
+        <span className="ds-spacebar-lab">{SPACE_SPAN[kind]}</span>
+        <HeightField label={`${SPACE_NAME[kind]}, ${SPACE_SPAN[kind].toLowerCase()}, mm`} value={heightMm} onCommit={onHeight} />
         <span className="ds-hud-unit">{said ? `mm, ${said}` : "mm"}</span>
-      </span>
-    </OptionsHud>
+      </label>
+      {heightMm == null && <span className="ds-hud-short">Not set</span>}
+      <span className="ds-spacebar-fact">{areaM2 != null ? `${areaM2.toFixed(1)} m², ${shape}` : shape.charAt(0).toUpperCase() + shape.slice(1)}</span>
+      {byHand && (
+        <button type="button" className="ds-spacebar-back" onClick={onFollow}>
+          {fromPlans ? "Use the plans' outline" : "Use the floor's outline"}
+        </button>
+      )}
+    </div>
   );
 }
+
+/** the one height each space is: what its box asks for */
+const SPACE_SPAN: Record<SpaceKind, string> = { over: "Ceiling to roof", under: "Ground to floor" };
 
 /* a height in mm, or blank for not known */
 function HeightField({ label, value, onCommit }: { label: string; value: number | null; onCommit: (mm: number | null) => void }) {

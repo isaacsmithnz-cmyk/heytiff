@@ -75,7 +75,7 @@ import { pairPipeSizes } from "@/lib/studio/components";
 import { ductsFollowGrille } from "@/lib/studio/duct-draw";
 import { AirScreen, ComponentPalette, DEFAULT_AIR, GrilleHud, OutdoorWhereBar, PlenumHud, SpaceBar, UnitWhereBar, type AirState } from "./air-tools";
 import { inSubfloor, planeOfOutdoor, planeOfWhere, underFloorFit, unitWhere, HANGERS_MM } from "@/lib/studio/unit-where";
-import { addSpace, askedSubfloor, canAdd, fitWords, floorFor, mentionWords, outlineOf, patchSpace, removeSpace, spaceOf, subfloorFromReading, SPACE_LEVEL, SPACE_NAME, type SpaceKind, type SubfloorAsk } from "@/lib/studio/floor-spaces";
+import { addSpace, areaM2 as spaceAreaM2, askedSubfloor, canAdd, fitWords, floorFor, mentionWords, outlineOf, patchSpace, removeSpace, spaceOf, subfloorFromReading, SPACE_LEVEL, SPACE_NAME, type SpaceKind, type SubfloorAsk } from "@/lib/studio/floor-spaces";
 import { FloorSpaceOverlay } from "./floor-space-overlay";
 import { GRILLE_SIZES, clampSupply, grilleMount, grilleSize, grilleSplit, grilleStream, grilleStyle, halfOf, isGrille, respotSplitRuns, supplyAtWidth, type Grille } from "@/lib/studio/grilles";
 import { claimZone, newSystem, toggleZone, zoneIdsOf } from "@/lib/studio/zones";
@@ -5094,10 +5094,13 @@ function DesignPanel({
             const at = spaceOf(doc, pickedSpace);
             if (!at || at.floor.id !== floor.id) return null;
             const fromPlans = !!at.space.planOutline;
+            const pts = outlineOf(doc, at.floor, at.space);
             return (
               <SpaceBar
                 kind={pickedSpace}
-                follows={fromPlans ? "From the plans" : `Follows the ${floorDisplayName(at.floor).toLowerCase()}`}
+                floorName={floorDisplayName(at.floor).toLowerCase()}
+                fromPlans={fromPlans}
+                areaM2={pts ? spaceAreaM2(pts, at.floor.scaleMmPerUnit) : null}
                 byHand={at.space.outline != null}
                 onFollow={() => onMutate((d) => patchSpace(d, pickedSpace, { outline: null }))}
                 heightMm={at.space.heightMm}

@@ -7,7 +7,8 @@ import { endingOf, endingWords, keptFromBefore, quoteMove, withEnding } from "..
 test("each answer in the words the office reads first", () => {
   expect(endingWords(endingOf({ answer: "finished" })!)).toBe("Finished");
   expect(endingWords(endingOf({ answer: "finished", detail: { quoteToo: true, quoteWords: "3 x 10” round white diffusers" } })!)).toBe("Finished, and a quote to build");
-  expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "parts", needed: "2 WiFi modules" } })!)).toBe("Coming back, waiting on parts");
+  expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "parts", needed: "2 WiFi modules" } })!)).toBe("Coming back, waiting on parts: 2 WiFi modules");
+  expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "parts" } })!)).toBe("Coming back, waiting on parts");
   expect(endingWords(endingOf({ answer: "coming_back", detail: { waiting: "access" } })!)).toBe("Coming back, no access");
   expect(endingWords(endingOf({ answer: "coming_back", detail: { booked: "Thursday 7:00" } })!)).toBe("Coming back, booked Thursday 7:00");
   expect(endingWords(endingOf({ answer: "quote_first" })!)).toBe("Quote needed first");

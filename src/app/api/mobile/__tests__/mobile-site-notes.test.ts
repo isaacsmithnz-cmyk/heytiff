@@ -39,6 +39,12 @@ jest.mock("@auth0/nextjs-auth0/server", () => ({
   },
 }));
 
+const sent: string[] = [];
+jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: (fn: () => unknown) => void fn() }));
+jest.mock("@/lib/integrations/sm8-note-send-on", () => ({
+  sendNoteOnToSm8: async (_press: unknown, orgId: string, noteId: string, jobUuid: string) => void sent.push(`${noteId} on ${jobUuid} for ${orgId}`),
+}));
+
 const did: string[] = [];
 const who = async () => {
   const { auth0 } = jest.requireActual("@/lib/auth0") as typeof import("@/lib/auth0");
@@ -57,9 +63,9 @@ const READ = {
 jest.mock("@/app/actions/site-notes", () => ({
   readSiteNotes: async (job: string) => (did.push(`read ${job} as ${await who()}`), job === "job-1" ? READ : null),
   readSiteNoteCount: async (job: string) => (did.push(`count ${job} as ${await who()}`), job === "job-1" ? 1 : null),
-  addSiteNote: async (i: { jobUuid: string; kind: unknown; words: unknown; whole: unknown; video?: unknown }) => (
-    did.push(`add ${i.jobUuid} ${String(i.kind)} "${String(i.words)}" whole=${String(i.whole)} video=${String(i.video)} as ${await who()}`),
-    i.kind === "access" ? { ok: true, id: "n-2" } : { ok: false, error: "Choose what kind of note it is." }
+  addSiteNote: async (i: { jobUuid: string; kind: unknown; words: unknown; whole: unknown; video?: unknown }, o?: { sendOn?: boolean }) => (
+    did.push(`add ${i.jobUuid} ${String(i.kind)} "${String(i.words)}" whole=${String(i.whole)} video=${String(i.video)} as ${await who()}${o?.sendOn === false ? " (phone sends)" : ""}`),
+    i.kind === "issue" ? { ok: true, id: "n-4", jobNoteId: "wn-1", jobUuid: "job-1" } : i.kind === "access" ? { ok: true, id: "n-2" } : { ok: false, error: "Choose what kind of note it is." }
   ),
   changeSiteNote: async (i: { jobUuid: string; id: string; words: unknown }) => (did.push(`change ${i.jobUuid} ${i.id} "${String(i.words)}" as ${await who()}`), { ok: true, id: "n-3" }),
   removeSiteNote: async (i: { jobUuid: string; id: string }) => (did.push(`remove ${i.jobUuid} ${i.id} as ${await who()}`), { ok: true, id: i.id }),
@@ -86,6 +92,7 @@ const env = process.env;
 beforeEach(() => {
   process.env = { ...env, AUTH0_DOMAIN: DOMAIN };
   did.length = 0;
+  sent.length = 0;
   members = [{ user_id: "auth0|sam", org_id: "org-1", role: "staff", permissions: {} }];
 });
 afterAll(() => {
@@ -130,9 +137,9 @@ test("adds, changes and removes as them, each answered with the read again", asy
   expect(await (await DELETE(req("auth0|sam", "DELETE", "?job=job-1&id=n-1"))).json()).toEqual({ id: "n-1", site: READ });
 
   expect(did).toEqual([
-    'add job-1 access "Gate 1234" whole=false video=doc:v1 as auth0|sam@org-1',
+    'add job-1 access "Gate 1234" whole=false video=doc:v1 as auth0|sam@org-1 (phone sends)',
     "read job-1 as auth0|sam@org-1",
-    'add job-1 nope "Gate 1234" whole=undefined video=undefined as auth0|sam@org-1',
+    'add job-1 nope "Gate 1234" whole=undefined video=undefined as auth0|sam@org-1 (phone sends)',
     'change job-1 n-1 "Lockbox 5678" as auth0|sam@org-1',
     "read job-1 as auth0|sam@org-1",
     "remove job-1 n-1 as auth0|sam@org-1",
@@ -145,4 +152,12 @@ test("a write names its job and its note", async () => {
   expect((await PATCH(req("auth0|sam", "PATCH", "", { job: "job-1", kind: "access", words: "x" }))).status).toBe(400);
   expect((await DELETE(req("auth0|sam", "DELETE", "?job=job-1"))).status).toBe(400);
   expect(did).toEqual([]);
+});
+
+test("a site note kept on its job too goes on to ServiceM8 with the phone's own press, once", async () => {
+  const res = await POST(req("auth0|sam", "POST", "", { job: "job-1", kind: "issue", words: "Leaking indoor coil" }));
+  expect(res.status).toBe(200);
+  expect(did[0]).toBe('add job-1 issue "Leaking indoor coil" whole=undefined video=undefined as auth0|sam@org-1 (phone sends)');
+  await new Promise((r) => setTimeout(r, 0));
+  expect(sent).toEqual(["wn-1 on job-1 for org-1"]);
 });

@@ -396,6 +396,19 @@ export function removeZone(
   return proposeOutdoor(d, pack, systemId);
 }
 
+/** A ZONE TAKEN OFF A SYSTEM WITH NO PACK TO GO BY (3581, 30 November
+    2026: System 1 claimed five rooms before a brand was chosen, and none
+    could be switched off; Isaac: "cant untick system zones"). Before a
+    brand, a system is only its claims: the claim goes. Null where a unit of
+    the system serves the zone, which wants its pack to be let go of
+    (removeZone). */
+export function unclaimWithoutPack(doc: DesignDocument, systemId: string, zoneId: string): DesignDocument | null {
+  const sys = doc.systems.find((s) => s.id === systemId);
+  if (!sys) return null;
+  if (allocationsOf(sys).some((a) => servesRoom(a, zoneId))) return null;
+  return unclaimZone(doc, systemId, zoneId);
+}
+
 /** A ZONE DELETED FROM THE PLAN. Every system that claimed it, or holds a
     head in it, lets it go with those heads, the way the cross on its chip
     does (removeZone): the claim goes, the heads go whether placed or not,

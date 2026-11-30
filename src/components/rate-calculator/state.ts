@@ -75,6 +75,11 @@ export interface XeroCostSnapshot {
       those already) with the reason, so the double-count guard is visible and
       reversible rather than a silent filter. */
   excluded: { name: string; amount: number; reason: string }[];
+  /** Lines the user put back after a rule left them out. Only these survive a
+      refresh against the rules: a refresh used to treat every line it had
+      kept as put back, so a new rule (leave, Work Cover) never reached a
+      snapshot pulled before it (30 November 2026). */
+  included?: string[];
   /** Kept lines worth a second look — depreciation that may already be in the
       Vehicles step, subcontract labour that is job cost rather than overhead.
       Flagged rather than dropped: they're real money either way. */
@@ -363,7 +368,7 @@ export function mergeSnapshot(prev: XeroCostSnapshot | null, fresh: XeroCostSnap
 
   const alloc = new Map(prev.lines.map(l => [l.name, l.allocated_to]));
   const userExcluded = new Set(prev.excluded.filter(e => e.reason === "user").map(e => e.name));
-  const userIncluded = new Set(prev.lines.map(l => l.name));
+  const userIncluded = new Set(prev.included ?? []);
 
   const lines: BusinessCost[] = [];
   const excluded: XeroCostSnapshot["excluded"] = [];
@@ -384,6 +389,7 @@ export function mergeSnapshot(prev: XeroCostSnapshot | null, fresh: XeroCostSnap
     excluded,
     notes: fresh.notes.filter(n => kept.has(n.name)),
     annualise: prev.annualise,
+    ...(prev.included?.length ? { included: prev.included } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { displayNameOf } from "./name";
+import { classifyEmployment } from "./employment";
 import type { StaffMember } from "@/components/rate-calculator/engine";
 
 /* The roster, shaped for the Rate Calculator. This is the single source of a
@@ -54,7 +55,16 @@ export function toStaffMember(r: Record<string, unknown>): StaffMember {
   };
 }
 
-/** Active staff as calculator inputs. Caller must hold `financials`. */
+/* A subcontractor isn't on the rate. They invoice for the work, and what
+   they invoice is a cost of that job, not a wage the business carries all
+   year; their hours aren't the team's to sell either. Left in, each one was
+   a "No wage" row and a share of the job time (Isaac, 30 November 2026:
+   "need to remove contarctors from this"). */
+export function onTheRateTeam(m: StaffMember): boolean {
+  return classifyEmployment(m.employment_type) !== "subbie";
+}
+
+/** Active staff as calculator inputs, subcontractors left out. Caller must hold `financials`. */
 export async function rosterForRateCalc(orgId: string): Promise<StaffMember[]> {
   const { data, error } = await supabaseAdmin
     .from("staff_profiles")
@@ -65,5 +75,5 @@ export async function rosterForRateCalc(orgId: string): Promise<StaffMember[]> {
     .order("last_name");
   // an empty team prices nobody, so say why rather than hand back []
   if (error) console.error("rosterForRateCalc", orgId, error.message);
-  return ((data ?? []) as unknown as Record<string, unknown>[]).map(toStaffMember);
+  return ((data ?? []) as unknown as Record<string, unknown>[]).map(toStaffMember).filter(onTheRateTeam);
 }

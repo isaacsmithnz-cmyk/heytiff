@@ -218,3 +218,7 @@
 .rc-wage { display:inline-grid; justify-items:end; }
 .rc-wage em { font-style:normal; font-size:12px; line-height:16px; color:var(--q); }
 .rc-review > .pt-btn { flex:none; }
+
+/* Pay blurred until the Show pay switch is on (Isaac, 30 November 2026: "blur staff pay rate"). */
+.rc-head-acts { display:flex; align-items:center; gap:12px; }
+.rc-pay-hidden .rc-pay { filter:blur(6px); user-select:none; }

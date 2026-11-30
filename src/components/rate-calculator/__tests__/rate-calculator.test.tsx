@@ -336,3 +336,16 @@ describe("RateCalculator — wages from Xero", () => {
     expect(await screen.findByText("Xero didn't answer. Try again in a moment.")).toBeInTheDocument();
   });
 });
+
+describe("RateCalculator — pay out of sight", () => {
+  it("blurs each wage and cost until Show pay is switched on", async () => {
+    renderCalc();
+    const table = screen.getAllByRole("table")[0]!;
+    const show = screen.getByRole("switch", { name: "Show pay" });
+    expect(show).toHaveAttribute("aria-checked", "false");
+    expect(table).toHaveClass("rc-pay-hidden");
+    await userEvent.click(show);
+    expect(show).toHaveAttribute("aria-checked", "true");
+    expect(table).not.toHaveClass("rc-pay-hidden");
+  });
+});

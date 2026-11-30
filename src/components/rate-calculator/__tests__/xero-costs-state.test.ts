@@ -546,6 +546,7 @@ describe("mergeSnapshot — a refresh keeps every human judgement", () => {
         { name: "Insurance", amount: 5000, reason: "user" },
         { name: "Wages", amount: 220000, reason: "wages" },
       ],
+      included: ["Motor Vehicle Expenses"],
       annualise: false,
     }
   );
@@ -575,6 +576,15 @@ describe("mergeSnapshot — a refresh keeps every human judgement", () => {
 
   it("keeps a user inclusion in — the patterns don't get a second vote", () => {
     expect(out.lines).toContainEqual(line("Motor Vehicle Expenses", 9500, "service"));
+  });
+
+  it("lets a new rule reach a line nobody put back", () => {
+    const before = snapshot([line("Rent", 24000), line("Work Cover Premiums", 46000)]);
+    const after = mergeSnapshot(before, snapshot([line("Rent", 25000)], {
+      excluded: [{ name: "Work Cover Premiums", amount: 46000, reason: "wages" }],
+    }));
+    expect(after.lines.map(l => l.name)).toEqual(["Rent"]);
+    expect(after.excluded).toContainEqual({ name: "Work Cover Premiums", amount: 46000, reason: "wages" });
   });
 
   it("keeps the mapper's own exclusions and the fresh coverage", () => {

@@ -21,6 +21,7 @@ import { XeroCostsPanel } from "./xero-costs";
 import { XeroFleetPanel } from "./xero-fleet";
 import { Button, LinkButton } from "@/components/parts/button";
 import { Initials } from "@/components/parts/initials";
+import { Switch } from "@/components/parts/tick";
 import { StateWord } from "@/components/parts/state";
 import { Tray } from "@/components/parts/tabs";
 import type { JobTime } from "@/lib/staff/rate-inputs";
@@ -81,6 +82,11 @@ export function TeamStep({ s, calc, jobTime, xeroWages = null }: StageProps) {
   const measured = !calc.utilFromDefault;
   const wk = calc.weeksSubmitted;
   const note = (p: (typeof s.staff)[number]) => xeroNote(xeroWages, p);
+  /* Pay blurred until asked for, in case someone walks past (Isaac, 30
+     November 2026: "blur staff pay rate"): each wage, what Xero pays and
+     each person's cost. The total stays: it names nobody. */
+  const [showPay, setShowPay] = React.useState(false);
+  const pay = showPay ? undefined : "rc-pay-hidden";
 
   if (s.staff.length === 0) {
     return (
@@ -95,10 +101,15 @@ export function TeamStep({ s, calc, jobTime, xeroWages = null }: StageProps) {
   }
   return (
     <>
-      <StepHead name="Team and wages"><LinkButton href="/dashboard/team">Open Team</LinkButton></StepHead>
-      <XeroWagesLine x={xeroWages} staff={s.staff} />
+      <StepHead name="Team and wages">
+        <span className="rc-head-acts">
+          <Switch checked={showPay} onChange={setShowPay} label="Show pay" />
+          <LinkButton href="/dashboard/team">Open Team</LinkButton>
+        </span>
+      </StepHead>
+      <XeroWagesLine x={xeroWages} staff={s.staff} className={pay} />
       <div className="rc-q">
-        <table className="rc-table">
+        <table className={pay ? `rc-table ${pay}` : "rc-table"}>
           <thead>
             <tr><th>Person</th><th className="rc-r">Wage an hour</th><th className="rc-r">Weeks</th><th className="rc-r">Install, service, office</th><th className="rc-r">True cost a year</th></tr>
           </thead>
@@ -116,14 +127,14 @@ export function TeamStep({ s, calc, jobTime, xeroWages = null }: StageProps) {
                     </span>
                   </td>
                   <td className="rc-r">
-                    <span className="rc-wage">
+                    <span className="rc-wage rc-pay">
                       {p.hourly_wage > 0 ? wage(p.hourly_wage) : <StateWord tone="look">No wage</StateWord>}
                       {note(p) && <em>{note(p)}</em>}
                     </span>
                   </td>
                   <td className="rc-r">{weeksOf(s, id)}</td>
                   <td className="rc-r">{hasSplit ? <SplitBar p={p} /> : <StateWord tone="look">No split</StateWord>}</td>
-                  <td className="rc-r">{gap ? <LinkButton href={`/dashboard/team/${id}`}>Open card</LinkButton> : money(cost.get(id))}</td>
+                  <td className="rc-r">{gap ? <LinkButton href={`/dashboard/team/${id}`}>Open card</LinkButton> : <span className="rc-pay">{money(cost.get(id))}</span>}</td>
                 </tr>
               );
             })}

@@ -123,7 +123,7 @@ export function xeroNote(x: XeroWages | null, p: StaffMember): string | null {
 
 /** The one line above the team. Nothing while Xero is being read or has
     nothing to give. */
-export function XeroWagesLine({ x, staff }: { x: XeroWages | null; staff: StaffMember[] }) {
+export function XeroWagesLine({ x, staff, className }: { x: XeroWages | null; staff: StaffMember[]; className?: string }) {
   if (!x) return null;
   if (x.error) {
     return <div className="rc-review"><StateWord tone="wrong">Xero</StateWord><p>{x.error}</p></div>;
@@ -142,8 +142,8 @@ export function XeroWagesLine({ x, staff }: { x: XeroWages | null; staff: StaffM
   const apart = mine.find(m => differs(m.p.hourly_wage, m.xero));
   if (apart) {
     return (
-      <div className="rc-review">
-        <p><b>{`${apart.p.name} is ${wage(apart.p.hourly_wage)} here and ${wage(apart.xero)} in Xero.`}</b> A wage set here stays until you choose Xero&apos;s.</p>
+      <div className={className ? `rc-review ${className}` : "rc-review"}>
+        <p><b>{apart.p.name} is <span className="rc-pay">{wage(apart.p.hourly_wage)}</span> here and <span className="rc-pay">{wage(apart.xero)}</span> in Xero.</b> A wage set here stays until you choose Xero&apos;s.</p>
         <Button size={32} onClick={() => x.adoptOne(String(apart.p.id))} disabled={x.busy}>{`Use Xero's for ${firstName(apart.p)}`}</Button>
       </div>
     );

@@ -1,4 +1,4 @@
-import { designFromPlan, floorLevelOf, floorPagesOf, pageKey, type JobPlan, type JobPlanPage } from "@/lib/jobs/plans";
+import { designFromPlan, floorLevelOf, floorPagesOf, pageKey, sheetPageNo, type JobPlan, type JobPlanPage } from "@/lib/jobs/plans";
 import { newId, type Building, type DesignDocument, type Floor, type PlanSheet } from "./document";
 import { defaultFloorName, placeSheets, SHEET_GAP } from "./plans";
 import type { PlanReading, SheetReading } from "./reading";
@@ -120,7 +120,7 @@ export function withJobPlans(
         {
           label: page.name || defaultFloorName(page.level ?? 0),
           ref: page.ref!,
-          pageNumber: plan.sourceKind === "pdf" ? page.n : null,
+          pageNumber: sheetPageNo(plan, page),
           width: page.width,
           height: page.height,
           ...(page.trim ? { crop: { ...page.trim } } : {}),

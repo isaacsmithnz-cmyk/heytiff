@@ -104,6 +104,9 @@ export type DayState = {
     /** the times to finish at a day left on: when you got home, and your last check-out */
     home?: string | null;
     checkout?: string | null;
+    /** today's day clocked off by a press under two hours ago: Clocked off by mistake? carries it on, and the job
+        it carries on at, from when */
+    carryOn?: { job: string | null; since: string | null };
   } | null;
   /** a day the clock stopped by itself that you haven't looked at yet (Today says so, with Change) */
   stopped?: StoppedDay | null;
@@ -138,6 +141,9 @@ export const DAY_WORDS = {
   noStint: "That time isn't in your day.",
   restarted: "Your clock is back on.",
   tooLateToRestart: "It stopped too long ago to restart. Change its time instead.",
+  carriedOn: "Your day is back on.",
+  tooLateToCarryOn: "You clocked off too long ago to carry on. Change its times instead.",
+  noneToCarryOn: "There's no day clocked off today to carry on.",
   finished: "Finished at {at}.",
   changed: "Changed.",
   removed: "Taken off your day.",
@@ -233,8 +239,10 @@ type DayRow = {
   stopped_at?: string | null;
   settled_at?: string | null;
   seen_at?: string | null;
+  off_pressed_at?: string | null;
+  carried_at?: string | null;
 };
-const DAY_COLUMNS = "id, work_date, on_at, off_at, office, home_at, held_until, ended_by, stopped_at, settled_at, seen_at";
+const DAY_COLUMNS = "id, work_date, on_at, off_at, office, home_at, held_until, ended_by, stopped_at, settled_at, seen_at, off_pressed_at, carried_at";
 
 /** A day the clock stopped by itself, as Today shows it until it's looked at. */
 export type StoppedDay = {
@@ -471,12 +479,14 @@ export async function readDay(ctx: MobileCtx, now: number = Date.now(), until?: 
   const blocks = await blocksIn(ctx, row).catch(() => [] as DayBlock[]);
   const end = row.off_at ?? standing;
   const gaps = gapsOf({ from: row.on_at, until: end, spans: [...jobs, ...office, ...blocks] });
+  const carry = row.work_date === realToday && mayCarryOn(row, now) ? await carryOnOf(ctx, row, jobs) : null;
   return {
     day: {
       id: row.id,
       workDate: row.work_date,
       onAt: row.on_at,
       offAt: row.off_at,
+      ...(carry ? { carryOn: carry } : {}),
       ...(shift ? { end: shift.end, stopsAt: shift.stopsAt, leftOn: shift.leftOn, seen: shift.seen, home: shift.home, checkout: shift.checkout } : {}),
     },
     stopped,
@@ -803,7 +813,7 @@ export function arrivedOf(raw: unknown, now: number): Arrived | null {
     time where the morning watch saw you arrive starts from that arrival
     (Isaac, 29 October 2026: at 1352 at 7:15, clocked on from up the road at
     7:28, and his time there started at 7:45), and the day no later. */
-export async function clockOnDay(ctx: MobileCtx, at: unknown, where: unknown, now: number = Date.now(), arrivedRaw?: unknown): Promise<DayAnswer> {
+export async function clockOnDay(ctx: MobileCtx, at: unknown, where: unknown, now: number = Date.now(), arrivedRaw?: unknown, press: Sm8Press | null = null): Promise<DayAnswer> {
   const pressed = timeOf(at, now);
   if (typeof pressed !== "string") return { ok: false, error: pressed.error, status: 400 };
   const still = await openDay(ctx, now);
@@ -813,6 +823,12 @@ export async function clockOnDay(ctx: MobileCtx, at: unknown, where: unknown, no
     const shift = await shiftOf(ctx, still, now);
     if (!shift.leftOn) return { ok: false, error: DAY_WORDS.already, status: 409 };
     await stopDay(ctx, still, shift.seen.at, now);
+  } else {
+    /* CLOCK OFF, THEN STRAIGHT BACK ON (Isaac, 30 November 2026: "a safe guard if someone pressed clock off then back
+       on again quickly"): within a quarter of an hour of the press, today's day carries on, never a second day beside
+       it. Longer is a break, a split shift's two days, and is never paid as worked */
+    const ended = await endedToday(ctx, now);
+    if (ended && mayCarryOn(ended, now, QUICK_BACK_ON_MS)) return carryOnDay(ctx, press, now);
   }
   const zone = await zoneOf(ctx.orgId);
   const arrived = arrivedOf(arrivedRaw, now);
@@ -872,6 +888,69 @@ export async function undoClockOn(ctx: MobileCtx, now: number = Date.now()): Pro
   const { error } = await supabaseAdmin.from("staff_days").delete().eq("org_id", ctx.orgId).eq("id", day.id).is("off_at", null);
   if (error) return { ok: false, error: DAY_WORDS.notOn, status: 409 };
   return { ok: true, state: await readDay(ctx, now), said: DAY_WORDS.undone };
+}
+
+/* CLOCKED OFF BY MISTAKE (Isaac, 30 November 2026: "How do you undo a clock off if someone taps it by mistake?",
+   then "Yes, also a safe guard if someone pressed clock off then back on again quickly" to
+   https://claude.ai/artifact/QFqJoLaxipdqVFDQ3JSESL). Today's day, clocked off by a press under two hours ago, back on
+   as if Clock off was never pressed: the job and office stop it ended open again, and that job's time comes back out
+   of ServiceM8 to go again at the next Clock off. The day's other jobs stay in ServiceM8: a stint is only ever sent
+   once, so the next Clock off leaves them be. The next Clock off writes the timesheet over (`carried_at`), as only
+   HeyTiff's own Clock off wrote it. A day the clock stopped by itself has Restart instead. */
+export const CARRY_ON_MS = 2 * 3_600_000;
+/** Clock on pressed this soon after Clock off carries the day on by itself. */
+export const QUICK_BACK_ON_MS = 15 * 60_000;
+
+/** Whether a clocked-off day can still be carried on: pressed off, not stopped, two hours from the press. Pure. */
+export function mayCarryOn(day: { off_at: string | null; ended_by?: string | null; off_pressed_at?: string | null }, now: number, within: number = CARRY_ON_MS): boolean {
+  if (!day.off_at || day.ended_by === "stop") return false;
+  const pressed = Date.parse(day.off_pressed_at ?? day.off_at);
+  return !Number.isNaN(pressed) && now - pressed <= within;
+}
+
+/** The stint Clock off ended, which carrying on opens again: the last one to end where the day did. */
+async function endedWithDay(ctx: MobileCtx, day: DayRow): Promise<Stint | null> {
+  if (!day.off_at) return null;
+  const stints = await stintsIn(ctx, day.on_at, day.off_at);
+  const ended = stints.filter((s) => s.outAt === day.off_at && s.inAt < day.off_at!);
+  return ended[ended.length - 1] ?? null;
+}
+
+/** What Clocked off by mistake? says: the job it carries on at, and from when (as the day showed it). */
+async function carryOnOf(ctx: MobileCtx, day: DayRow, jobs: DayJob[]): Promise<{ job: string | null; since: string | null }> {
+  const s = await endedWithDay(ctx, day).catch(() => null);
+  if (!s) return { job: null, since: null };
+  const piece = jobs.find((j) => j.stintId === s.id || (j.joined ?? []).includes(s.id));
+  const job = (await jobsOf(ctx.orgId, [s.jobUuid])).get(s.jobUuid.toLowerCase());
+  return { job: job ? (job.number ?? job.where) : null, since: piece?.from ?? s.inAt };
+}
+
+/** The office stops, the one Clock off ended open again. Pure. */
+export function reopenOffice(office: readonly DayStop[], offAt: string): DayStop[] {
+  const last = office[office.length - 1];
+  return last && last.until === offAt ? [...office.slice(0, -1), { from: last.from, until: null }] : [...office];
+}
+
+export async function carryOnDay(ctx: MobileCtx, press: Sm8Press | null, now: number = Date.now()): Promise<DayAnswer> {
+  if (await openDay(ctx, now)) return { ok: false, error: DAY_WORDS.already, status: 409 };
+  const day = await endedToday(ctx, now);
+  if (!day?.off_at || day.ended_by === "stop") return { ok: false, error: DAY_WORDS.noneToCarryOn, status: 409 };
+  if (!mayCarryOn(day, now)) return { ok: false, error: DAY_WORDS.tooLateToCarryOn, status: 409 };
+  const stint = await endedWithDay(ctx, day);
+  const { data, error } = await supabaseAdmin
+    .from("staff_days")
+    .update({ off_at: null, off_pressed_at: null, office: reopenOffice(day.office ?? [], day.off_at), carried_at: new Date(now).toISOString() })
+    .eq("org_id", ctx.orgId)
+    .eq("id", day.id)
+    .eq("off_at", day.off_at)
+    .select("id");
+  /* the one-open-day index: another day went on meanwhile */
+  if (error || !(data ?? []).length) return { ok: false, error: DAY_WORDS.already, status: 409 };
+  if (stint) {
+    await supabaseAdmin.from("job_check_ins").update({ checked_out_at: null }).eq("org_id", ctx.orgId).eq("user_id", ctx.userId).eq("id", stint.id);
+    await sendTimeAgain(ctx, press, { id: stint.id, jobUuid: stint.jobUuid }, null);
+  }
+  return { ok: true, state: await readDay(ctx, now), said: DAY_WORDS.carriedOn };
 }
 
 async function setOffice(ctx: MobileCtx, day: DayRow, office: DayStop[]) {
@@ -1263,7 +1342,12 @@ export async function clockOffDay(ctx: MobileCtx, press: Sm8Press | null, at: un
     if (open) await endCheckIn(ctx.orgId, ctx.userId, open.inAt).catch(() => null);
   });
   const office = leaveOffice(day.office ?? [], t);
-  const { error } = await supabaseAdmin.from("staff_days").update({ off_at: t, office }).eq("org_id", ctx.orgId).eq("id", day.id).is("off_at", null);
+  const { error } = await supabaseAdmin
+    .from("staff_days")
+    .update({ off_at: t, office, off_pressed_at: new Date(now).toISOString() })
+    .eq("org_id", ctx.orgId)
+    .eq("id", day.id)
+    .is("off_at", null);
   if (error) return { ok: false, error: DAY_WORDS.notOn, status: 409 };
   /* where you were, for the office's map, goes with the day (./where) */
   await forgetPosition(ctx.orgId, ctx.userId).catch(() => undefined);
@@ -1280,7 +1364,8 @@ export async function clockOffDay(ctx: MobileCtx, press: Sm8Press | null, at: un
     const row = summary.jobs.find((j) => j.stintId === s.id);
     if (row) await sendTime(ctx, press, { ...s, inAt: row.from, outAt: row.until });
   }
-  await onTheTimesheet(ctx, summary, day.work_date, zone).catch((err) => {
+  /* carried on after a Clock off by mistake: the timesheet row is HeyTiff's own first Clock off, written over */
+  await onTheTimesheet(ctx, summary, day.work_date, zone, !!day.carried_at).catch((err) => {
     console.error(`[mobile] day ${day.id} for org ${ctx.orgId} couldn't reach the timesheet: ${err instanceof Error ? err.message : String(err)}`);
   });
   return { ok: true, state: await readDay(ctx, now), said: fill(DAY_WORDS.off, { at: sheetTime(summary.until, zone)?.toLowerCase() ?? "" }) };

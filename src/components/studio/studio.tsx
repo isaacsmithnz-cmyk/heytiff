@@ -92,7 +92,7 @@ import { airRows, airTags } from "@/lib/studio/air-view";
 import { SetupPanel } from "./setup-panel";
 import { pastPrint, sheetUnitOf } from "@/lib/studio/figure-bounds";
 import { RoomPanel, RoomsPanel } from "./rooms-panel";
-import { foundOn, joinRooms, keepFound, markOnScale, readyFloor, readyFromPlans } from "@/lib/studio/room-edit";
+import { foundOn, joinOnSystem, joinRooms, keepFound, markOnScale, readyFloor, readyFromPlans } from "@/lib/studio/room-edit";
 import type { Suggestion } from "@/lib/studio/rooms-from-reading";
 import { RISER_PAINT } from "@/lib/studio/duct-size";
 import { StudioFlowContext, useStudioFlow, type StudioFlow } from "./flow";
@@ -1695,6 +1695,10 @@ function Editor({
   const [picked, setPicked] = useState<string[]>([]);
   /* Zones' Combine: a tick on each zone, here or on the plan */
   const [combining, setCombining] = useState(false);
+  /* a system's zones' Combine: the system and its ticks, null while off.
+     Kept apart from Zones' picks, which open Zones (Isaac, 30 November
+     2026: "both as long as they dont clash") */
+  const [sysTicks, setSysTicks] = useState<{ systemId: string; ids: string[] } | null>(null);
   /* every room Tiff found on the plan, or the living spaces only */
   const [showAllFound, setShowAllFound] = useState(false);
   /* THE JOB'S BUILDINGS (buildings.ts): the Buildings screen ("list") or a
@@ -1830,6 +1834,17 @@ function Editor({
     activeSystemId && doc.systems.some((s) => s.id === activeSystemId)
       ? activeSystemId
       : (doc.systems[0]?.id ?? null);
+  /* new each time another system opens, so the last one's ticks end
+     (SystemZones lets them go as it closes) */
+  const onSysCombine = useCallback(
+    (ids: string[] | null) => setSysTicks(ids && effectiveSystemId ? { systemId: effectiveSystemId, ids } : null),
+    [effectiveSystemId]
+  );
+  const tickOnSystem = useCallback(
+    (id: string) =>
+      setSysTicks((t) => (t ? { ...t, ids: t.ids.includes(id) ? t.ids.filter((x) => x !== id) : [...t.ids, id] } : t)),
+    []
+  );
 
 
 
@@ -1905,10 +1920,12 @@ function Editor({
   const claiming = tool === "claim" ? claimingId : null;
   const onClaimToggle = useCallback(
     (roomId: string) => {
+      /* the system's Combine is on: a zone clicked is ticked, not switched */
+      if (sysTicks) return tickOnSystem(roomId);
       if (!claiming) return;
       mutate((d) => toggleZone(d, claiming, roomId));
     },
-    [claiming, mutate]
+    [claiming, mutate, sysTicks, tickOnSystem]
   );
 
   /* the systems panel's doors (the zones flow) */
@@ -1929,6 +1946,7 @@ function Editor({
        (placing a unit, say) quietly gave that zone to the system (walk of
        29 October 2026: the Hall joined System 1) */
     setTool((t) => (t === "claim" ? "select" : t));
+    setSysTicks(null);
     setBuilderOpen({ focus: null, systemId });
   }, []);
   /* the install questions, one system at a time, from its card */
@@ -2629,6 +2647,10 @@ function Editor({
                 setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
                 return;
               }
+              if (sysTicks && id && doc.objects.some((o) => o.id === id && o.type === "room")) {
+                tickOnSystem(id);
+                return;
+              }
               setPickedSpace(null);
               setSelectedId(id);
               const held = id ? doc.objects.find((x) => x.id === id) : undefined;
@@ -2666,8 +2688,10 @@ function Editor({
               setRoomsOpen(true);
               if (more) setPicked((p) => [...p, id]);
             }}
-            picked={picked}
+            picked={sysTicks ? sysTicks.ids : picked}
             onPickMore={(id) => {
+              /* Shift ticks too while a system's Combine is on */
+              if (sysTicks) return tickOnSystem(id);
               setRoomsOpen(true);
               setPicked((p) => {
                 /* Shift on a room already picked takes it back out; the
@@ -2878,6 +2902,14 @@ function Editor({
                 else onClaimZone(zoneId, sysId);
               }}
               onOpenRoom={openRoom}
+              combine={sysTicks?.systemId === effectiveSystemId ? sysTicks.ids : null}
+              onCombine={onSysCombine}
+              onJoin={() => {
+                if (!sysTicks) return;
+                const { systemId, ids } = sysTicks;
+                setSysTicks(null);
+                mutate((d) => joinOnSystem(d, pack, ids, systemId));
+              }}
               litRoomId={heldRoomId === selectedId ? heldRoomId : null}
               onAddZones={() => startClaim(effectiveSystemId)}
               onClaimDone={() => changeTool("select")}
@@ -3010,8 +3042,12 @@ function Editor({
           onCommit={(built) => {
             mutate(() => built);
             setBuilderOpen(null);
+            setSysTicks(null);
           }}
-          onClose={() => setBuilderOpen(null)}
+          onClose={() => {
+            setBuilderOpen(null);
+            setSysTicks(null);
+          }}
         />
       )}
 

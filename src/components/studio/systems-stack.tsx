@@ -14,7 +14,7 @@
    never "Next:", as Help teaches the order (20 November 2026). Rooms are
    zones, as the toolbar's Zone tool and Help say them. */
 
-import { useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useState, type CSSProperties, type DragEvent } from "react";
 import type { DesignDocument } from "@/lib/studio/document";
 import { canLeaveOut } from "@/lib/studio/left-out";
 import type { QuotedOption } from "@/lib/studio/from-quote";
@@ -29,7 +29,8 @@ import { stillQuoted } from "@/lib/studio/install-from-quote";
 import { systemAir } from "@/lib/studio/airflow";
 import { kwWords, systemRows, zonesLoadKw, type UnitRow, type ZoneRow } from "@/lib/studio/system-rows";
 import type { TrayItem } from "@/lib/studio/builder";
-import { Switch } from "@/components/parts/tick";
+import { Switch, Tick } from "@/components/parts/tick";
+import { canJoin } from "@/lib/studio/room-edit";
 import { Icon } from "@/components/shell/icon";
 import { RACK_DRAG, type PlacingUnit } from "./canvas";
 import { StackDot, StackGroup, StackHead, StackRow, StackScreen, StackSection } from "./stack";
@@ -230,6 +231,9 @@ export function SystemScreen({
   onAir,
   onArmPlace,
   onToggleZone,
+  combine = null,
+  onCombine,
+  onJoin,
   litRoomId = null,
   quote = null,
 }: {
@@ -255,6 +259,10 @@ export function SystemScreen({
   onArmPlace: (p: PlacingUnit | null) => void;
   /** a zone switched on or off this system */
   onToggleZone: (zoneId: string, on: boolean) => void;
+  /** Combine on the system's zones: the zones ticked, in order; null while it is off */
+  combine?: readonly string[] | null;
+  onCombine?: (ticks: string[] | null) => void;
+  onJoin?: () => void;
 }) {
   const { held, dragOf } = useDrag(onArmPlace);
   const [installOpen, setInstallOpen] = useState(false);
@@ -275,6 +283,9 @@ export function SystemScreen({
         onBuild={onBuild}
         onDone={onClaimDone}
         onToggleZone={onToggleZone}
+        combine={combine}
+        onCombine={onCombine}
+        onJoin={onJoin}
       />
     );
   }
@@ -368,7 +379,14 @@ export function SystemScreen({
    lights on the plan, where clicking a zone switches it too. A zone on
    another system says so, and switching it on moves it. The heat load is the
    zones switched on, so you stop when it suits one outdoor. The small zones
-   are one row until it's opened. */
+   are one row until it's opened.
+
+   COMBINE, HERE AS ON ZONES (Isaac, 30 November 2026: "can you also put
+   that button in the system builder", then "both as long as they dont
+   clash" to https://claude.ai/artifact/KciD8TKqC9bwDDf9gaZVgh): at the top
+   right of the head, a tick in place of each switch, the plan ticking too,
+   and Combine makes the ticked one zone. Its ticks are this screen's own,
+   apart from Zones', and end when the screen goes. */
 const SMALL_KW = 1;
 export function SystemZones({
   doc,
@@ -378,6 +396,9 @@ export function SystemZones({
   onBuild,
   onDone,
   onToggleZone,
+  combine = null,
+  onCombine,
+  onJoin,
 }: {
   doc: DesignDocument;
   systemId: string;
@@ -386,12 +407,20 @@ export function SystemZones({
   onBuild: () => void;
   onDone: () => void;
   onToggleZone: (zoneId: string, on: boolean) => void;
+  /** the zones ticked to combine, in order; null while Combine is off */
+  combine?: readonly string[] | null;
+  /** Combine pressed ([]), a tick changed, or Cancel (null) */
+  onCombine?: (ticks: string[] | null) => void;
+  onJoin?: () => void;
 }) {
   const [allOpen, setAllOpen] = useState(false);
   const sys = doc.systems.find((s) => s.id === systemId);
   /* the zones on as the screen opened stand first (a new system's lived-in
      rooms), so switching one off doesn't send it down the list */
   const [first] = useState(() => new Set(sys ? zoneIdsOf(sys) : []));
+  /* the screen gone (another system open, Zones, the plan's own screens),
+     its ticks go with it, so nothing is ticked out of sight */
+  useEffect(() => () => onCombine?.(null), [onCombine]);
   if (!sys) return null;
   const mine = new Set(zoneIdsOf(sys));
   const ownerOf = (id: string) => doc.systems.find((s) => s.id !== sys.id && zoneIdsOf(s).includes(id)) ?? null;
@@ -403,6 +432,43 @@ export function SystemZones({
   const small = all.filter((x) => !shown.includes(x));
   const on = all.filter((x) => mine.has(x.z.id));
   const load = zonesLoadKw(on.map((x) => x.kw));
+  if (combine && onCombine) {
+    const ticked = combine.filter((id) => all.some((x) => x.z.id === id));
+    const joinable = ticked.length >= 2 && canJoin(doc, ticked);
+    const tick = (id: string, v: boolean) => onCombine(v ? [...ticked.filter((x) => x !== id), id] : ticked.filter((x) => x !== id));
+    return (
+      <StackScreen
+        label="Combine zones"
+        foot={
+          <button type="button" className="ds-stack-main" disabled={!joinable} onClick={onJoin}>
+            {ticked.length >= 2 ? `Combine ${ticked.length} zones` : "Combine"}
+          </button>
+        }
+      >
+        <StackHead name={sys.name} nav={{ label: "Cancel", onPress: () => onCombine(null) }} />
+        {ticked.length >= 2 && !joinable ? (
+          <StackGroup>
+            <StackRow danger name={ticked.length === 2 ? "These two don't touch" : "These don't all touch"} />
+          </StackGroup>
+        ) : null}
+        <StackGroup>
+          {all.map(({ z, kw }) => {
+            const owner = ownerOf(z.id);
+            const name = String(z.props.name ?? "Zone");
+            return (
+              <StackRow
+                key={z.id}
+                lead={<Tick checked={ticked.includes(z.id)} onChange={(v) => tick(z.id, v)} label={<span className="sr-only">{name}</span>} />}
+                name={name}
+                sub={owner ? `On ${owner.name}` : undefined}
+                value={kwText(kw)}
+              />
+            );
+          })}
+        </StackGroup>
+      </StackScreen>
+    );
+  }
   return (
     <StackScreen
       label={sys.name}
@@ -418,7 +484,12 @@ export function SystemZones({
         ) : null
       }
     >
-      <StackHead back="Systems" onBack={onBack} name={sys.name} />
+      <StackHead
+        back="Systems"
+        onBack={onBack}
+        name={sys.name}
+        nav={onCombine && all.length >= 2 ? { label: "Combine", onPress: () => onCombine([]) } : undefined}
+      />
       <StackGroup>
         <StackRow name="Heat load" sub={zonesWord(on.length)} value={kwText(load) || "0.0 kW"} strong />
       </StackGroup>

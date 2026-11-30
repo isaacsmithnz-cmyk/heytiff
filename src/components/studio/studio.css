@@ -10851,6 +10851,18 @@ html:not([data-ds-display]) .fg:has(#fg-topbar) .dstudio.editing:has(> .ds-edito
   font: 600 13px/18px var(--font);
   color: var(--ink);
 }
+/* COMBINE ZONES (30 November 2026, the builder combine mock): under Add
+   zone, the two stacked; while it is on, Combine and Cancel in their place
+   and a tick at the head of each zone, the card filled once ticked */
+.ds-sb-addwrap.two { display: flex; flex-direction: column; gap: 8px; }
+.ds-sb-addone { position: relative; }
+.ds-sb-tick { position: relative; display: inline-flex; align-self: center; pointer-events: auto; }
+.ds-sb-zone-top.ticking,
+.ds-sb-zone-line.ticking { justify-content: flex-start; }
+.ds-sb-zone-top.ticking .ds-sb-zone-need,
+.ds-sb-zone-line.ticking .ds-sb-zone-pipe { margin-left: auto; }
+.ds-sb.next .ds-sb-zone.ticked,
+.ds-sb.next .ds-sb-group-room.ticked { background: var(--sel); }
 
 /* the middle column: its title, then the list */
 .ds-sb-col { flex: 1; min-height: 0; display: flex; flex-direction: column; }

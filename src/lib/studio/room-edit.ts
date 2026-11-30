@@ -18,6 +18,7 @@ import type { DataPack } from "./packs/schema";
 import { proposedScale } from "./plan-set";
 import type { ReadOpening } from "./reading";
 import { joinOutlines, roomFrom, suggestionsFor, type Suggestion } from "./rooms-from-reading";
+import { claimZone, zoneIdsOf } from "./zones";
 
 /** A new corner on the wall from corner `edge` to the next, at `at`. */
 export function insertCorner(points: Point[], edge: number, at: Point): Point[] {
@@ -311,4 +312,16 @@ export function joinRooms(doc: DesignDocument, pack: DataPack | null, ids: strin
         return o;
       }),
   };
+}
+
+/** Rooms joined from a system's own zones (Isaac, 30 November 2026: "can
+    you also put that button in the system builder", then "both as long as
+    they dont clash"): as joinRooms, and the zone they make is on the system
+    when any of them was, whichever was ticked first. */
+export function joinOnSystem(doc: DesignDocument, pack: DataPack | null, ids: string[], systemId: string): DesignDocument {
+  const joined = joinRooms(doc, pack, ids);
+  if (joined === doc) return doc;
+  const sys = doc.systems.find((s) => s.id === systemId);
+  const wasOn = !!sys && ids.some((id) => zoneIdsOf(sys).includes(id));
+  return wasOn ? claimZone(joined, systemId, ids[0]) : joined;
 }

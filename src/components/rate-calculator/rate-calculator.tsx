@@ -19,7 +19,7 @@
 
 import React from "react";
 import "./rate-calculator.css";
-import type { CalcResult, StaffMember, TimesheetEntry, VehicleRecord } from "./engine";
+import { SANITY_CEILING_HR, type CalcResult, type StaffMember, type TimesheetEntry, type VehicleRecord } from "./engine";
 import { emptyState, hydrateState, liveState, runEngine, savedPart, type RateCalcState } from "./state";
 import { listed, money, rate0 } from "./format";
 import { parseRate } from "./ui";
@@ -170,6 +170,23 @@ const hourLabel = (name: string, parts: number[]) => {
   return `Where an hour of ${name} goes: ${HOUR_PARTS.map((p, i) => `${p.name} ${Math.round(((parts[i] ?? 0) / sum) * 100)}%`).join(", ")}`;
 };
 
+/* Why there are no rates yet. Usually something to enter; but with
+   everything entered the engine can still say no, when a rate comes out
+   over SANITY_CEILING_HR. With real books and one wage on the team that is
+   the business's whole overheads and vans on one person's hours, and the
+   card used to say "To see your rates, enter ." (Isaac, 30 November 2026,
+   on the first pull from real books). */
+function notReadyWhy(missing: string[], calc: CalcResult): string {
+  if (missing.length > 0) return `To see your rates, enter ${listed(missing)}.`;
+  if (calc.effInst <= 0 && calc.effSvc <= 0) return "To see your rates, the team needs time on install or service jobs.";
+  const priced = calc.staffBreakdown.length;
+  const left = calc.unpriced.length;
+  if (left > 0) {
+    return `These come to over ${money(SANITY_CEILING_HR)} an hour: the business's costs all fall on ${priced === 1 ? "the one person" : `the ${priced} people`} with a wage. ${left === 1 ? "Add the other person's wage" : `Add wages for the other ${left}`} on Team.`;
+  }
+  return `These come to over ${money(SANITY_CEILING_HR)} an hour, too high to be right. Check the overheads and vans.`;
+}
+
 /* YOUR RATES, beside every step. A card, since what you charge for service
    is typed into it and the one button that puts these rates on quotes is
    in it (rule 35). Until the numbers are in it says what's missing. */
@@ -187,7 +204,7 @@ function RatesCard({ s, calc, ready, missing, quotingRate, patch, onUse, using, 
   return (
     <aside className="rc-card" aria-labelledby="rc-yours">
       <h2 id="rc-yours">Your rates</h2>
-      {!ready && <p>To see your rates, enter {listed(missing)}.</p>}
+      {!ready && <p>{notReadyWhy(missing, calc)}</p>}
       <div className="rc-rate">
         <div className="rc-rate-top"><span>Install</span><b>{ready && calc.recInst != null ? rate0(calc.recInst) : "—"}</b></div>
         {ready && <HourBar parts={iParts} label={hourLabel("install", iParts)} />}

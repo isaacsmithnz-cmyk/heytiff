@@ -58,6 +58,10 @@ export function badPieces(v: unknown): string | null {
       if (!isObj(c) || !str(c.row, 80) || !str(c.q, 400) || !(c.a === null || str(c.a, 20)) || !Array.isArray(c.opts) || c.opts.length > 5) return at + "a check.";
     }
     if (pc.names !== undefined && !isObj(pc.names)) return at + "names.";
+    if (pc.joins !== undefined) {
+      if (!Array.isArray(pc.joins) || pc.joins.length > 8) return at + "joins.";
+      for (const j of pc.joins) if (!isObj(j) || !END_KEYS.has(j.end as string) || !END_KEYS.has(j.toEnd as string) || !(Number.isInteger(j.to) && (j.to as number) >= 1 && (j.to as number) <= MAX_PIECES)) return at + "a join.";
+    }
   }
   return null;
 }

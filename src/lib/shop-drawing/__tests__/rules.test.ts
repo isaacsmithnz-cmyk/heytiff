@@ -1,4 +1,4 @@
-import { addSpig, centreSpig, change, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { addJoined, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
@@ -321,7 +321,7 @@ describe("a piece set by its faces (Isaac, 30 November 2026: \"pick a side from 
     pc.ins = { mm: 25, type: "Fibreglass", at: "in" };
     const sc = iso(pc, 340, 190, viewOpts(pc, { hit: true, faces: true, cam: { yaw: 72, pitch: 14 } }));
     const fills = sc.marks.filter((m) => m.k === "path").map((m) => (m as { fill?: string }).fill);
-    expect(fills).toContain("#FACC15");
+    expect(fills).toContain("#050505");
     expect(sc.marks.some((m) => m.k === "hit" && m.tag === "face:side")).toBe(true);
     expect(sc.marks.some((m) => m.k === "text" && m.text === "Side end")).toBe(true);
     expect(sc.marks.some((m) => m.k === "hit" && m.tag === "W")).toBe(false);
@@ -333,5 +333,51 @@ describe("a piece set by its faces (Isaac, 30 November 2026: \"pick a side from 
     const sc = iso(pc, 340, 190, viewOpts(pc, { hit: true, faces: true, gaps: [0] }));
     expect(sc.grips?.[0]).toMatchObject({ i: 0, x: 575 });
     expect(sc.marks.filter((m) => m.k === "text" && /^\d+$/.test(m.text)).map((m) => (m as { text: string }).text)).toEqual(["450", "450", "25", "25"]);
+  });
+});
+
+describe("pieces joined end to end (Isaac, 30 November 2026: \"add a function to start new connecting piece\")", () => {
+  const pyrlElbow = () => {
+    const el = newPiece("Radius heel elbow", 1) as ElbowPiece;
+    for (const [t, v] of [["W", 915], ["L", 730], ["H", 330], ["R", 330]] as const) okFollow(change(el, t, v));
+    el.ins = { mm: 25, type: "Rubber", at: "in" };
+    return el;
+  };
+  it("a straight duct on the side end takes its size, join and lining; both keep the join", () => {
+    const out = addJoined([pyrlElbow()], "Straight duct", 0, "side")!;
+    const duct = out[1] as BoxPiece;
+    expect(duct.p).toMatchObject({ D0: 915, D1: 915, H0: 330, H1: 330 });
+    expect(duct.ends.left).toBe("TDF");
+    expect(duct.ins).toEqual({ mm: 25, type: "Rubber", at: "in" });
+    expect(duct.unset).toEqual(["W"]);
+    expect(duct.joins).toEqual([{ end: "left", to: 1, toEnd: "side" }]);
+    expect(out[0].joins).toEqual([{ end: "side", to: 2, toEnd: "left" }]);
+    expect(rows(duct).find((r) => r.k === "end:left")?.s).toBe("TDF, 915 × 330, joins piece 1");
+    expect(badPieces(out)).toBeNull();
+  });
+  it("a joined end that changes moves the other, and says so", () => {
+    const out = addJoined([pyrlElbow()], "Straight duct", 0, "side")!;
+    okFollow(change(out[0], "W", 1000));
+    const r = syncJoins(out, 0);
+    expect(r.follow).toEqual([{ name: "Piece 2, left end", from: "915 × 330", to: "1000 × 330", why: "Joined to this side end" }]);
+    expect((r.pieces[1] as BoxPiece).p).toMatchObject({ D0: 1000, H0: 330 });
+    expect((out[1] as BoxPiece).p.D0).toBe(915);
+  });
+  it("only an open end takes a piece; a piece taken off takes its joins", () => {
+    const pc = newPiece("Plenum box", 1)!;
+    expect(addJoined([pc], "Straight duct", 0, "back")).toBeNull();
+    const out = addJoined([pyrlElbow()], "Straight duct", 0, "side")!;
+    const off = removePiece(out, 1);
+    expect(off[0].joins).toEqual([]);
+    expect(badPieces([{ ...out[1], joins: [{ end: "left", to: 0, toEnd: "side" }] }])).toMatch(/a join/);
+  });
+  it("a spigot seen from inside is a hole, and the lining shows however long the piece", () => {
+    const pc = newPiece("Return box", 1) as BoxPiece;
+    Object.assign(pc.p, { W: 2000, D0: 300, D1: 300, H0: 300, H1: 300 });
+    pc.ins = { mm: 10, type: "Rubber", at: "in" };
+    addSpig(pc, "back", 10);
+    const sc = iso(pc, 340, 190, viewOpts(pc, { cam: { yaw: 15, pitch: 12 } }));
+    expect(sc.marks.some((m) => m.k === "path" && (m as { fill?: string }).fill === "rgba(5,5,5,.62)")).toBe(true);
+    expect(sc.marks.some((m) => m.k === "path" && (m as { fill?: string }).fill === "#050505")).toBe(true);
   });
 });

@@ -101,14 +101,16 @@ async function sign(refs: string[]): Promise<Map<string, string>> {
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-/** The workspace's designs, newest first; `q` narrows by name, job or client. */
-export async function listDesigns(orgId: string, q = ""): Promise<DesignListItem[]> {
-  const { data, error } = await supabaseAdmin
+/** The workspace's designs, newest first; `q` narrows by name, job or client. `jobs`: only the designs drawn for
+    these jobs, by the job link's own column (lib/studio/job-designs-server), for a job card's Files (Isaac, 30
+    November 2026: "design section in files ... It should stay in more, but then also be accessible from the job"). */
+export async function listDesigns(orgId: string, q = "", jobs?: string[]): Promise<DesignListItem[]> {
+  let query = supabaseAdmin
     .from("studio_designs")
     .select("id, name, floor_count, system_count, updated_at, job_number:doc->meta->>jobNumber, client:doc->meta->>client, thumb_ref:doc->floors->0->plans->0->>imageRef")
-    .eq("org_id", orgId)
-    .order("updated_at", { ascending: false })
-    .limit(LIST_MAX);
+    .eq("org_id", orgId);
+  if (jobs) query = query.in("sm8_job_uuid", jobs);
+  const { data, error } = await query.order("updated_at", { ascending: false }).limit(LIST_MAX);
   if (error || !data) return [];
   const want = q.trim().toLowerCase();
   const rows = (data as ListRow[]).filter((r) => !want || [r.name, r.job_number, r.client].some((s) => (s ?? "").toLowerCase().includes(want)));

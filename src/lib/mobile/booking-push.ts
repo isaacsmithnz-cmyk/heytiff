@@ -13,10 +13,26 @@ import { pushToStaff } from "./push";
 
    Read where ServiceM8's bookings land in HeyTiff (the live updates and the
    catch-up sync): each booking as it was and as it is now. A person hears
-   about their own bookings from today to a fortnight out, changed in the
-   last day, never one they changed themselves in HeyTiff, and once per
-   landing however many changed. A first sync, landing hundreds of rows with
-   nothing before them, tells nobody anything. */
+   about their own bookings in the next 24 hours, changed in the last day,
+   never one they changed themselves in HeyTiff, and once per landing however
+   many changed. A first sync, landing hundreds of rows with nothing before
+   them, tells nobody anything.
+
+   ONLY THE NEXT 24 HOURS (Isaac, 30 November 2026: "staff only get notified
+   of job/sched changes within 24hrs. they are complaining about too many
+   notifications for job changes"). It was today to a fortnight out, so every
+   shuffle of next week's diary buzzed someone. A booking counts when it
+   starts within the next 24 hours, or, moved, when it did or now does. */
+
+/** From now to 24 hours on, as wall times in the workspace's zone. */
+export function soonWindow(zone: string, now: number = Date.now()): { from: string; until: string } | null {
+  const from = wallMinute(new Date(now).toISOString(), zone);
+  const until = wallMinute(new Date(now + 86_400_000).toISOString(), zone);
+  return from && until ? { from, until } : null;
+}
+
+/** Whether a wall time falls in that window. */
+export const inSoon = (w: { from: string; until: string }, start: string | null | undefined) => !!start && start >= w.from && start <= w.until;
 
 export type Booking = {
   uuid: string;
@@ -58,8 +74,10 @@ export function bookingChanges(
       add(b!.staff_uuid, "gone", b!.start_date, b!.job_uuid);
       add(a.staff_uuid, "new", a.start_date, a.job_uuid);
     } else if (b!.start_date !== a.start_date || b!.end_date !== a.end_date) {
+      /* moved: news when it was soon or is now, said where it is now */
       if (inWindow(a.start_date)) add(a.staff_uuid, "moved", a.start_date, a.job_uuid);
-      else add(b!.staff_uuid, "gone", b!.start_date, b!.job_uuid);
+      else if (inWindow(b!.start_date) && a.staff_uuid && a.job_uuid && a.start_date)
+        out.push({ uuid: low(a.uuid), staffUuid: low(a.staff_uuid), jobUuid: low(a.job_uuid), kind: "moved", start: a.start_date });
     }
   }
   return out;
@@ -113,10 +131,10 @@ export async function tellBookingChanges(orgId: string, before: ReadonlyMap<stri
     if (before.size === 0 && after.length > 20) return 0;
     const zone = (await bookingZone(orgId)).zone;
     if (!zone) return 0;
-    const from = `${wallMinute(new Date(now).toISOString(), zone)?.slice(0, 10)} 00:00:00`;
-    const until = `${wallMinute(new Date(now + 14 * 86_400_000).toISOString(), zone)?.slice(0, 10)} 23:59:59`;
+    const soon = soonWindow(zone, now);
+    if (!soon) return 0;
     const editedSince = wallMinute(new Date(now - 86_400_000).toISOString(), zone) ?? "";
-    const changes = bookingChanges(before, after, { from, until, editedSince });
+    const changes = bookingChanges(before, after, { ...soon, editedSince });
     if (!changes.length) return 0;
 
     const links = await sm8StaffLinkMap(orgId);

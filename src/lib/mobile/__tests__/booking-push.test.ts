@@ -11,7 +11,7 @@ jest.mock("@/lib/integrations/links", () => ({}));
 jest.mock("@/lib/mobile/push", () => ({}));
 jest.mock("@/lib/mobile/clock", () => ({ wallMinute: () => null }));
 
-import { bookingChanges, changeMessage, whenWords, type Booking } from "@/lib/mobile/booking-push";
+import { bookingChanges, changeMessage, inSoon, whenWords, type Booking } from "@/lib/mobile/booking-push";
 
 const W = { from: "2026-10-29 00:00:00", until: "2026-11-12 23:59:59", editedSince: "2026-10-28 12:00:00" };
 const act = (over: Partial<Booking>): Booking => ({
@@ -72,5 +72,40 @@ test("the words: one change whole, several counted", () => {
   expect(changeMessage(three, name)).toEqual({
     title: "Your schedule changed: 3 bookings",
     body: "1352, 9/6 Dolor Avenue, Mon 2 Nov, 7:00 am. 1352, 9/6 Dolor Avenue, Mon 2 Nov, 7:00 am, taken off (and 1 more)",
+  });
+});
+
+describe("only the next 24 hours (Isaac, 30 November 2026: \"staff only get notified of job/sched changes within 24hrs\")", () => {
+  const SOON = { from: "2026-10-29 10:00:00", until: "2026-10-30 10:00:00", editedSince: "2026-10-28 12:00:00" };
+  it("tells of a booking added, taken off or moved within it, and nothing past it", () => {
+    const before = new Map([
+      ["a1", act({ uuid: "a1", start_date: "2026-10-29 13:00:00" })],
+      ["a2", act({ uuid: "a2", start_date: "2026-11-03 07:00:00" })],
+    ]);
+    const after = [
+      act({ uuid: "a1", active: 0, start_date: "2026-10-29 13:00:00" }),
+      act({ uuid: "a2", active: 0, start_date: "2026-11-03 07:00:00" }),
+      act({ uuid: "a3", start_date: "2026-10-30 07:00:00" }),
+      act({ uuid: "a4", start_date: "2026-11-05 07:00:00" }),
+    ];
+    expect(bookingChanges(before, after, SOON).map((c) => [c.uuid, c.kind])).toEqual([
+      ["a1", "gone"],
+      ["a3", "new"],
+    ]);
+  });
+  it("a booking moved out of it is still news, said where it went", () => {
+    const before = new Map([["a1", act({ uuid: "a1", start_date: "2026-10-30 07:00:00" })]]);
+    const after = [act({ uuid: "a1", start_date: "2026-11-04 07:00:00", end_date: "2026-11-04 15:00:00" })];
+    expect(bookingChanges(before, after, SOON)).toEqual([{ uuid: "a1", staffUuid: "isaac", jobUuid: "j1352", kind: "moved", start: "2026-11-04 07:00:00" }]);
+  });
+  it("a booking moved within next week, nowhere near it, is not", () => {
+    const before = new Map([["a1", act({ uuid: "a1", start_date: "2026-11-03 07:00:00" })]]);
+    const after = [act({ uuid: "a1", start_date: "2026-11-04 07:00:00", end_date: "2026-11-04 15:00:00" })];
+    expect(bookingChanges(before, after, SOON)).toEqual([]);
+  });
+  it("reads the window's edges", () => {
+    expect(inSoon(SOON, "2026-10-30 10:00:00")).toBe(true);
+    expect(inSoon(SOON, "2026-10-30 10:01:00")).toBe(false);
+    expect(inSoon(SOON, null)).toBe(false);
   });
 });

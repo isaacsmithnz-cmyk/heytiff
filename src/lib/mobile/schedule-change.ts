@@ -20,6 +20,7 @@ import {
   type BookingRefusal,
 } from "@/app/actions/sm8-booking-queue";
 import { pushToStaff } from "./push";
+import { inSoon, soonWindow } from "./booking-push";
 import { changeAllowed } from "./schedule-gate";
 import type { MobileCtx } from "./auth";
 
@@ -504,7 +505,7 @@ export async function changeSchedule(
   ctx: MobileCtx,
   pressed: Sm8Press | null,
   input: { change: ScheduleChange; tell: boolean },
-  opts: { push?: typeof pushToStaff } = {}
+  opts: { push?: typeof pushToStaff; now?: number } = {}
 ): Promise<ChangeAnswer> {
   const g = await gate(ctx, pressed);
   if (!g.ok) return g;
@@ -622,9 +623,14 @@ export async function changeSchedule(
   if (input.tell && st !== "trial") {
     const links = state.tenantId ? await listSm8StaffLinks(orgId, state.tenantId).catch(() => []) : [];
     const push = opts.push ?? pushToStaff;
+    /* only a booking of theirs in the next 24 hours, as booking-push: a
+       change to next week waits for them to look */
+    const soon = soonWindow(zone, opts.now ?? Date.now());
     for (const t of planned.tell) {
       const card = links.find((l) => same(l.remoteId, t.staffUuid))?.staffProfileId;
       if (!card || card === press.staffId) continue;
+      const theirs = planned.steps.flatMap((s) => ("book" in s ? [s.book] : [s.off])).filter((b) => same(b.staffUuid, t.staffUuid));
+      if (!soon || !theirs.some((b) => inSoon(soon, b.start))) continue;
       await push(orgId, [card], { title: t.title, body: t.body, path: t.path });
     }
   }

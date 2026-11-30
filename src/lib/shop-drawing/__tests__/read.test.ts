@@ -6,7 +6,7 @@ import type { BoxPiece, ElbowPiece } from "../types";
 /* Tiff's reading of a sketch, believed only as far as the rules hold it up. The answers here are written as she
    would give them for the drawing pack's 24 November sketch; no model is called. */
 
-const none = { width_mm: 0, length_mm: 0, height_mm: 0, heel_radius_mm: 0, straight_mm: 0 };
+const none = { width_mm: 0, length_mm: 0, height_mm: 0, heel_radius_mm: 0, straight_mm: 0, throat_across_mm: 0, throat_up_mm: 0 };
 const nobox = { width_mm: 0, depth_left_mm: 0, depth_right_mm: 0, height_left_mm: 0, height_right_mm: 0 };
 const piece = (o: Record<string, unknown>) => ({
   written: "",
@@ -152,6 +152,29 @@ describe("asked once", () => {
     ).pieces;
     expect(Object.values(pc.checks).map((c) => c.row)).toEqual(["Width", "Side end", "Insulation"]);
     expect(Object.keys(pc.checks)).toEqual(["q1", "end_side", "insul"]);
+  });
+});
+
+describe("a square throat", () => {
+  it("each end read as its opening, the throat past it, the overall the two (Pyrl Rd, 30 November)", () => {
+    const [pc] = ok(
+      answer([
+        piece({
+          shape: "elbow",
+          elbow: { ...none, width_mm: 915, length_mm: 730, height_mm: 330, throat_across_mm: 360, throat_up_mm: 70 },
+          ends: [{ at: "bottom", end: "TDF", turn_mm: 0 }],
+        }),
+      ]),
+    ).pieces as ElbowPiece[];
+    expect(pc.p).toMatchObject({ W: 915, L: 1090, H: 400, A: 360, B: 70 });
+    expect(pc.unset).toEqual(["R"]);
+    expect(rows(pc).find((r) => r.k === "end:bottom")?.s).toBe("TDF, 915 × 730");
+    expect(rows(pc).find((r) => r.k === "line:A")?.s).toBe("Square, 360 across, 70 up");
+  });
+  it("an opening not read is the opening's, orange; a heel into the throat comes in, orange", () => {
+    const [pc] = ok(answer([piece({ shape: "elbow", elbow: { ...none, width_mm: 600, height_mm: 300, heel_radius_mm: 900, throat_across_mm: 500, throat_up_mm: 600 } })])).pieces as ElbowPiece[];
+    expect(pc.p).toMatchObject({ L: 900, H: 900, A: 500, B: 600, R: 400 });
+    expect(pc.unset).toEqual(["E", "R"]);
   });
 });
 

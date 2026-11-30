@@ -2,7 +2,7 @@
    Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
    elements, with every sized line carrying a tag so a press on it opens that size.
    Framework free: the same file is copied into the phone app. */
-import { endShort, linkedD, linkedH, spSize, checkTags, txt } from "./rules";
+import { bEnd, endShort, linkedD, linkedH, spSize, checkTags, throat, txt } from "./rules";
 import type { BoxPiece, ElbowSizes, Piece, Spigot, Tag } from "./types";
 
 export const INK = "#050505";
@@ -131,10 +131,25 @@ function textCol(tag: string | null | undefined, o: ViewOpts) {
 
 /* ---------- solids ---------- */
 type Face3 = { v: V3[]; t: (string | null)[] };
+/** Round from the heel's foot: the bottom end, the throat (up, then across), the side end, the straight, the heel.
+    A line of no length is left out. */
 export function elbowProfile(p: ElbowSizes) {
   const { L, H, R } = p;
-  const P: V2[] = [[0, 0], [L, 0], [L, H], [R, H]];
-  const T: string[] = ["L", "H", "S"];
+  const A = p.A ?? 0, B = p.B ?? 0, E = L - A;
+  const th = A > 0 || B > 0;
+  const P: V2[] = [[0, 0]];
+  const T: string[] = [];
+  const to = (q: V2, t: string) => {
+    const l = P[P.length - 1];
+    if (Math.hypot(q[0] - l[0], q[1] - l[1]) < 0.5) return;
+    T.push(t);
+    P.push(q);
+  };
+  to([E, 0], th ? "E" : "L");
+  to([E, B], "B");
+  to([L, B], "A");
+  to([L, H], th ? "F" : "H");
+  to([R, H], "S");
   const n = 14;
   for (let i = 1; i <= n; i++) {
     const a = Math.PI / 2 + ((Math.PI / 2) * i) / n;
@@ -216,30 +231,35 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
     if (o.hit) hits.push({ k: "hit", d: poly(H), tag: t, width: 10, area: true });
   };
   S.filter((s) => !s.vis).forEach(spig);
-  const edges = new Map<string, { a: V3; b: V3; t: string | null; c: number }>();
+  /* farthest faces first, each with its own edges, so a throat's faces sit behind the end that's nearer */
+  const shown: { fc: Face3; n: V3 }[] = [];
   for (const fc of F) {
     let n = normal(fc.v);
     if (dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
-    if (dot(n, CV.v) <= 1e-6) continue;
+    if (dot(n, CV.v) > 1e-6) shown.push({ fc, n });
+  }
+  shown.sort((a, b) => dot(cent(a.fc.v), CV.v) - dot(cent(b.fc.v), CV.v));
+  const key = (q: V3, r: V3) => [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
+  /* a seam between two curved faces both in sight is no edge */
+  const smooth = new Map<string, number>();
+  for (const { fc } of shown) fc.v.forEach((q, i) => { if (fc.t[i] === "~") { const k = key(q, fc.v[(i + 1) % fc.v.length]); smooth.set(k, (smooth.get(k) ?? 0) + 1); } });
+  for (const { fc, n } of shown) {
     const lum = Math.max(0, dot(n, Lt));
     const a = 0.03 + (1 - lum) * 0.2;
     const g = Math.round(255 - 250 * a);
     marks.push({ k: "path", d: poly(fc.v.map((q) => f(pj(q)))), stroke: "none", width: 0, fill: `rgb(${g},${g},${g})` });
     fc.v.forEach((q, i) => {
       const r = fc.v[(i + 1) % fc.v.length];
-      const key = [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
-      const t = fc.t[i];
-      const e = edges.get(key);
-      if (!e) edges.set(key, { a: q, b: r, t, c: 1 });
-      else { e.c++; if (!e.t) e.t = t; }
+      let t = fc.t[i];
+      if (t === "~") {
+        if ((smooth.get(key(q, r)) ?? 0) > 1) return;
+        t = "R";
+      }
+      const a2 = f(pj(q)), b2 = f(pj(r));
+      const on = !!t && t === o.sel;
+      marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: strokeFor(t, o), width: on ? 2.6 : sw, round: true });
+      if (o.hit && t) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
     });
-  }
-  for (const e of edges.values()) {
-    if (e.t === "~") { if (e.c > 1) continue; e.t = "R"; }
-    const a = f(pj(e.a)), b = f(pj(e.b));
-    const on = !!e.t && e.t === o.sel;
-    marks.push({ k: "path", d: `M${P2(a)}L${P2(b)}`, stroke: strokeFor(e.t, o), width: on ? 2.6 : sw, round: true });
-    if (o.hit && e.t) hits.push({ k: "hit", d: `M${P2(a)}L${P2(b)}`, tag: e.t, width: 18 });
   }
   S.filter((s) => s.vis).forEach(spig);
   return { w, h, marks: marks.concat(hits), label: `${pc.name} in 3D` };
@@ -261,6 +281,8 @@ export type Flat = {
   light?: [V2, V2][];
   radius?: { c: V2; p: V2; t: string; text: string } | null;
   dashed?: ((s: number) => V2[]) | null;
+  /** Room the view needs round it at a dimension spacing of 15, when more than the default. */
+  margin?: [number, number, number, number] | null;
 };
 const rect = (x0: number, y0: number, x1: number, y1: number): V2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const oval = (cx: number, cy: number, w: number, h: number): V2[] => stad(w, h).map(([a, b]) => [cx + a, cy + b]);
@@ -268,25 +290,40 @@ const oval = (cx: number, cy: number, w: number, h: number): V2[] => stad(w, h).
 export function views(pc: Piece): Flat[] {
   const V: Flat[] = [];
   if (pc.kind === "elbow") {
-    const { W, L, H, R } = pc.p;
+    const { W, L, H, R, A, B } = pc.p;
+    const E = bEnd(pc.p);
+    const th = throat(pc);
     const { P, T } = elbowProfile(pc.p);
     const S = P.map((q) => [q[0], -q[1]] as V2);
     const segs = S.map((a, i) => ({ a, b: S[(i + 1) % S.length], t: T[i] }));
-    const dims: Dim[] = [
-      { a: [0, 0], b: [L, 0], off: [0, 1], t: "L", text: txt(pc, "L") },
-      { a: [L, 0], b: [L, -H], off: [1, 0], t: "H", text: txt(pc, "H") },
-    ];
+    /* with a throat: each opening, the throat's two sides, and the overall outside them */
+    const dims: Dim[] = th
+      ? [
+          { a: [0, 0], b: [E, 0], off: [0, 1], t: "E", text: txt(pc, "E") },
+          { a: [L, -B], b: [L, -H], off: [1, 0], t: "F", text: txt(pc, "F") },
+          { a: [0, 0], b: [L, 0], off: [0, 2.3], t: "L", text: txt(pc, "L") },
+          { a: [L, 0], b: [L, -H], off: [2.6, 0], t: "H", text: txt(pc, "H") },
+        ]
+      : [
+          { a: [0, 0], b: [L, 0], off: [0, 1], t: "L", text: txt(pc, "L") },
+          { a: [L, 0], b: [L, -H], off: [1, 0], t: "H", text: txt(pc, "H") },
+        ];
+    if (B > 0) dims.push({ a: [E, 0], b: [E, -B], off: [1, 0], t: "B", text: txt(pc, "B") });
+    if (A > 0) dims.push({ a: [E, 0], b: [L, 0], off: [0, 1], t: "A", text: txt(pc, "A") });
     if (L - R > 1) dims.push({ a: [R, -H], b: [L, -H], off: [0, -1], t: "S", text: txt(pc, "S") });
     const ang = Math.PI * 0.75;
     const ins = pc.ins.at === "none" ? 0 : pc.ins.mm;
     const fl: Flat["flanges"] = [];
-    if (pc.ends.bottom === "TDF") fl.push({ a: [0, 0], dir: [-1, 0] }, { a: [L, 0], dir: [1, 0] });
-    if (pc.ends.side === "TDF") fl.push({ a: [L, 0], dir: [0, 1] }, { a: [L, -H], dir: [0, -1] });
+    if (pc.ends.bottom === "TDF") fl.push({ a: [0, 0], dir: [-1, 0] }, { a: [E, 0], dir: [1, 0] });
+    if (pc.ends.side === "TDF") fl.push({ a: [L, -B], dir: [0, 1] }, { a: [L, -H], dir: [0, -1] });
     const lab: Lab[] = [];
-    if (pc.ends.bottom !== "Closed") lab.push({ p: [L, 0], dx: -8, dy: -9, anchor: "end", text: endShort(pc, "bottom") });
-    if (pc.ends.side !== "Closed") lab.push({ p: [L, -H * 0.55], dx: -6, anchor: "end", text: endShort(pc, "side") });
+    if (pc.ends.bottom !== "Closed") lab.push({ p: [E, 0], dx: -8, dy: -9, anchor: "end", text: endShort(pc, "bottom") });
+    if (pc.ends.side !== "Closed") lab.push({ p: [L, -(B + (H - B) * 0.55)], dx: -6, anchor: "end", text: endShort(pc, "side") });
     V.push({
-      name: "Side", pts: S, segs, dims, flanges: fl, labels: lab,
+      name: "Side", pts: th ? S.concat([[L, 0]]) : S, segs, dims, flanges: fl, labels: lab,
+      /* the corner the throat leaves, faint, so the overall reads to it */
+      light: th ? [[[E, 0], [L, 0]], [[L, 0], [L, -B]]] : [],
+      margin: th ? [34, 64, 58, 34] : null,
       radius: R > 1 ? { c: [R, -(H - R)], p: [R + R * Math.cos(ang), -(H - R + R * Math.sin(ang))], t: "R", text: "R" + R } : null,
       dashed: ins && pc.ins.at !== "out"
         ? (s) => {
@@ -306,9 +343,13 @@ export function views(pc: Piece): Flat[] {
     V.push({
       name: "From above", pts: top,
       segs: [{ a: top[0], b: top[1], t: "L" }, { a: top[1], b: top[2], t: "W" }, { a: top[2], b: top[3], t: "L" }, { a: top[3], b: top[0], t: "W" }],
-      light: [[[R, 0], [R, W]]],
-      dims: [{ a: [0, W], b: [L, W], off: [0, 1], t: "L", text: txt(pc, "L") }, { a: [L, 0], b: [L, W], off: [1, 0], t: "W", text: txt(pc, "W") }],
-      labels: pc.ends.bottom === "Closed" ? [] : [{ p: [L / 2, W / 2], fitW: L, text: endShort(pc, "bottom") + " underneath" }],
+      light: A > 0 ? [[[R, 0], [R, W]], [[E, 0], [E, W]]] : [[[R, 0], [R, W]]],
+      dims: [
+        { a: [0, W], b: [L, W], off: [0, 1], t: "L", text: txt(pc, "L") },
+        { a: [L, 0], b: [L, W], off: [1, 0], t: "W", text: txt(pc, "W") },
+        ...(A > 0 ? [{ a: [0, 0] as V2, b: [E, 0] as V2, off: [0, -1] as V2, t: "E", text: txt(pc, "E") }] : []),
+      ],
+      labels: pc.ends.bottom === "Closed" ? [] : [{ p: [E / 2, W / 2], fitW: E, text: endShort(pc, "bottom") + " underneath" }],
       flanges: [],
     });
     return V;
@@ -380,7 +421,8 @@ export function views(pc: Piece): Flat[] {
 }
 
 export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
-  const m = o.margin ?? [30, 34, 30, 34];
+  const m0 = o.margin ?? [30, 34, 30, 34];
+  const m = spec.margin ? (m0.map((x, i) => Math.max(x, (spec.margin![i] * (o.dd ?? 15)) / 15)) as [number, number, number, number]) : m0;
   const { s, f } = fit(spec.pts.concat((spec.shapes ?? []).flatMap((x) => x.pts)), w, h, m);
   const fs = o.fs ?? 11, d = o.dd ?? 15;
   const marks: Mark[] = [];

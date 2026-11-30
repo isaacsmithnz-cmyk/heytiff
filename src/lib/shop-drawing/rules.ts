@@ -1,7 +1,7 @@
 /* The rules a piece keeps: what each line is called, what moves when one changes,
    how a spigot fits its face, and the words for ends and insulation.
    Framework free: the same file is copied into the phone app. */
-import type { BoxPiece, Check, End, EndKey, Face, Follow, Piece, Spigot, Tag } from "./types";
+import type { BoxPiece, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Piece, Spigot, Tag } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
   elbow: {
@@ -10,6 +10,10 @@ export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>
     H: ["Height", "The side end"],
     R: ["Heel radius", "The curve at the heel"],
     S: ["Straight", "Top, after the heel"],
+    A: ["Throat across", "The corner, past the bottom end"],
+    B: ["Throat up", "The corner, under the side end"],
+    E: ["Bottom end", "The opening, along"],
+    F: ["Side end", "The opening, up"],
   },
   box: {
     W: ["Width", "Left to right"],
@@ -26,16 +30,26 @@ export const CLEAR = 25;
 export const linkedD = (pc: Piece) => pc.kind === "box" && pc.p.D0 === pc.p.D1;
 export const linkedH = (pc: Piece) => pc.kind === "box" && pc.p.H0 === pc.p.H1;
 
+/* ---------- an elbow's throat: the square corner between its two ends ---------- */
+export const throat = (pc: Piece) => pc.kind === "elbow" && (pc.p.A > 0 || pc.p.B > 0);
+/** The bottom end's opening, along; the side end's, up. */
+export const bEnd = (p: ElbowSizes) => p.L - p.A;
+export const sEnd = (p: ElbowSizes) => p.H - p.B;
+/** The biggest heel the throat leaves room for: past both openings it would cut into the corner. */
+export const heelRoom = (p: ElbowSizes) => Math.min(p.H, p.L, Math.max(bEnd(p), sEnd(p)));
+
 export function lineName(pc: Piece, t: Tag): [string, string] {
   const own = pc.names?.[t];
   if (own) return own;
+  if (throat(pc) && t === "L") return ["Length, overall", "Heel to the side end"];
+  if (throat(pc) && t === "H") return ["Height, overall", "Bottom to the top"];
   if (pc.kind === "box" && (t === "D0" || t === "D1") && linkedD(pc)) return ["Depth", "Front to back, both ends"];
   if (pc.kind === "box" && (t === "H0" || t === "H1") && linkedH(pc)) return ["Height", "Bottom to top, both ends"];
   return LINES[pc.kind][t] ?? [t, ""];
 }
 
 export function val(pc: Piece, t: Tag): number {
-  if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : (pc.p as Record<string, number>)[t];
+  if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : t === "E" ? bEnd(pc.p) : t === "F" ? sEnd(pc.p) : (pc.p as Record<string, number>)[t];
   return (pc.p as Record<string, number>)[t];
 }
 export const txt = (pc: Piece, t: Tag) => (t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : String(val(pc, t)));
@@ -153,7 +167,7 @@ export const totalToCheck = (pieces: Piece[]) => pieces.reduce((a, pc) => a + to
 export function summary(pc: Piece): string {
   if (pc.kind === "elbow") {
     const p = pc.p;
-    return `${p.W} × ${p.L} ${endShort(pc, "bottom").toLowerCase()} to ${p.W} × ${p.H} ${endShort(pc, "side").toLowerCase()}`;
+    return `${p.W} × ${bEnd(p)} ${endShort(pc, "bottom").toLowerCase()} to ${p.W} × ${sEnd(p)} ${endShort(pc, "side").toLowerCase()}${throat(pc) ? `, ${p.L} × ${p.H} overall` : ""}`;
   }
   const p = pc.p;
   const d = p.D0 === p.D1 ? `${p.D0}` : `${p.D0} to ${p.D1}`;
@@ -188,48 +202,10 @@ export function settle(pc: BoxPiece): void {
    Returns an error in words when no shape can take the size; otherwise the lines that moved with it. */
 export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
   const follow: Follow[] = [];
-  if (!Number.isFinite(v) || v <= 0) return { err: "Give it a size in mm." };
+  /* a throat of 0 is a size: the ends meet at the corner */
+  if (!Number.isFinite(v) || v < 0 || (v === 0 && t !== "A" && t !== "B")) return { err: "Give it a size in mm." };
   if (v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
-  if (pc.kind === "elbow") {
-    const p = pc.p;
-    const mv = (k: "H" | "L" | "R", nv: number, name: string, why: string, pre = "") => {
-      if (p[k] === nv) return;
-      follow.push({ name, from: pre + p[k], to: pre + nv, why });
-      p[k] = nv;
-    };
-    const S0 = p.L - p.R;
-    if (t === "W") p.W = v;
-    if (t === "R") {
-      p.R = v;
-      if (v > p.H) mv("H", v, "Height", "To fit the heel");
-      if (v > p.L) mv("L", v, "Length", "To fit the heel");
-    }
-    if (t === "H") {
-      p.H = v;
-      if (v < p.R) mv("R", v, "Heel", "To fit the height", "R");
-    }
-    if (t === "L") {
-      p.L = v;
-      if (v < p.R) mv("R", v, "Heel", "To fit the length", "R");
-    }
-    if (t === "S") {
-      const nL = p.R + v;
-      if (nL > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
-      follow.push({ name: "Length", from: String(p.L), to: String(nL), why: "The heel stays R" + p.R });
-      p.L = nL;
-    } else {
-      const S1 = p.L - p.R;
-      if (S1 !== S0)
-        follow.push({
-          name: "Straight",
-          from: String(S0),
-          to: String(S1),
-          why: S1 === 0 ? "The heel runs to the end" : "What is left after the heel",
-        });
-    }
-    pc.unset = pc.unset.filter((x) => x !== t && !(t === "S" && x === "L"));
-    return { follow };
-  }
+  if (pc.kind === "elbow") return changeElbow(pc, t, v);
   const p = pc.p;
   if (t === "W") p.W = v;
   if (t === "D0" || t === "D1") {
@@ -266,6 +242,59 @@ export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow
   }
   return { follow };
 }
+/* An elbow's lines. The overall moved, the openings stay and the throat takes the difference, where there is a
+   throat that way; where there isn't, the opening is the overall and moves with it. An opening moved, the overall
+   stays and the throat takes the difference, the overall growing when the opening passes it. The throat moved, the
+   openings stay and the overall grows or shrinks. A heel is never past what it turns in, nor into the throat:
+   pressed, that is refused; moved by another line, it comes in. */
+function changeElbow(pc: ElbowPiece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
+  const p = pc.p;
+  const was = { ...p };
+  const E0 = bEnd(p), F0 = sEnd(p), S0 = p.L - p.R;
+  const long = `That is longer than a sheet. ${MAX_MM} at most.`;
+  const keepA = () => { if (was.A > 0) p.A = Math.max(0, p.L - E0); };
+  const keepB = () => { if (was.B > 0) p.B = Math.max(0, p.H - F0); };
+  if (t === "W") p.W = v;
+  if (t === "L") { p.L = v; keepA(); }
+  if (t === "H") { p.H = v; keepB(); }
+  if (t === "E") { if (v > p.L) { p.L = v; p.A = 0; } else p.A = p.L - v; }
+  if (t === "F") { if (v > p.H) { p.H = v; p.B = 0; } else p.B = p.H - v; }
+  if (t === "A") { if (E0 + v > MAX_MM) return { err: long }; p.A = v; p.L = E0 + v; }
+  if (t === "B") { if (F0 + v > MAX_MM) return { err: long }; p.B = v; p.H = F0 + v; }
+  if (t === "R") {
+    p.R = v;
+    if (v > p.H) { p.H = v; keepB(); }
+    if (v > p.L) { p.L = v; keepA(); }
+  }
+  if (t === "S") { if (p.R + v > MAX_MM) return { err: long }; p.L = p.R + v; keepA(); }
+  const room = heelRoom(p);
+  if (p.R > room) {
+    if (t === "R") {
+      Object.assign(p, was);
+      return { err: `A heel of R${v} would cut into the throat. R${room} at most here.` };
+    }
+    p.R = room;
+  }
+  const th = throat(pc);
+  const follow: Follow[] = [];
+  const say = (k: Tag, name: string, from: number, to: number, why: string, pre = "") => {
+    if (k !== t && from !== to) follow.push({ name, from: pre + from, to: pre + to, why });
+  };
+  say("L", th ? "Length, overall" : "Length", was.L, p.L, t === "A" ? `The bottom end stays ${E0}` : t === "E" ? "To fit the bottom end" : t === "S" ? "The heel stays R" + p.R : "To fit the heel");
+  say("H", th ? "Height, overall" : "Height", was.H, p.H, t === "B" ? `The side end stays ${F0}` : t === "F" ? "To fit the side end" : "To fit the heel");
+  say("R", "Heel", was.R, p.R, p.R < Math.min(p.H, p.L) ? "To clear the throat" : p.H <= p.L ? "To fit the height" : "To fit the length", "R");
+  if (was.A > 0 || p.A > 0) {
+    say("E", "Bottom end", E0, bEnd(p), bEnd(p) < E0 ? "To fit the length" : "What the throat leaves");
+    say("A", "Throat across", was.A, p.A, p.A === 0 ? "The bottom end runs to the side end" : "What the bottom end leaves");
+  }
+  if (was.B > 0 || p.B > 0) {
+    say("F", "Side end", F0, sEnd(p), sEnd(p) < F0 ? "To fit the height" : "What the throat leaves");
+    say("B", "Throat up", was.B, p.B, p.B === 0 ? "The side end runs to the bottom" : "What the side end leaves");
+  }
+  say("S", "Straight", S0, p.L - p.R, p.L - p.R === 0 ? "The heel runs to the end" : "What is left after the heel");
+  pc.unset = pc.unset.filter((x) => x !== t && !(t === "S" && x === "L"));
+  return { follow };
+}
 export const followWords = (f: Follow[]) => f.map((x) => `${x.name.toLowerCase()} ${x.from} → ${x.to}`).join(", ");
 
 /* ---------- the make-up rows ---------- */
@@ -289,13 +318,17 @@ export function rows(pc: Piece): Row[] {
   R.push({ k: "name", t: "Piece", s: pc.name });
   for (const k of Object.keys(pc.ends) as EndKey[]) {
     let sz: string;
-    if (pc.kind === "elbow") sz = k === "bottom" ? `${pc.p.W} × ${pc.p.L}` : `${pc.p.W} × ${pc.p.H}`;
+    if (pc.kind === "elbow") sz = k === "bottom" ? `${pc.p.W} × ${bEnd(pc.p)}` : `${pc.p.W} × ${sEnd(pc.p)}`;
     else {
       const p = pc.p;
       sz = k === "right" ? `${p.D1} × ${p.H1}` : k === "left" ? `${p.D0} × ${p.H0}` : `${p.W} × ${Math.min(p.H0, p.H1)}`;
     }
     const open = ck[endCheck(k)] && !ck[endCheck(k)].a;
     R.push({ k: "end:" + k, t: END_NAMES[k], s: pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`, w: open ? "To check" : null });
+  }
+  if (pc.kind === "elbow" && throat(pc)) {
+    R.push({ k: "line:A", t: "Throat", s: `Square, ${pc.p.A} across, ${pc.p.B} up` });
+    R.push({ k: "line:L", t: "Overall", s: `${pc.p.L} long, ${pc.p.H} high` });
   }
   if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${pc.p.R}, then ${pc.p.L - pc.p.R} straight` });
   if (ck.shape) R.push({ k: "check:shape", t: "Shape", s: summary(pc), w: ck.shape.a ? null : "To check" });
@@ -349,7 +382,7 @@ export const KINDS: KindDef[] = [
   { g: "Boxes", name: "Straight duct", kind: "box", p: { W: 1200, D0: 600, D1: 600, H0: 300, H1: 300 }, ends: { left: "TDF", right: "TDF" }, names: { W: ["Length", "End to end"] } },
   { g: "Boxes", name: "Plenum box", kind: "box", p: { W: 1150, D0: 300, D1: 300, H0: 300, H1: 300 }, ends: { front: "Raw" } },
   { g: "Boxes", name: "Return box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
-  { g: "Elbows", name: "Radius heel elbow", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 300 }, ends: { bottom: "TDF", side: "TDF" } },
+  { g: "Elbows", name: "Radius heel elbow", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 300, A: 0, B: 0 }, ends: { bottom: "TDF", side: "TDF" } },
   { g: "Elbows", name: "Square bend", off: true },
   { g: "Changes of size", name: "Transition", off: true },
   { g: "Changes of size", name: "Offset", off: true },
@@ -377,7 +410,7 @@ export function newPiece(name: string, n: number): Piece | null {
     ...(k.names ? { names: k.names } : {}),
   };
   if (k.kind === "elbow")
-    return { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R }, unset: ["W", "L", "H", "R"] };
+    return { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R, A: 0, B: 0 }, unset: ["W", "L", "H", "R"] };
   return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
 }
 export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));

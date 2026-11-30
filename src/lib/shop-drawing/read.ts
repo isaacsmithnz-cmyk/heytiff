@@ -9,7 +9,7 @@
    boot) is named and left off, for the person to add by hand.
 
    Framework free and with no model in it: read-server.ts makes the call, this file is the part the tests hold. */
-import { END_NAMES, INCH, addSpig, endCheck, newPiece, renumber } from "./rules";
+import { END_NAMES, INCH, addSpig, endCheck, heelRoom, newPiece, renumber } from "./rules";
 import { INSUL_OPTS } from "./sample";
 import { MAX_PIECES, badPieces } from "./validate";
 import type { BoxPiece, Check, End, EndKey, Face, Piece, Tag } from "./types";
@@ -17,7 +17,8 @@ import type { BoxPiece, Check, End, EndKey, Face, Piece, Tag } from "./types";
 const END_LIST: End[] = ["TDF", "Raw", "Turnout", "Turn-in", "Slide", "Swage", "Closed"];
 const END_KEYS: EndKey[] = ["bottom", "side", "front", "back", "left", "right", "top"];
 const FACE_LIST: Face[] = ["back", "front", "top", "left", "right"];
-const TAGS: Tag[] = ["W", "L", "H", "R", "S", "D0", "D1", "H0", "H1"];
+const TAGS: Tag[] = ["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "H0", "H1"];
+const ELBOW_TAGS: Tag[] = ["W", "L", "H", "R", "S", "A", "B", "E", "F"];
 const MAX_CHECKS = 10;
 
 /* ── what she is asked ── */
@@ -43,8 +44,10 @@ export const READ_SCHEMA: Json = S({
       elbow: S(
         {
           width_mm: mm("W, across both ends: the duct's width, the same at both ends"),
-          length_mm: mm("L, the bottom end's long size, along the floor or the unit"),
-          height_mm: mm("H, the side end's size, the height it rises to"),
+          length_mm: mm("the bottom end's opening, its long size along the floor or the unit; with a throat, the opening only, not the throat"),
+          height_mm: mm("the side end's opening, the height it rises to; with a throat, the opening only, not the throat"),
+          throat_across_mm: mm("a square throat's size along the bottom, past the bottom end's opening"),
+          throat_up_mm: mm("a square throat's size up the side, under the side end's opening"),
           heel_radius_mm: mm("R, the curve at the heel (inside corner), often written R340"),
           straight_mm: mm("the straight run along the top after the heel ends, when written"),
         },
@@ -87,7 +90,7 @@ export const READ_SCHEMA: Json = S({
           about: str('a few words, what it is about ("Shape", "Step at the TDF end", "Which end is open")'),
           question: str("the question to ask, in plain words, naming the numbers on the sketch"),
           answers: arr(str("an answer a person can press"), "two or three answers, the likeliest first"),
-          sizes: arr(en(TAGS), "the sizes the question is about: elbow W L H R S, box W D0 D1 H0 H1; [] when none"),
+          sizes: arr(en(TAGS), "the sizes the question is about: elbow W L H R S, A B the throat, E F its openings; box W D0 D1 H0 H1; [] when none"),
         }),
         "what the sketch leaves open about this piece; [] when nothing",
       ),
@@ -100,7 +103,7 @@ export const READ_PROMPT = `This is a photo of a sheetmetal sketch drawn on site
 
 The terms:
 - Sizes are mm, outside the metal. "mil" is mm. Inches are only ever a round spigot's size (6, 8, 10, 12, 14, 16 in).
-- An elbow turns the air 90 degrees: the bottom end is W by L, the side end is W by H, and the heel is the curve on the inside, radius R. A wide radius elbow has R the full height.
+- An elbow turns the air 90 degrees: the bottom end is W by L, the side end is W by H, and the heel is the curve on the inside, radius R. A wide radius elbow has R the full height. Some elbows have a square throat: the corner where the two ends would meet is cut square, so a size along the bottom is written as the opening then the throat ("730 | 360") and up the side the same ("330 + 70"). Give each end's opening as its length or height, and the throat's two sizes on their own; 0 when the ends meet at the corner.
 - A box (a plenum, a return box, a straight duct) is W left to right, D front to back, H bottom to top. When it is deeper or taller at one end, give each end's size; when only one is written, give it for both ends.
 - Ends: TDF is a 35 flanged frame. Raw is a plain cut edge, also written RAW or "open". Turnout is folded out to fix to a unit or floor, Turn-in folded in for a grille. Slide is a slide connection (hemmed, a cleat slid on). Swage slides into the next piece. Closed is no opening.
 - Insulation is often "10 ins", "25 rubber", "25 FG": a thickness and kind. Say inside or outside only when the sketch does.
@@ -187,22 +190,33 @@ function elbowOf(raw: Record<string, unknown>, n: number): Piece {
   if (pc.kind !== "elbow") throw new Error("unreachable");
   const e = isObj(raw.elbow) ? raw.elbow : {};
   const got = { W: size(e.width_mm), L: size(e.length_mm), H: size(e.height_mm), R: size(e.heel_radius_mm) };
+  const A = size(e.throat_across_mm) ?? 0;
+  const B = size(e.throat_up_mm) ?? 0;
+  const th = A > 0 || B > 0;
   const straight = size(e.straight_mm);
   /* the length from the heel and the straight after it, when only those are written */
-  if (!got.L && got.R && straight) got.L = Math.min(4000, got.R + straight);
+  if (!th && !got.L && got.R && straight) got.L = Math.min(4000, got.R + straight);
   const unset: Tag[] = [];
   for (const t of ["W", "L", "H", "R"] as const) {
     if (got[t]) pc.p[t] = got[t]!;
-    else unset.push(t);
+    /* with a throat, what she read is the opening: one not read is the opening's, orange */
+    else unset.push(th && t === "L" ? "E" : th && t === "H" ? "F" : t);
   }
+  /* the overall is each opening and the throat past it */
+  pc.p.A = A;
+  pc.p.B = B;
+  pc.p.L = Math.min(4000, pc.p.L + A);
+  pc.p.H = Math.min(4000, pc.p.H + B);
+  if (pc.p.A >= pc.p.L) pc.p.A = 0;
+  if (pc.p.B >= pc.p.H) pc.p.B = 0;
   /* a heel no shape can take is brought to what it can be, and left orange: she may have read the wrong line */
-  const most = Math.min(pc.p.H, pc.p.L);
+  const most = heelRoom(pc.p);
   if (pc.p.R > most) {
     pc.p.R = most;
     if (!unset.includes("R")) unset.push("R");
   }
   pc.unset = unset;
-  pc.checks = { ...pc.checks, ...asked(raw.unsure, ["W", "L", "H", "R", "S"]) };
+  pc.checks = { ...pc.checks, ...asked(raw.unsure, ELBOW_TAGS) };
   const said = ends(pc, raw.ends, ["bottom", "side"]);
   /* an elbow has both its ends whatever is written: one the sketch didn't say stays its kind's, and is asked */
   for (const k of ["bottom", "side"] as const)

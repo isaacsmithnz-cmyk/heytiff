@@ -1,4 +1,4 @@
-import { addSpig, change, newPiece, rows, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { addSpig, change, lineName, newPiece, rows, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
@@ -12,6 +12,73 @@ const okFollow = (r: ReturnType<typeof change>) => {
   if ("err" in r) throw new Error(r.err);
   return r.follow;
 };
+
+const pyrl = (): ElbowPiece => {
+  const pc = newPiece("Radius heel elbow", 1) as ElbowPiece;
+  pc.p = { W: 915, L: 1090, H: 400, R: 400, A: 360, B: 70 };
+  pc.unset = [];
+  return pc;
+};
+const moved = (f: ReturnType<typeof okFollow>) => f.map((x) => `${x.name} ${x.from}→${x.to}`);
+
+describe("an elbow with a square throat (the Pyrl Rd elbow, as mocked 30 November)", () => {
+  it("the throat moved: the openings stay, the overall grows", () => {
+    const pc = pyrl();
+    expect(moved(okFollow(change(pc, "A", 400)))).toEqual(["Length, overall 1090→1130", "Straight 690→730"]);
+    expect([val(pc, "E"), pc.p.L]).toEqual([730, 1130]);
+  });
+  it("an opening moved: the overall stays, the throat takes it up", () => {
+    const pc = pyrl();
+    expect(moved(okFollow(change(pc, "E", 800)))).toEqual(["Throat across 360→290"]);
+    okFollow(change(pc, "E", 1090));
+    expect(pc.p.A).toBe(0);
+    const up = pyrl();
+    expect(moved(okFollow(change(up, "F", 450)))).toEqual(["Height, overall 400→450", "Throat up 70→0"]);
+  });
+  it("the overall moved: the openings stay, the throat comes in, the heel to fit", () => {
+    const pc = pyrl();
+    expect(moved(okFollow(change(pc, "H", 350)))).toEqual(["Heel R400→R350", "Throat up 70→20", "Straight 690→740"]);
+    expect(val(pc, "F")).toBe(330);
+  });
+  it("a heel pressed into the throat is refused and nothing moves; moved there by another line, it comes in", () => {
+    const pc = pyrl();
+    pc.p.B = 500;
+    pc.p.H = 830;
+    const was = JSON.stringify(pc.p);
+    expect(change(pc, "R", 800)).toEqual({ err: "A heel of R800 would cut into the throat. R730 at most here." });
+    expect(JSON.stringify(pc.p)).toBe(was);
+    const pc2 = pyrl();
+    const f = okFollow(change(pc2, "E", 300));
+    expect(pc2.p.R).toBe(330);
+    expect(f.find((x) => x.name === "Heel")).toMatchObject({ to: "R330", why: "To clear the throat" });
+  });
+  it("only a throat may be 0, and a plain elbow's length is still its bottom end", () => {
+    expect(change(pyrl(), "E", 0)).toEqual({ err: "Give it a size in mm." });
+    const pc = pyrl();
+    okFollow(change(pc, "A", 0));
+    expect(pc.p).toMatchObject({ A: 0, L: 730 });
+    const plain = elbow();
+    okFollow(change(plain, "L", 900));
+    expect(plain.p).toMatchObject({ L: 900, A: 0 });
+  });
+  it("names, rows, the summary and a save hold the throat", () => {
+    const pc = pyrl();
+    expect(lineName(pc, "L")[0]).toBe("Length, overall");
+    expect(summary(pc)).toBe("915 × 730 tdf to 915 × 330 tdf, 1090 × 400 overall");
+    expect(rows(pc).map((r) => r.k)).toEqual(expect.arrayContaining(["line:A", "line:L"]));
+    expect(badPieces([pc])).toBeNull();
+    expect(badPieces([{ ...pc, p: { ...pc.p, A: 1090 } }])).toMatch(/throat/);
+    expect(badPieces([{ ...pc, p: { ...pc.p, B: 500, H: 830, R: 800 } }])).toMatch(/cut into the throat/);
+  });
+  it("draws every opening, throat and overall to be pressed", () => {
+    const pc = pyrl();
+    const o = viewOpts(pc, { hit: true });
+    const tags = new Set<string>();
+    for (const m of iso(pc, 340, 190, o).marks) if (m.k === "hit") tags.add(m.tag);
+    for (const v of views(pc)) for (const m of flat(v, 340, 230, o).marks) if (m.k === "hit") tags.add(m.tag);
+    for (const t of ["W", "L", "H", "R", "S", "A", "B", "E", "F"]) expect(tags).toContain(t);
+  });
+});
 
 describe("a change to one line moves the lines it joins", () => {
   it("a heel bigger than the height takes the height, and the straight follows", () => {

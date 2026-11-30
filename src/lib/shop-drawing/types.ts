@@ -8,11 +8,14 @@ export type End = "TDF" | "Raw" | "Turnout" | "Turn-in" | "Slide" | "Swage" | "C
 export type EndKey = "bottom" | "side" | "front" | "back" | "left" | "right" | "top";
 export type Face = "back" | "front" | "top" | "left" | "right";
 
-/** Elbow: W across both ends, L along the bottom end, H the side end, R the heel. */
-export type ElbowSizes = { W: number; L: number; H: number; R: number };
+/** Elbow: W across both ends, L along the bottom, H up the side, R the heel. A and B are its square throat, the
+    corner between the two ends, across and up: the bottom end's opening is L − A, the side end's H − B. A throat
+    of 0 both ways is the ends meeting at the corner (Isaac, 30 November 2026, the Pyrl Rd elbow). */
+export type ElbowSizes = { W: number; L: number; H: number; R: number; A: number; B: number };
 /** Box: W left to right, D0/D1 depth at the left/right end, H0/H1 height at each end. */
 export type BoxSizes = { W: number; D0: number; D1: number; H0: number; H1: number };
-export type Tag = "W" | "L" | "H" | "R" | "S" | "D0" | "D1" | "H0" | "H1";
+/** S, E and F are worked out: the straight after the heel, the bottom end's opening, the side end's. */
+export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1";
 
 export type Spigot = {
   face: Face;

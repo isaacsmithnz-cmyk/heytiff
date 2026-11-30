@@ -6,7 +6,7 @@ export const MAX_PIECES = 60;
 const ENDS = new Set(["TDF", "Raw", "Turnout", "Turn-in", "Slide", "Swage", "Closed"]);
 const END_KEYS = new Set(["bottom", "side", "front", "back", "left", "right", "top"]);
 const FACES = new Set(["back", "front", "top", "left", "right"]);
-const TAGS = new Set(["W", "L", "H", "R", "S", "D0", "D1", "H0", "H1"]);
+const TAGS = new Set(["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "H0", "H1"]);
 
 const size = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 4000;
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -26,7 +26,13 @@ export function badPieces(v: unknown): string | null {
     const p = pc.p as Record<string, unknown>;
     const keys = pc.kind === "elbow" ? ["W", "L", "H", "R"] : ["W", "D0", "D1", "H0", "H1"];
     for (const k of keys) if (!size(p[k])) return at + `${k} must be 1 to 4000 mm.`;
-    if (pc.kind === "elbow" && ((p.R as number) > (p.H as number) || (p.R as number) > (p.L as number))) return at + "the heel can't be more than the height or length.";
+    if (pc.kind === "elbow") {
+      const [L, H, R, A, B] = [p.L, p.H, p.R, p.A, p.B] as number[];
+      for (const [k, t] of [["A", A], ["B", B]] as const) if (!(typeof t === "number" && Number.isInteger(t) && t >= 0)) return at + `${k} must be 0 or more mm.`;
+      if (A >= L || B >= H) return at + "the throat can't be the whole length or height.";
+      if (R > H || R > L) return at + "the heel can't be more than the height or length.";
+      if (R > Math.max(L - A, H - B)) return at + "the heel can't cut into the throat.";
+    }
     if (!isObj(pc.ends)) return at + "no ends.";
     for (const [k, e] of Object.entries(pc.ends)) if (!END_KEYS.has(k) || !ENDS.has(e as string)) return at + "an end isn't one of the terms.";
     if (!isObj(pc.turn)) return at + "no turnouts.";

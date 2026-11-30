@@ -15,7 +15,7 @@ export const SAMPLE: Piece[] = [
     n: 1,
     kind: "elbow",
     name: "Wide radius elbow",
-    p: { W: 1245, L: 745, H: 340, R: 340 },
+    p: { W: 1245, L: 745, H: 340, R: 340, A: 0, B: 0 },
     ends: { bottom: "TDF", side: "Raw" },
     turn: {},
     ins: { mm: 10, type: null, at: null },

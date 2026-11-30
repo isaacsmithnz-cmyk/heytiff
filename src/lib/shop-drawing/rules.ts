@@ -1,7 +1,7 @@
 /* The rules a piece keeps: what each line is called, what moves when one changes,
    how a spigot fits its face, and the words for ends and insulation.
    Framework free: the same file is copied into the phone app. */
-import type { BoxPiece, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Piece, Spigot, Tag } from "./types";
+import type { BoxPiece, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, Piece, Spigot, Tag } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
   elbow: {
@@ -430,7 +430,8 @@ export function rows(pc: Piece): Row[] {
       sz = k === "right" ? `${p.D1} × ${p.H1}` : k === "left" ? `${p.D0} × ${p.H0}` : `${p.W} × ${Math.min(p.H0, p.H1)}`;
     }
     const open = ck[endCheck(k)] && !ck[endCheck(k)].a;
-    R.push({ k: "end:" + k, t: END_NAMES[k], s: pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`, w: open ? "To check" : null });
+    const j = joinOf(pc, k);
+    R.push({ k: "end:" + k, t: END_NAMES[k], s: (pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`) + (j ? `, joins piece ${j.to}` : ""), w: open ? "To check" : null });
   }
   if (pc.kind === "elbow" && throat(pc)) {
     R.push({ k: "line:A", t: "Throat", s: `Square, ${pc.p.A} across, ${pc.p.B} up` });
@@ -520,6 +521,81 @@ export function newPiece(name: string, n: number): Piece | null {
   return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
 }
 export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));
+
+/* ---------- pieces joined end to end (Isaac, 30 November 2026: "add a function to start new connecting piece"):
+   a piece started on another's open end takes that end's size, join and insulation; both keep the join, and a
+   change to one end moves the other ---------- */
+/** An end's opening: across, then up (or front to back on the top). */
+export function endSize(pc: Piece, k: EndKey): [number, number] {
+  if (pc.kind === "elbow") return k === "bottom" ? [pc.p.W, bEnd(pc.p)] : [pc.p.W, sEnd(pc.p)];
+  const b = pc.p;
+  const Hm = Math.min(b.H0, b.H1), Dm = Math.min(b.D0, b.D1);
+  return k === "left" ? [b.D0, b.H0] : k === "right" ? [b.D1, b.H1] : k === "top" ? [b.W, Dm] : [b.W, Hm];
+}
+/** The sizes that make an end's opening, in the same order. */
+export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
+  if (pc.kind === "elbow") return k === "bottom" ? ["W", throat(pc) ? "E" : "L"] : ["W", throat(pc) ? "F" : "H"];
+  return k === "left" ? ["D0", "H0"] : k === "right" ? ["D1", "H1"] : k === "top" ? ["W", "D0"] : ["W", "H0"];
+}
+/** The end each kind meets another piece with. */
+export const FIRST_END: Record<string, EndKey> = { "Straight duct": "left", "Radius heel elbow": "bottom", "Plenum box": "front", "Return box": "front" };
+export const joinOf = (pc: Piece, k: EndKey): Join | undefined => pc.joins?.find((j) => j.end === k);
+/** An end made the size of the one it meets: what moved with it, and its sizes no longer to set. */
+export function setEnd(pc: Piece, k: EndKey, [a, b]: [number, number]): Follow[] {
+  const out: Follow[] = [];
+  for (const [t, v] of [[endTags(pc, k)[0], a], [endTags(pc, k)[1], b]] as [Tag, number][]) {
+    if (val(pc, t) !== v) {
+      const r = change(pc, t, v);
+      if (!("err" in r)) out.push(...r.follow);
+    }
+    pc.unset = pc.unset.filter((x) => x !== t);
+  }
+  return out;
+}
+/** After a piece changes, every piece joined to it has its end made to match, said as what moved.
+    Returns a new list; the one changed is pieces[at]. */
+export function syncJoins(pieces: Piece[], at: number): { pieces: Piece[]; follow: Follow[] } {
+  const out = pieces.map((x) => x);
+  const pc = out[at];
+  const follow: Follow[] = [];
+  if (!pc?.joins?.length) return { pieces: out, follow };
+  for (const j of pc.joins) {
+    const oi = out.findIndex((x) => x.n === j.to);
+    if (oi < 0) continue;
+    const want = endSize(pc, j.end);
+    const had = endSize(out[oi], j.toEnd);
+    if (want[0] === had[0] && want[1] === had[1]) continue;
+    const other = JSON.parse(JSON.stringify(out[oi])) as Piece;
+    setEnd(other, j.toEnd, want);
+    out[oi] = other;
+    follow.push({ name: `Piece ${other.n}, ${END_NAMES[j.toEnd].toLowerCase()}`, from: `${had[0]} × ${had[1]}`, to: `${want[0]} × ${want[1]}`, why: `Joined to this ${END_NAMES[j.end].toLowerCase()}` });
+  }
+  return { pieces: out, follow };
+}
+/** A piece of a kind started on pieces[at]'s open end: its meeting end that size, with that join and turnout, and
+    the same insulation; the join kept on both. Returns the new list, or null for a kind that can't be drawn. */
+export function addJoined(pieces: Piece[], name: string, at: number, end: EndKey): Piece[] | null {
+  const src = pieces[at];
+  const k = FIRST_END[name];
+  const made = newPiece(name, pieces.length + 1);
+  if (!src || !k || !made || !isOpen(src, end)) return null;
+  made.ends = { ...made.ends, [k]: src.ends[end]! };
+  made.turn = { ...made.turn };
+  if (src.turn[end]) made.turn[k] = src.turn[end];
+  else delete made.turn[k];
+  setEnd(made, k, endSize(src, end));
+  made.ins = { ...src.ins };
+  made.joins = [{ end: k, to: src.n, toEnd: end }];
+  const s2 = { ...src, joins: [...(src.joins ?? []).filter((j) => j.end !== end), { end, to: made.n, toEnd: k }] };
+  return [...pieces.map((x, i) => (i === at ? s2 : x)), made];
+}
+/** A piece taken off takes its joins with it, and the numbers after it move up. */
+export function removePiece(pieces: Piece[], at: number): Piece[] {
+  const gone = pieces[at]?.n;
+  const out = pieces.filter((_, i) => i !== at).map((x) => (x.joins ? { ...x, joins: x.joins.filter((j) => j.to !== gone).map((j) => ({ ...j, to: gone !== undefined && j.to > gone ? j.to - 1 : j.to })) } : x));
+  renumber(out);
+  return out;
+}
 
 /** Keys sorted all the way down: the database hands jsonb back with its keys in its own order. */
 export function canonical(v: unknown): string {

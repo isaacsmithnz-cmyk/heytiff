@@ -55,7 +55,11 @@ type Common = {
   checks: Record<string, Check>;
   /** A line's own name on this piece, e.g. a straight duct's W is its Length. */
   names?: Partial<Record<Tag, [string, string]>>;
+  /** The pieces this one's open ends meet: kept on both, so a change to one end moves the other. */
+  joins?: Join[];
 };
+/** One of this piece's ends meeting another piece's end, by that piece's number. */
+export type Join = { end: EndKey; to: number; toEnd: EndKey };
 export type ElbowPiece = Common & { kind: "elbow"; p: ElbowSizes };
 export type BoxPiece = Common & { kind: "box"; p: BoxSizes };
 export type Piece = ElbowPiece | BoxPiece;

@@ -13,9 +13,8 @@ export const RED_WORD = "#BE123C";
 export const FAINT = "rgba(5,5,5,.22)";
 /** A dot on a face with a size still to set: orange's bright value, beside the face's name. */
 export const ORANGE = "#F97316";
-/** Insulation as it looks: fibreglass yellow, rubber grey (the palette's bright values). */
-export const FIBREGLASS = "#FACC15";
-export const RUBBER = "#9CA3AF";
+/** Insulation is drawn black (Isaac, 30 November 2026: "Make the installation black"). */
+export const LINING = INK;
 
 export type Mark =
   | { k: "path"; d: string; stroke: string; width: number; fill?: string; dash?: string; round?: boolean }
@@ -256,7 +255,7 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   const all = F.flatMap((f) => f.v);
   const bc = cent(all);
   const Lt = ((): V3 => { const l: V3 = [0.35, 1, 0.62]; const n = Math.hypot(...l); return [l[0] / n, l[1] / n, l[2] / n]; })();
-  const { f } = fit(all.concat(S.flatMap((s) => s.out)).map(pj), w, h, o.thumb ? [4, 4, 4, 4] : [14, 14, 14, 14]);
+  const { s: scale, f } = fit(all.concat(S.flatMap((s) => s.out)).map(pj), w, h, o.thumb ? [4, 4, 4, 4] : [14, 14, 14, 14]);
   const P = (q: V3) => f(pj(q));
   const sw = o.thumb ? 1 : 1.4;
   const marks: Mark[] = [];
@@ -295,12 +294,16 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       const g = Math.round(168 + Math.max(0, dot(mul(n, -1) as V3, Lt)) * 52);
       marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill: `rgb(${g},${g},${g})` });
       fc.v.forEach((q, i) => { if (fc.t[i] !== "~") marks.push({ k: "path", d: `M${P2(P(q))}L${P2(P(fc.v[(i + 1) % fc.v.length]))}`, stroke: GREYQ, width: o.thumb ? 0.6 : 0.9, round: true }); });
+      /* a spigot on this wall, seen from inside: its hole, dark through to the tube (Isaac, 30 November 2026: "it
+         looked like a blank plate from the inside") */
+      for (const sv of S) if (sv.sp.face === fc.id) marks.push({ k: "path", d: poly(sv.ring.map(P)), stroke: strokeFor("SP" + sv.i, o), width: o.thumb ? 0.8 : 1.2, fill: "rgba(5,5,5,.62)" });
     }
   const key = (q: V3, r: V3) => [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
   /* a seam between two curved faces both in sight is no edge */
   const smooth = new Map<string, number>();
   for (const { fc } of shown) fc.v.forEach((q, i) => { if (fc.t[i] === "~") { const k = key(q, fc.v[(i + 1) % fc.v.length]); smooth.set(k, (smooth.get(k) ?? 0) + 1); } });
-  const ins = pc.ins.at !== "none" ? pc.ins.mm : 0;
+  /* never thinner than 2.5 points, however long the piece */
+  const ins = pc.ins.at !== "none" && pc.ins.mm ? Math.max(pc.ins.mm, 2.5 / (scale * 1.2247)) : 0;
   for (const { fc, n } of shown) {
     const lum = Math.max(0, dot(n, Lt));
     const a = 0.03 + (1 - lum) * 0.2;
@@ -321,7 +324,7 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
         const out = pc.ins.at === "out";
         const I = band(fc.v, n, ins, out);
         const [x, y] = out ? [I, fc.v] : [fc.v, I];
-        marks.push({ k: "path", d: poly(x.map(P)) + poly(y.slice().reverse().map(P)), stroke: "none", width: 0, fill: pc.ins.type === "Fibreglass" ? FIBREGLASS : RUBBER });
+        marks.push({ k: "path", d: poly(x.map(P)) + poly(y.slice().reverse().map(P)), stroke: "none", width: 0, fill: LINING });
         marks.push({ k: "path", d: poly(I.map(P)), stroke: INK, width: 0.8 });
       }
     } else marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill });

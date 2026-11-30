@@ -10680,6 +10680,29 @@ html:not([data-ds-display]) .fg:has(#fg-topbar) .dstudio.editing:has(> .ds-edito
 .dstudio .ds-editor.clean .ds-hud-size { padding: 0; font-size: 13px; }
 .dstudio .ds-editor.clean .ds-hud-mm { height: 32px; font-size: 13px; border-color: var(--edge); border-radius: var(--r-control); }
 .dstudio .ds-editor.clean .ds-hud-label { display: none; }
+/* THE SUBFLOOR OR ROOF SPACE'S BAR (air-tools.tsx SpaceBar; the mock
+   https://claude.ai/artifact/6ZRwfWLfxh2LxrFunsEeUw): its name, which the
+   clean canvas keeps where it hides a bar's label, its one height, and its
+   area and shape as a fact; a second button once drawn by hand */
+/* as wide as it says, up to the canvas: a bar centred at 50% would otherwise wrap at half of it */
+.dstudio .ds-spacebar { flex-wrap: wrap; row-gap: 8px; gap: 8px; padding: 8px 12px; width: max-content; }
+.dstudio .ds-editor.clean .ds-spacebar { padding: 8px 12px; }
+.dstudio .ds-spacebar-name { font: 600 14px/20px var(--font); color: var(--ink); margin-right: 4px; }
+.dstudio .ds-spacebar-field { display: flex; align-items: center; gap: 8px; }
+.dstudio .ds-spacebar-lab,
+.dstudio .ds-spacebar-fact { font: 500 13px/18px var(--font); color: var(--q); }
+.dstudio .ds-spacebar .ds-hud-unit { font-size: 13px; color: var(--q); }
+.dstudio .ds-spacebar-back {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-button);
+  background: var(--paper);
+  font: 600 13px var(--font);
+  color: var(--ink);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.dstudio .ds-spacebar-back:hover { background: var(--tint); }
 .dstudio .ds-editor.clean .ds-tool-hint { top: 16px; right: 16px; border: none; border-radius: var(--r-button); background: var(--paper); box-shadow: var(--shadow-overlay); backdrop-filter: none; }
 .dstudio .ds-air-tag { pointer-events: none; font-family: var(--font); }
 
@@ -11026,6 +11049,10 @@ html:not([data-ds-display]) .fg:has(#fg-topbar) .dstudio.editing:has(> .ds-edito
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
+/* the space hatched over its floor, so it reads as a space and not as the
+   rooms lit (the mock "Roof space", 30 November 2026) */
+.dstudio .ds-space-hatch { stroke: none; pointer-events: none; }
+.dstudio .ds-space-hatch-line { stroke: var(--edge); }
 .dstudio .ds-space.picked .ds-space-line {
   stroke-width: 2.4;
   stroke-dasharray: none;

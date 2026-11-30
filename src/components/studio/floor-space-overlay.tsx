@@ -2,7 +2,9 @@
 
 /* THE SUBFLOOR OR ROOF SPACE ON THE PLAN (floor-spaces.ts; the mock "Under
    the house", https://claude.ai/artifact/36TVHmDKkFttsLnQfRMpNK): its outline
-   dashed over its floor, its name and height at a corner. Its name picks it;
+   dashed over its floor and hatched inside it (the mock "Roof space",
+   https://claude.ai/artifact/6ZRwfWLfxh2LxrFunsEeUw), its name and height at
+   a corner. Its name picks it;
    picked, its corners drag as a room's do, and a dragged corner makes it
    Drawn by hand. Drawn in the canvas's world, so a point is a plan point. */
 
@@ -42,8 +44,15 @@ export function FloorSpaceOverlay({
         const d = `M ${pts.map((p) => `${p.x} ${p.y}`).join(" L ")} Z`;
         /* the name sits at the outline's bottom right corner, as a room's tab does */
         const corner = pts.reduce((b, p) => (p.x + p.y > b.x + b.y ? p : b), pts[0]);
+        const hatch = `ds-space-hatch-${s.kind}`;
         return (
           <g key={s.kind} className={`ds-space ${s.kind}${s.picked ? " picked" : ""}`}>
+            <defs>
+              <pattern id={hatch} patternUnits="userSpaceOnUse" width={10 / zoom} height={10 / zoom} patternTransform="rotate(45)">
+                <line className="ds-space-hatch-line" x1={0} y1={0} x2={0} y2={10 / zoom} strokeWidth={1.2 / zoom} />
+              </pattern>
+            </defs>
+            <path className="ds-space-hatch" d={d} fill={`url(#${hatch})`} />
             <path className="ds-space-line" d={d} />
             <text
               className="ds-space-name"

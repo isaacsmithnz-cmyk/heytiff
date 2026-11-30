@@ -12,7 +12,9 @@ import { linePricer } from "./session/tools-server";
 
 /* THE QUICK PRICE, ON THE SERVER (./quick-price says what it is for). Read
    by Tiff's quick_price tool (lib/tiff/registry/reads), and the lines go on
-   the job's quote from her answer's Add to quote. */
+   the job's quote from her answer's Add to quote. A quick price for a job
+   is charged on its side, as its quote is: Service and Maintenance at the
+   service rate, everything else (and no job) at install's. */
 
 /** What a quick price hands the page under her answer: enough to put the
     same parts and hours on the job's quote, priced again there. */
@@ -38,7 +40,7 @@ export type QuickAnswer = { value: Record<string, unknown>; offer: QuickOffer | 
     business's prices; for anyone else, where the business allows it, a
     rough range to say to a customer and nothing it's made of. */
 export async function quickPriceFor(orgId: string, seesPrices: boolean, input: QuickInput): Promise<QuickAnswer> {
-  const [settings, day] = await Promise.all([readQuoteSettings(orgId), readOrgDay(orgId)]);
+  const [settings, day] = await Promise.all([readQuoteSettings(orgId), readOrgDay(orgId, input.jobUuid)]);
   if (!seesPrices && !settings.staffRoughPrice)
     return { value: { priced: false, say: "Rough prices are for the people who see the business's prices here. Send it to the office to price." }, offer: null };
   const built = buildSettingsOf(settings, day);

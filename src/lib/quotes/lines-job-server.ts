@@ -45,6 +45,7 @@ import { readQuotePrice } from "./quote-price-server";
 import { versionSnapshot } from "./quote-versions";
 import { dropVersion, keepVersion, readVersions } from "./quote-versions-server";
 import { approvalTimes, refused, type QuoteChoice, type Refused } from "./choices";
+import { followUnits, type UnitSwap } from "./unit-words";
 
 /* THE QUOTE, AS THE JOB READS IT, whichever engine prices it (lines-job.ts
    says why): the proposal Tiff's builder wrote, or a switched quote's
@@ -119,6 +120,27 @@ export async function saveProposal(orgId: string, cardId: string, patch: unknown
   const options = Math.max(1, ...lines.map((l) => l.optionIndex + 1));
   const filled = withTermStages(patch, terms);
   return changeByHand(orgId, cardId, by, (b) => withProposal(b, filled, new Date().toISOString(), options, person));
+}
+/** A unit on the quote become another (changeLine): the words Tiff wrote
+    about it say the new one (unit-words.ts). Only a unit its maker's pack
+    knows both ways, so a supplier's own code for the same unit, or a line
+    that isn't one, changes no words; a model or a size another unit of the
+    option still has is left alone. */
+export async function followUnitWords(orgId: string, cardId: string, by: string, was: QuoteLine, now: QuoteLine): Promise<void> {
+  if (was.kind !== "unit" || now.kind !== "unit" || !was.code || !now.code || was.code === now.code) return;
+  const lines = (await readLines(orgId, cardId)).filter((l) => l.optionIndex === now.optionIndex && l.kind === "unit");
+  const specs = await unitSpecsOf([{ ...was, id: "was" }, { ...now, id: "now" }, ...lines], orgId);
+  const before = specs.get("was");
+  const after = specs.get("now");
+  if (!before || !after) return;
+  const others = lines.filter((l) => l.id !== now.id);
+  const stillCode = others.some((l) => l.code === was.code);
+  const stillKw = others.some((l) => specs.get(l.id)?.coolKw === before.coolKw);
+  const swap: UnitSwap = {
+    codes: stillCode ? [] : [[was.code, now.code]],
+    kws: stillKw || before.coolKw == null || after.coolKw == null ? [] : [[before.coolKw, after.coolKw]],
+  };
+  await changeByHand(orgId, cardId, by, (b) => followUnits(b, now.optionIndex, swap, new Date().toISOString()) ?? { refuse: "nothing to follow" });
 }
 /** A person saying this version of the proposal is right to go. */
 export const approveProposal = (orgId: string, cardId: string, by: string) => changeByHand(orgId, cardId, by, (b) => withApproval(b, by, new Date().toISOString()));

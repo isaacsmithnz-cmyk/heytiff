@@ -91,12 +91,12 @@ export function SiteNotesButton({ marked, onOpen }: { marked: boolean; onOpen: (
     <Button kind="second" size={32} className="stn-btn" icon={<Building />} onClick={onOpen} aria-haspopup="dialog">
       {marked ? (
         <>
-          Site notes
+          Site info
           <Asterisk />
-          <span className="stn-sr">, the site has notes</span>
+          <span className="stn-sr">, the site has info</span>
         </>
       ) : (
-        "Site notes"
+        "Site info"
       )}
     </Button>
   );
@@ -152,7 +152,7 @@ export function SiteNotesDialog({
   const where = read ? [read.street, read.place].filter(Boolean).join(", ") : "";
   return (
     <Dialog
-      heading="Site notes"
+      heading="Site info"
       under={where || " "}
       width={880}
       onClose={onClose}
@@ -163,15 +163,15 @@ export function SiteNotesDialog({
               Add a note
             </Button>
           )}
-          <IconButton glyph="close" label="Close site notes" onClick={onClose} />
+          <IconButton glyph="close" label="Close site info" onClick={onClose} />
         </>
       }
     >
       <div className="stn">
         {failed ? (
-          <p className="stn-quiet">Site notes didn&rsquo;t open. Close them and try again.</p>
+          <p className="stn-quiet">Site info didn&rsquo;t open. Close it and try again.</p>
         ) : !read ? (
-          <p className="stn-quiet">Reading the site&rsquo;s notes</p>
+          <p className="stn-quiet">Reading the site&rsquo;s info</p>
         ) : read.noSite ? (
           <p className="stn-quiet">The job&rsquo;s address has no street number and street, so notes can&rsquo;t be kept on its site.</p>
         ) : (

@@ -40,7 +40,7 @@ async function who(): Promise<{ orgId: string; userId: string } | null> {
   return { orgId, userId };
 }
 
-const NOT_YOURS: SiteWrite = { ok: false, error: "You can't change site notes here." };
+const NOT_YOURS: SiteWrite = { ok: false, error: "You can't change site info here." };
 
 /** How many notes the job's site has for it, for the mark on its button;
     null when the reader may not ask. */

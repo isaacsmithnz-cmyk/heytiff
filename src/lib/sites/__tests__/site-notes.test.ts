@@ -65,8 +65,8 @@ it("knows the three kinds", () => {
 
 describe("a site note on its job too (Isaac, 30 November 2026: \"it should go on both\")", () => {
   it("says it's a site note, its kind, and its unit when it's a unit's", () => {
-    expect(siteNoteOnJobWords("issue", null, "Leaking indoor coil, swap coil or indoor unit")).toBe("Site note, issue found: Leaking indoor coil, swap coil or indoor unit");
-    expect(siteNoteOnJobWords("access", "3", "Lockbox on the gate")).toMatch(/^Site note, access, .*3.*: Lockbox on the gate$/);
-    expect(siteNoteOnJobWords("other", null, "Dog in the yard")).toBe("Site note, other: Dog in the yard");
+    expect(siteNoteOnJobWords("issue", null, "Leaking indoor coil, swap coil or indoor unit")).toBe("Site info, issue found: Leaking indoor coil, swap coil or indoor unit");
+    expect(siteNoteOnJobWords("access", "3", "Lockbox on the gate")).toMatch(/^Site info, access, .*3.*: Lockbox on the gate$/);
+    expect(siteNoteOnJobWords("other", null, "Dog in the yard")).toBe("Site info, other: Dog in the yard");
   });
 });

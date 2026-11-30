@@ -343,6 +343,13 @@ describe("the conversation before a new note", () => {
     expect(prompt).toContain("route nothing from it again");
   });
 
+  it("tells the router a reply to something they asked is still the asking (Alex, job 3585, 30 November 2026)", () => {
+    const prompt = systemPrompt({ ...modal, earlier });
+    expect(prompt).toContain("A REPLY TO A LOOKUP IS NOT A NOTE EITHER");
+    expect(prompt).toContain("'switch only goes from 5 to 8'");
+    expect(earlierBlock(earlier)).toContain("whether the note carries on something they asked you");
+  });
+
   it("says nothing when there is none: a first note, and every note the review card sends", () => {
     expect(earlierBlock([])).toBe("");
     expect(earlierBlock(undefined)).toBe("");

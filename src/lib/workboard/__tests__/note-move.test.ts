@@ -141,6 +141,13 @@ describe("on the note", () => {
     expect(storedProposal({ tasks: [] })!.moves).toEqual([]);
   });
 
+  it("a job note alone is something to file; a read with nothing is not", () => {
+    // Alex, job 3585, 30 November 2026: the job note and no remark
+    expect(filesNothing(storedProposal({ tasks: [], plainNote: "", jobNote: "Switch only goes from 5 to 8." })!)).toBe(false);
+    expect(filesNothing(storedProposal({ tasks: [], plainNote: "", jobNote: "  " })!)).toBe(true);
+    expect(filesNothing(storedProposal({ tasks: [] })!)).toBe(true);
+  });
+
   it("is on the record with what puts it back, and Undo counts it", () => {
     const made = {
       index: 0,

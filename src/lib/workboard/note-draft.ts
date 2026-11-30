@@ -210,11 +210,14 @@ export function planRows(p: NoteProposal): PlanRow[] {
   return rows;
 }
 
-/** A read that files nothing: no row, no remark, no question. "Open up Isaac
-    Smith" reads this way, and so does a clip of noise; filing it only ever
-    said "Done." over nothing. */
+/** A read that files nothing: no row, no remark, no job note, no question.
+    "Open up Isaac Smith" reads this way, and so does a clip of noise; filing
+    it only ever said "Done." over nothing. A job note alone IS something:
+    "Switch only goes from 5 to 8" came back with the job note and no remark,
+    and was set aside while Tiff said she was filing it (Alex, job 3585, 30
+    November 2026). A lookup gets neither (note-brain). */
 export const filesNothing = (p: NoteProposal): boolean =>
-  planRows(p).length === 0 && (p.moves ?? []).length === 0 && !p.plainNote.trim() && !p.clarify;
+  planRows(p).length === 0 && (p.moves ?? []).length === 0 && !p.plainNote.trim() && !p.jobNote.trim() && !p.clarify;
 
 /** A read whose one ask is to move a booking: nothing to file on a job, no
     job note, nothing in ServiceM8 but the move itself (note-move). */

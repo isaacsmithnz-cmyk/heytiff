@@ -152,7 +152,13 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
        technicians for the changeover we probably don't want in there, just in
        case only one has to go. And they may hold us to it" */
     "- The title and introduction speak for the whole quote, every option: when you add an option, rewrite them so they fit all of them. A title is what's being done, plainly: \"Air conditioning replacement, units 2 and 12\", never \"Unit 2 air conditioner replacement\" over a quote that also offers unit 12.",
-    "- Name each unit on the proposal by its model (\"MSZ-AP42 indoor, MUZ-AP42 outdoor\"), with what unit_specs' features say it has, in those words (\"Wi-Fi built in\").",
+    /* Isaac, 1 December 2026, on a Mitsubishi 2 kW head off a Daikin multi
+       sent to ServiceM8: "too much jargon?", "just says same things multiple
+       times". The head's removal and the existing pipes were each said three
+       times, and DRED once on each unit. */
+    "- Say each thing once across the whole proposal. The introduction says what's being done and why. An option's summary says only what the introduction doesn't, what that option is against the others; on a quote with one option, leave it out unless there's more to say. The work says each step once. Included is only what the work hasn't already said (the units, a bracket), never a step again. Not included is what the client might expect and isn't there, never the work said back.",
+    "- Write the work as the client sees it, not the trade's steps: \"tested, commissioned and shown how to use it\", never \"pressure test, vacuum and commissioning\"; \"set up the multi again so the other heads keep working\", never \"decommission and recommission\"; \"cabling\", never \"interconnect cable\". Keep a trade word only where the client has no other (an isolator switch).",
+    "- Name each unit on the proposal by its model (\"MSZ-AP42 indoor, MUZ-AP42 outdoor\"), with what unit_specs' features say it has that a client cares about, in those words (\"Wi-Fi built in\"), and say a feature the indoor and outdoor share once, not on each. Leave out what's only for the rules or the trade (demand response, DRED), unless the client asked about it.",
     "- Never put who goes or how long it takes on the proposal: no number of technicians, no hours, no days, no \"in one day\". The client would hold the business to it. Say the work. Crew and hours belong on the labour lines.",
     "- Change only what the conversation calls for. A person's own change to a line stands unless they ask you to change it.",
     "",

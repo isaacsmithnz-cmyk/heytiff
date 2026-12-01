@@ -41,6 +41,15 @@ it("names a unit's line by what it is, a head by its room, its model the code", 
   expect(p).toMatch(/Name a unit's line by what it is, "Indoor unit" or "Outdoor unit", and a multi's or VRF's head by the room it serves, "Indoor unit, Study"; its model is its code\. The supplier's words for it are never its name/);
 });
 
+/* Isaac, 1 December 2026: "too much jargon?", "just says same things multiple times" */
+it("says each thing on the proposal once, in the client's words, and leaves out features only the rules care about", () => {
+  const p = sessionSystemPrompt();
+  expect(p).toMatch(/Say each thing once across the whole proposal/);
+  expect(p).toMatch(/Included is only what the work hasn't already said/);
+  expect(p).toMatch(/never "pressure test, vacuum and commissioning"/);
+  expect(p).toMatch(/say a feature the indoor and outdoor share once, not on each\. Leave out what's only for the rules or the trade \(demand response, DRED\)/);
+});
+
 /* Isaac, 2026-10-15, on 3231's "with about 5 zones": "the client doesn't
    want to hear about five zones. They need something a bit more…
    professional." */

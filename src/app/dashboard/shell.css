@@ -6722,7 +6722,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 @media (max-width: 900px) { .fg .jsc-siderow { grid-template-columns:minmax(0, 1fr); row-gap:8px; } }
 .fg .jsc-ul { margin:0; padding-left:16px; font-size:14px; line-height:22px; color:var(--ink); }
 /* a system's sentences as points, where they came from under them (Isaac, 1 December 2026: "scope can be bullet points") */
-.fg .jsc-pts { display:flex; flex-direction:column; gap:4px; }
+.fg .jsc-pts { display:flex; flex-direction:column; gap:4px; list-style:disc; }
+.fg .jsc-pts > li { display:list-item; }
+.fg .jsc-pts > li::marker { color:var(--q); }
 .fg .jsc-src { margin:4px 0 0; font-size:13px; line-height:18px; color:var(--q); }
 .fg .jsc-ol { margin:0; padding:0; list-style:none; border-top:1px solid var(--line); }
 .fg .jsc-ol > li { display:grid; grid-template-columns:24px minmax(0, 1fr) auto; gap:8px; align-items:baseline; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:20px; color:var(--ink); }

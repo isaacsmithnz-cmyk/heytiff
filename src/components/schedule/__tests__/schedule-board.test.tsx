@@ -1,6 +1,7 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ScheduleBoard } from "../schedule-board";
+import { ScheduleBoard, clearParked } from "../schedule-board";
+import { WindowsContext } from "@/components/records/records-context";
 import type { PanelJob, SchedulePage } from "@/lib/schedule/schedule-page-query";
 import type { SchedulePayload } from "@/lib/workboard/schedule-query";
 
@@ -33,9 +34,13 @@ jest.mock("@/app/actions/schedule-blocks", () => ({
 }));
 const moveBookings = jest.fn();
 const undoMoveBookings = jest.fn();
+const cancelBookings = jest.fn();
+const undoCancelBookings = jest.fn();
 jest.mock("@/app/actions/schedule-move", () => ({
   moveBookings: (...a: unknown[]) => moveBookings(...a),
   undoMoveBookings: (...a: unknown[]) => undoMoveBookings(...a),
+  cancelBookings: (...a: unknown[]) => cancelBookings(...a),
+  undoCancelBookings: (...a: unknown[]) => undoCancelBookings(...a),
 }));
 
 const DAY = "2026-10-26";
@@ -69,6 +74,7 @@ beforeAll(() => {
   Object.defineProperty(document.documentElement, "requestFullscreen", { configurable: true, value: requestFullscreen });
 });
 beforeEach(() => {
+  clearParked();
   loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB] });
   refresh.mockClear();
   bookJobIn.mockReset();
@@ -523,7 +529,15 @@ describe("a booking, moved", () => {
     render(<ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />);
     await userEvent.click(card());
     await userEvent.click(within(screen.getByRole("dialog", { name: "3517 Fake Homes" })).getByRole("button", { name: "Move" }));
-    /* it goes with the hand as a job does, and where it was is faint */
+    /* parked at the top of the list, under Moving, saying who and when it was
+       (Isaac, 1 December 2026: "move should park the job card to top of job list") */
+    const moving = screen.getByRole("region", { name: "Moving" });
+    const parkedCard = within(moving).getByRole("button", { name: "Moving, 3517 Fake Homes" });
+    expect(parkedCard).toHaveTextContent("Ann, Monday 26 October, 7 to 9 am");
+    expect(document.querySelector(".sc-heldcard")).toBeNull();
+    expect(card()).toHaveClass("sc-bkmoving");
+    /* picked up from there, it goes with the hand as a job does */
+    await userEvent.click(parkedCard);
     const held = document.querySelector(".sc-heldcard") as HTMLElement;
     expect(held).toHaveTextContent("3517");
     expect(held).toHaveTextContent("Fake Homes");
@@ -542,6 +556,42 @@ describe("a booking, moved", () => {
     expect(moveBookings.mock.calls[0][0]).toEqual({ bookings: [{ activity: `a-${ANN}`, to: CAL, start: `${DAY} 13:00:00`, end: `${DAY} 15:00:00` }] });
     await waitFor(() => expect(document.querySelector(".sc-heldcard")).toBeNull());
     expect(refresh).toHaveBeenCalled();
+    /* put down, Moving empties */
+    expect(screen.queryByRole("region", { name: "Moving" })).toBeNull();
+  });
+
+  it("parked, it stays under Moving as the day changes, and Put it back leaves it where it was", async () => {
+    const { unmount } = render(<ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />);
+    await userEvent.click(card());
+    await userEvent.click(within(screen.getByRole("dialog", { name: "3517 Fake Homes" })).getByRole("button", { name: "Move" }));
+    /* another day is another board: Moving outlives it */
+    unmount();
+    render(<ScheduleBoard data={page({ payloads: [dayOf([])] })} />);
+    const moving = screen.getByRole("region", { name: "Moving" });
+    expect(within(moving).getByRole("button", { name: "Moving, 3517 Fake Homes" })).toBeInTheDocument();
+    await userEvent.click(within(moving).getByRole("button", { name: "Put it back" }));
+    expect(screen.queryByRole("region", { name: "Moving" })).toBeNull();
+    expect(moveBookings).not.toHaveBeenCalled();
+  });
+
+  /* Isaac, 1 December 2026: a test booking could only be taken off in ServiceM8 */
+  it("Cancel booking takes it off at once for everyone on it, said with Undo, which books it back", async () => {
+    cancelBookings.mockResolvedValue({ ok: true, state: "sent", undo: [{ do: "book", staff: ANN, job: "j-3517", start: `${DAY} 07:00:00`, end: `${DAY} 09:00:00` }] });
+    undoCancelBookings.mockResolvedValue({ ok: true });
+    const toast = jest.fn();
+    render(
+      <WindowsContext.Provider value={{ toast } as never}>
+        <ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />
+      </WindowsContext.Provider>,
+    );
+    await userEvent.click(card());
+    await userEvent.click(within(screen.getByRole("dialog", { name: "3517 Fake Homes" })).getByRole("button", { name: "Cancel booking" }));
+    await waitFor(() => expect(cancelBookings).toHaveBeenCalledWith({ activities: [`a-${ANN}`] }));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    const [text, undo] = toast.mock.calls.at(-1)!;
+    expect(text).toBe("3517 Fake Homes taken off Ann, Monday 7 to 9 am");
+    undo();
+    await waitFor(() => expect(undoCancelBookings).toHaveBeenCalledWith({ undo: [{ do: "book", staff: ANN, job: "j-3517", start: `${DAY} 07:00:00`, end: `${DAY} 09:00:00` }] }));
   });
 
   it("dragged: picked up as the drag begins, with the browser's own picture switched off, and dropped at a new time on the same person", async () => {

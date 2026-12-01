@@ -19,7 +19,7 @@ const revalidatePath = jest.fn();
 jest.mock("next/cache", () => ({ revalidatePath: (...a: unknown[]) => revalidatePath(...a) }));
 
 import { BOOKING_WORDS } from "@/lib/integrations/sm8-booking-plan";
-import { moveBookings, undoMoveBookings } from "../schedule-move";
+import { cancelBookings, moveBookings, undoCancelBookings, undoMoveBookings } from "../schedule-move";
 
 const PRESS = { orgId: "org-1", userId: "auth0|sam", staffId: "staff-sam", at: 1 };
 const one = { activity: "a-1", to: "s-2", start: "2026-11-30 13:00:00", end: "2026-11-30 15:00:00" };
@@ -77,4 +77,39 @@ it("an Undo of another kind from the engine isn't handed on, and a throw is said
   expect(await moveBookings({ bookings: [one] })).toEqual({ ok: true, said: "On its way", state: "waiting", undo: null });
   changeSchedule.mockRejectedValue(new Error("boom"));
   expect(await moveBookings({ bookings: [one] })).toEqual({ ok: false, error: BOOKING_WORDS.press.unqueued });
+});
+
+/* Cancel booking on a booking's card (Isaac, 1 December 2026) */
+describe("Cancel booking", () => {
+  const back = (a: string) => ({ do: "book" as const, staff: `s-${a}`, job: "j-1", start: "2026-11-30 07:00:00", end: "2026-11-30 09:00:00" });
+  it("takes each booking named off through the engine, telling whoever was on it, and answers with the bookings that put them back", async () => {
+    changeSchedule.mockImplementation(async (_c, _p, input: { change: { activity: string } }) => ({ ok: true, state: "sent", said: "off", undo: back(input.change.activity) }));
+    const r = await cancelBookings({ activities: ["a-1", " a-2 "] });
+    expect(r).toEqual({ ok: true, state: "sent", undo: [back("a-1"), back("a-2")] });
+    expect(changeSchedule.mock.calls.map((c) => c[2])).toEqual([
+      { change: { do: "off", activity: "a-1" }, tell: true },
+      { change: { do: "off", activity: "a-2" }, tell: true },
+    ]);
+    expect(revalidatePath).toHaveBeenCalledWith("/dashboard/schedule");
+  });
+
+  it("stops at a refusal, in the engine's words; nothing named, or too many, never reaches it", async () => {
+    changeSchedule.mockResolvedValue({ ok: false, error: BOOKING_WORDS.press.changed, status: 409 });
+    expect(await cancelBookings({ activities: ["a-1", "a-2"] })).toEqual({ ok: false, error: BOOKING_WORDS.press.changed });
+    expect(changeSchedule).toHaveBeenCalledTimes(1);
+    changeSchedule.mockClear();
+    for (const activities of [[], Array.from({ length: 13 }, () => "a"), "a-1"]) {
+      expect(await cancelBookings({ activities: activities as never })).toEqual({ ok: false, error: BOOKING_WORDS.press.unqueued });
+    }
+    expect(changeSchedule).not.toHaveBeenCalled();
+  });
+
+  it("Undo books each back as it was, and only bookings", async () => {
+    changeSchedule.mockResolvedValue({ ok: true, state: "sent", said: "on", undo: { do: "off", activity: "" } });
+    expect(await undoCancelBookings({ undo: [back("a-1")] })).toEqual({ ok: true });
+    expect(changeSchedule.mock.calls[0][2]).toEqual({ change: back("a-1"), tell: true });
+    changeSchedule.mockClear();
+    expect(await undoCancelBookings({ undo: [{ do: "off", activity: "a-1" } as never] })).toEqual({ ok: false, error: BOOKING_WORDS.press.unqueued });
+    expect(changeSchedule).not.toHaveBeenCalled();
+  });
 });

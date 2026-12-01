@@ -463,8 +463,8 @@ function PriceQuote({
           onChanged();
         }}
         onToast={onToast}
-        send={<JobQuoteSend job={job} visible version={`lines-${linesRev}`} />}
-        sendQuote={(onSent, sentAt) => <JobQuoteSend job={job} visible as="quote" look="button" sentAt={sentAt} version={`lines-${linesRev}`} onSent={onSent} />}
+        send={(frame) => <JobQuoteSend job={job} visible version={`lines-${linesRev}`} frame={frame} />}
+        sendQuote={(onSent, sentAt, frame) => <JobQuoteSend job={job} visible as="quote" sentAt={sentAt} version={`lines-${linesRev}`} onSent={onSent} frame={frame} />}
         sm8={sm8}
         onOpenPaper={onOpenPaper}
         money={financials}

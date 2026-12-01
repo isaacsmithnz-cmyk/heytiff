@@ -3435,6 +3435,8 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
    what's left under them in orange, then Send to ServiceM8 as wide as the
    rail, then Update quote and Mark accepted. Every one 36 */
 .fg .qc-dock { flex:none; display:flex; flex-direction:column; align-items:stretch; gap:8px; padding:12px 0 24px; border-top:1px solid var(--line); background:var(--white); }
+/* nothing to press and no ServiceM8 card: no foot */
+.fg .qc-dock:empty { display:none; }
 .fg .qc-pair { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0, 1fr); gap:8px; }
 /* the Design step's group (quote-design.tsx): what the job has, in grey, and
    Design it beside it once the step is passed by */
@@ -3523,14 +3525,41 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 .fg .rf-c::before { content:attr(data-c); white-space:pre; }
 .fg .qb-bar i { transition:width var(--t-roll) var(--ease); }
 @media (prefers-reduced-motion:reduce) { .fg .rf-d::before, .fg .qb-bar i { transition:none; } }
-/* THE JOB IN SERVICEM8 (layout B): a card, since it has two things to
-   press; its quote and ours as rows, a label and a figure, and its buttons
-   side by side. No underlined link */
-.fg .qc-sm8 { display:flex; flex-direction:column; gap:8px; padding:12px 16px 16px; border:1px solid var(--edge); border-radius:var(--r-card); background:var(--white); }
-.fg .qc-sm8h { display:flex; align-items:center; gap:8px; margin:0; font-size:13px; font-weight:600; line-height:18px; color:var(--q); }
-.fg .qc-sm8r { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin:0; font-size:13px; line-height:18px; color:var(--q); }
-.fg .qc-sm8r b { flex:none; font-size:14px; font-weight:600; color:var(--ink); font-variant-numeric:tabular-nums; }
-.fg .qc-sm8 > .qc-pair { margin-top:4px; }
+/* THE SERVICEM8 CARD, pinned at the quote panel's foot (Isaac, 1 December
+   2026, on 3625: "sm8 stuff should be one card", "dont use same header as
+   the job cards"): a white card, its title row plain, ServiceM8 and Details;
+   the send as it stands, then Open their PDF and Open in ServiceM8 side by
+   side. No underlined link. Its facts are in Details (quote-rail.tsx) */
+.fg .qc-sm8 { display:flex; flex-direction:column; gap:8px; padding:4px 16px 16px; border:1px solid var(--edge); border-radius:var(--r-card); background:var(--white); }
+.fg .qc-sm8h { display:flex; align-items:center; gap:8px; min-height:44px; }
+.fg .qc-sm8h h2 { flex:1; min-width:0; margin:0; font-size:16px; line-height:24px; font-weight:600; color:var(--ink); }
+.fg .qc-sm8h .pt-btn { margin-right:-8px; }
+/* Sent to ServiceM8 and its day: a green word beside a tick, where the button was */
+.fg .qc-sent { display:flex; align-items:center; gap:8px; min-height:44px; margin:0; padding:0 12px; border-radius:var(--r-button); background:var(--soft); font-size:16px; line-height:24px; font-weight:600; color:var(--green-w); }
+.fg .qc-tick, .pt-dialog .qc-tick { flex:none; width:24px; height:24px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:var(--green-w); color:var(--white); }
+.fg .qc-sent .qc-tick { width:20px; height:20px; }
+/* THE CUSTOMER'S YES, pinned over the panel (Isaac, 1 December 2026: "the
+   greens are too close. should mark accepted go elsewhere", then 1): a white
+   line, the tick and Manually accepted in the green's word value, which
+   option and the day under it, Undo on its right. Not a fill */
+.fg .qc-yes { flex:none; display:flex; align-items:center; gap:12px; margin:16px 0 0; padding:8px 8px 8px 16px; border-radius:var(--r-card); background:var(--paper); }
+.fg .qc-yes-w { flex:1; min-width:0; display:flex; flex-direction:column; }
+.fg .qc-yes-w b { font-size:16px; line-height:24px; font-weight:600; color:var(--green-w); }
+.fg .qc-yes-w span { font-size:13px; line-height:18px; color:var(--q); }
+/* Details: ServiceM8's quote and ours, and what a send puts on the job, as
+   rows, a label and a figure; then the descriptions side by side, set out
+   to read. In the dialog, outside the page's .fg */
+.pt-dialog .qc-sm8d { display:flex; flex-direction:column; gap:16px; }
+.pt-dialog .qc-dl { display:flex; flex-direction:column; border:1px solid var(--line); border-radius:var(--r-card); overflow:hidden; }
+.pt-dialog .qc-dl > * + * { border-top:1px solid var(--line); }
+.pt-dialog .qc-sm8r { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin:0; padding:12px 16px; font-size:14px; line-height:20px; color:var(--q); }
+.pt-dialog .qc-sm8r b { flex:none; max-width:50%; font-weight:600; color:var(--ink); text-align:right; font-variant-numeric:tabular-nums; }
+.pt-dialog .qc-descs { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px; }
+.pt-dialog .qc-desc { min-width:0; display:flex; flex-direction:column; gap:4px; padding:12px 16px 16px; border:1px solid var(--line); border-radius:var(--r-card); font-size:14px; line-height:20px; color:var(--ink); }
+.pt-dialog .qc-desc h3 { margin:0 0 4px; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.pt-dialog .qc-desc b { margin-top:4px; font-weight:600; }
+.pt-dialog .qc-desc p { margin:0; }
+.pt-dialog .qc-desc ul { margin:0; padding-left:16px; }
 /* the line items, the left's other view: its own scroll, the option, where
    it buys from and the Add buttons over the table, the column heads pinned
    at its top, the history at its foot; the paper fills the left */
@@ -6353,8 +6382,11 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .jpr-quote .qc-scroll { gap:24px; padding:16px 16px 24px; }
 .fg .jpr-quote .qc-dock { padding:12px 16px 24px; border-top:0; background:none; }
 .fg .jpr-quote .qc-dock .pt-btn { height:44px; font-size:16px; }
+.fg .jpr-quote .qc-sm8h .pt-btn { height:32px; font-size:14px; }
+.fg .jpr-quote .qc-yes { margin:16px 16px 0; }
 .fg .jpr-quote .qc-taken { min-height:44px; }
-.fg .jpr-quote .qc-sm8, .fg .jpr-quote .qc-added, .fg .jpr-quote .qx-panel .qc-rs, .fg .jpr-quote .qx-panel .wb2-jcsec { padding:12px 16px 16px; border:0; border-radius:var(--r-card); background:var(--paper); }
+.fg .jpr-quote .qc-sm8 { padding:4px 16px 16px; border:0; border-radius:var(--r-card); background:var(--paper); }
+.fg .jpr-quote .qc-added, .fg .jpr-quote .qx-panel .qc-rs, .fg .jpr-quote .qx-panel .wb2-jcsec { padding:12px 16px 16px; border:0; border-radius:var(--r-card); background:var(--paper); }
 .fg .jpr-quote .qx-panel .qb { margin:0 16px 12px; }
 .fg .qx-sec { display:flex; flex-direction:column; }
 .fg .qx-head { margin:0 16px 8px; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }

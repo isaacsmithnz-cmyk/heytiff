@@ -35,8 +35,16 @@ function Taken({ words, busy, onUndo }: { words: string; busy: boolean; onUndo: 
    moves to the Actions at the head of the tab: Customer accepted before
    it's next, and Update quote. Share stands over the Proposal's page. */
 
+/* ACCEPTED, THE FOOT IS THE SERVICEM8 CARD ALONE (Isaac, 1 December 2026,
+   on 3625: "manually decline, which shouldn't be an option easily if it's
+   been accepted", and the mock with Update quote in Actions): once the
+   option open is accepted, Update quote and Manually decline are in the
+   head's Actions, unless the design changed since it was sent, when Update
+   quote is the step. Send to ServiceM8 is the card's own (quote-rail.tsx
+   Sm8Card), so while it's the step the foot under the card is empty. */
+
 export type FootStep = "approve" | "send" | "accept" | "update";
-export type Moved = "accept" | "update";
+export type Moved = "accept" | "update" | "decline";
 
 export function panelFoot(a: {
   money: boolean;
@@ -57,7 +65,7 @@ export function panelFoot(a: {
   if (a.variation) return { step: a.variation.approvedAt ? "accept" : "approve", moved: [] };
   const accept = a.acceptable && !a.accepted;
   const update = a.update && !a.paper;
-  const step: FootStep | null = !a.approved ? "approve" : a.sending ? "send" : update && a.updateFirst ? "update" : accept ? "accept" : update ? "update" : null;
+  const step: FootStep | null = !a.approved ? "approve" : a.sending ? "send" : update && a.updateFirst ? "update" : accept ? "accept" : update && !a.accepted ? "update" : null;
   const moved: Moved[] = [];
   if (accept && step !== "accept") moved.push("accept");
   if (update && step !== "update") moved.push("update");
@@ -76,7 +84,7 @@ export function QuoteActions({
   why,
   asked = 0,
   onAnswer,
-  send,
+  sending,
   acceptable,
   update,
   updateFirst = false,
@@ -84,7 +92,6 @@ export function QuoteActions({
   at,
   accepted,
   asBuilt = "",
-  sent = false,
   onApprove,
   onUpdate,
   onAccept,
@@ -114,8 +121,8 @@ export function QuoteActions({
   asked?: number;
   /** to her questions, in Build */
   onAnswer?: () => void;
-  /** Send to ServiceM8, once it's approved (job-quote-send.tsx); null otherwise */
-  send: ReactNode;
+  /** Send to ServiceM8 is offered and hasn't gone: the ServiceM8 card's step */
+  sending: boolean;
   /** Mark accepted is offered: it's approved, or an option already is */
   acceptable: boolean;
   /** Update quote is offered: it's approved or accepted, and no variation is open */
@@ -129,8 +136,6 @@ export function QuoteActions({
   /** the option as it's built, in its choices' words ("16 kW, bar grilles"):
       what Customer accepted accepts, said under it; "" with no choices */
   asBuilt?: string;
-  /** it went to ServiceM8 for real: Where it's up to says so, not the foot */
-  sent?: boolean;
   onApprove: () => void;
   onUpdate: () => void;
   onAccept: () => void;
@@ -148,7 +153,7 @@ export function QuoteActions({
   onCheck?: () => void;
   onFix?: () => void;
 }) {
-  const { step } = panelFoot({ money, lines, kept, variation, approved, sending: !!send && !sent, acceptable, accepted, update, paper, updateFirst });
+  const { step } = panelFoot({ money, lines, kept, variation, approved, sending, acceptable, accepted, update, paper, updateFirst });
   const answering = step === "approve" && asked > 0 && !!onAnswer;
   const node =
     step === "approve" ? (
@@ -183,8 +188,6 @@ export function QuoteActions({
           )}
         </>
       )
-    ) : step === "send" ? (
-      send
     ) : step === "accept" ? (
       variation ? (
         variation.acceptedAt ? (
@@ -211,17 +214,18 @@ export function QuoteActions({
   if (!node) return null;
   const left = step === "approve" && !ready && why && !answering ? <StateWord tone="look">{why}</StateWord> : null;
   const decline =
-    onDecline && !variation && (step === "accept" || step === "update") ? (
+    onDecline && !variation && step === "accept" ? (
       <Button disabled={busy} onClick={onDecline}>
         Manually decline
       </Button>
     ) : null;
+  /* in the panel's foot, under the ServiceM8 card (quote-rail.tsx) */
   return (
-    <div className="qc-dock" role="group" aria-label="The next step">
+    <>
       {node}
       {decline}
       {left}
-    </div>
+    </>
   );
 }
 

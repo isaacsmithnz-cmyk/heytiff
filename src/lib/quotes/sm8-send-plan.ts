@@ -483,7 +483,21 @@ export function sendAsQuotePlan(input: {
     prices or the job's lines can move between the two). FNV-1a over its
     JSON; a check, not a secret. */
 export function planKey(plan: SendPlan): string {
-  const text = JSON.stringify(plan);
+  return hashOf(JSON.stringify(plan));
+}
+
+/** WHAT A SEND CARRIES OF THE QUOTE ITSELF: its words, its lines and its
+    total, and none of what the job in ServiceM8 decides (its status, the
+    lines that come off), which change the moment it has gone. Kept with a
+    work order's send; a quote whose content has moved on since was edited
+    after it went, and says Resend (Isaac, 1 December 2026: "resend to sm8
+    if quote edited at all"). "" for a plan that can't go. */
+export function sendContent(plan: SendPlan): string {
+  if (!plan.ok) return "";
+  return hashOf(JSON.stringify([plan.workDone, plan.jobDescription ?? null, plan.lines, plan.exGstCents]));
+}
+
+function hashOf(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);

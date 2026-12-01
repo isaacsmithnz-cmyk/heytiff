@@ -34,7 +34,8 @@ import type { JobMediaItem } from "@/lib/workboard/job-media";
 import type { Sm8Quote } from "./sm8-quote-of";
 import { QuoteLineItems, RemoveLine, groupKey, sellEachOf } from "./quote-line-items";
 import { optionsWords, twinsOf } from "@/lib/quotes/line-twins";
-import { AddedRows, ChoiceRange, InServiceM8, OptionPick, QuoteRail, QuoteTotal, WhereUpTo, signed } from "./quote-rail";
+import { AcceptedLine, AddedRows, ChoiceRange, OptionPick, QuoteRail, QuoteTotal, Sm8Card, WhereUpTo, signed } from "./quote-rail";
+import type { Sm8Parts } from "../board/job-quote-send";
 import { AltDialog, ChoiceDialog, ChoicesCard, type ChoiceAsk } from "./quote-choices";
 import { asBuiltWords, type ChoiceView } from "@/lib/quotes/choices";
 import { changingWords, pastQuote as goneToClient, priceThemWords, withoutAdded, type JobScopeRead, type ScopeAdded, type ScopeQuoted } from "@/lib/jobs/job-scope";
@@ -105,6 +106,8 @@ export type LinesView = {
   keptFits?: Record<string, string>;
   /** the option the client took, marked by a person (lines-job.ts) */
   accepted?: number[];
+  /** when it was marked accepted, and by whom; absent on an older yes */
+  acceptedMark?: { at: string; by: string } | null;
   /** changes after it was accepted, each an option of its own (lines-job.ts) */
   variations?: Variation[];
   /** a variation just started: the option to open */
@@ -256,12 +259,13 @@ export function QuoteLinesFace({
   onStage?: (stage: QuoteStage | null) => void;
   /** a few words, and the action's own Undo where it has one */
   onToast?: (message: string, undo?: () => void) => void;
-  /** what goes to ServiceM8 once an option is accepted (job-quote-send.tsx) */
-  send?: ReactNode;
+  /** what goes to ServiceM8 once an option is accepted, drawn in the
+      ServiceM8 card by `frame` (job-quote-send.tsx) */
+  send?: (frame: (parts: Sm8Parts) => ReactNode) => ReactNode;
   /** the approved quote sent to ServiceM8 as a quote, before it's accepted
-      (7.3), pinned under Approve: told when it's gone, so the progress line
-      says so, and when it went for real, so it says Sent and its day */
-  sendQuote?: (onSent: () => void, sentAt: string | null) => ReactNode;
+      (7.3), in the ServiceM8 card: told when it's gone, so the progress
+      line says so, and when it went for real, so it says Sent and its day */
+  sendQuote?: (onSent: () => void, sentAt: string | null, frame: (parts: Sm8Parts) => ReactNode) => ReactNode;
   /** who and where, for the proposal's heading */
   meta?: { title: string; client: string | null; site: string | null; jobNumber: string | null };
   /** ServiceM8's own quote on the job, in the rail's In ServiceM8 (Isaac,
@@ -481,16 +485,15 @@ export function QuoteLinesFace({
   const priceNow = priceState(price);
   const toPriceAll = priceNow.kind === "priced" ? priceNow.left : 0;
   const sentForReal = !!view?.sent && !view.sent.trial;
-  /* the customer's yes taken back from the head of the quote's tab: the
-     accept below, as it stands when Undo is pressed */
-  const acceptNow = useRef<() => Promise<void>>(async () => undefined);
+  /* the customer's yes taken back, from the line pinned over the panel */
   const yesUndoable = money && accepted.includes(at) && !(view?.variations ?? []).some((v) => v.option === at) && viewing == null;
   const stage: QuoteStage | null = !view
     ? null
     : declined
       ? { word: "Declined", settle: false }
       : accepted.length > 0
-      ? { word: "Customer accepted", settle: false, good: true }
+      ? /* said once, pinned over the panel (AcceptedLine), never again in the head */
+        { word: "", settle: false, good: true }
       : sentForReal
         ? { word: "Sent", settle: false, good: true }
         : view.approved
@@ -504,7 +507,6 @@ export function QuoteLinesFace({
                 : all.length > 0
                   ? { word: money && priceNow.kind === "priced" ? "Priced" : "Draft", settle: false }
                   : { word: "Not started", settle: false };
-  const undoable = yesUndoable && accepted.length > 0;
   /* where it's up to, and no title: the proposal's title is written to the
      customer ("Air conditioning for your apartment…"), and the head beside
      the client's name says plain facts (Isaac, 20 November 2026, bug 57) */
@@ -533,10 +535,6 @@ export function QuoteLinesFace({
       onToast?.(v.onJob.added || v.onJob.removed ? "The accepted option's parts are on the job's materials list" : "The job's materials list already has the accepted option's parts");
     }
   };
-
-  useEffect(() => {
-    acceptNow.current = accept;
-  });
 
   /* what ServiceM8's answer to a press says: gone, on its way, or a trial */
   const sm8Answer = (r: MakeWorkOrderAnswer, status: "Unsuccessful" | "Quote"): boolean => {
@@ -1073,7 +1071,21 @@ export function QuoteLinesFace({
   /* the approved quote to ServiceM8, pinned under Approve, while nobody has
      accepted it; once it went for real, Sent and its day */
   const sentAt = sentForReal ? (view?.sent?.at ?? null) : null;
-  const toSm8 = money && accepted.length === 0 && view?.approved && !variation ? (sendQuote?.(reload, sentAt) ?? null) : null;
+  /* the ServiceM8 card at the panel's foot (quote-rail.tsx Sm8Card): the
+     approved quote's send as a quote until an option is accepted, then the
+     accepted one's as a work order; a variation sends its own lines */
+  const sm8Frame = ({ slot, details }: Sm8Parts) => (
+    <Sm8Card
+      sm8={sm8}
+      href={sm8JobUrl(job)}
+      ours={sentAt ? { at: sentAt, value: money && options === 1 && o ? `${cents2(o.build.incGstCents)} inc GST` : null } : null}
+      onOpenPaper={onOpenPaper}
+      slot={slot}
+      details={details}
+    />
+  );
+  const quoteSend = money && accepted.length === 0 && view?.approved && !variation && sendQuote;
+  const sm8Card = money && accepted.length > 0 && !variation && send ? send(sm8Frame) : quoteSend ? quoteSend(reload, sentAt, sm8Frame) : sm8Frame({ slot: null, details: null });
 
   /* the quote's buttons, pinned at the rail's foot: the paper, and the next
      step. Approve quote is the main one (layout B) */
@@ -1098,7 +1110,7 @@ export function QuoteLinesFace({
           kept: !!shown,
           variation,
           approved: view?.approved ?? false,
-          sending: !!toSm8 && !sentAt,
+          sending: !!quoteSend && !sentAt,
           acceptable,
           accepted: accepted.includes(at),
           update: updateOffered,
@@ -1106,7 +1118,11 @@ export function QuoteLinesFace({
           updateFirst: designSince,
         }).moved
       : [];
-  const movedLabel: Record<Moved, string> = { accept: acceptWords, update: "Update quote" };
+  /* the owner's Manually decline, once it's gone to the customer and while ServiceM8 has it as a Quote */
+  const declinable = !!view?.owner && money && !!view.sm8Job && !variation && !shown && !declined && quoteNow && (sentForReal || accepted.length > 0);
+  /* accepted, it's in the head's Actions with Update quote, not at the foot */
+  const movedAll: Moved[] = declinable && accepted.includes(at) ? [...moved, "decline"] : moved;
+  const movedLabel: Record<Moved, string> = { accept: acceptWords, update: "Update quote", decline: "Manually decline" };
   /* Customer accepted, from the head, says what it accepts where the option has choices */
   const movedHint: Partial<Record<Moved, string>> = asBuilt ? { accept: `As built: ${asBuilt}` } : {};
   const moveAct = useRef<(key: string) => void>(() => undefined);
@@ -1114,20 +1130,21 @@ export function QuoteLinesFace({
     moveAct.current = (key) => {
       if (key === "accept") void (declined ? reopen(true) : accept());
       if (key === "update") setUpdating("");
+      if (key === "decline") setDeclining(true);
     };
   });
 
   /* where it's up to, and no title: the proposal's title is written to the
      customer ("Air conditioning for your apartment…"), and the head beside
      the client's name says plain facts (Isaac, 20 November 2026, bug 57) */
-  const stageKey = stage ? `${stage.word}|${stage.settle}|${undoable}|${moved.join(",")}|${acceptWords}|${asBuilt}` : "";
+  const stageKey = stage ? `${stage.word}|${stage.settle}|${movedAll.join(",")}|${acceptWords}|${asBuilt}` : "";
   const tellStage = useEffectEvent(() =>
     onStage?.(
       stage
         ? {
             ...stage,
-            undo: undoable ? () => void acceptNow.current() : null,
-            actions: moved.map((k) => ({ key: k, label: movedLabel[k], ...(movedHint[k] ? { hint: movedHint[k] } : {}) })),
+            undo: null,
+            actions: movedAll.map((k) => ({ key: k, label: movedLabel[k], ...(movedHint[k] ? { hint: movedHint[k] } : {}) })),
             act: (key) => moveAct.current(key),
           }
         : null,
@@ -1203,7 +1220,7 @@ export function QuoteLinesFace({
               }
             : undefined
         }
-        send={toSm8}
+        sending={!!quoteSend && !sentAt}
         /* the client can say yes once it's approved, or on another option */
         acceptable={acceptable}
         update={updateOffered}
@@ -1212,14 +1229,11 @@ export function QuoteLinesFace({
         at={at}
         accepted={accepted.includes(at)}
         asBuilt={asBuilt}
-        sent={!!sentAt}
         onApprove={() => void (variation ? markVariation("variation-approve", variation.option, true) : act({ op: "approve" }))}
         onUpdate={() => setUpdating("")}
         onAccept={() => void (variation ? markVariation("variation-accept", variation.option, !variation.acceptedAt) : declined ? reopen(true) : accept())}
         /* the owner's, once it's gone to the customer and while ServiceM8 has it as a Quote */
-        onDecline={
-          view?.owner && money && view.sm8Job && !variation && !shown && !declined && quoteNow && (sentForReal || accepted.length > 0) ? () => setDeclining(true) : undefined
-        }
+        onDecline={declinable ? () => setDeclining(true) : undefined}
         review={rstep}
         checking={checking}
         walk={walkCard}
@@ -1435,12 +1449,22 @@ export function QuoteLinesFace({
         {/* the panel stands beside Build, Breakdown and the Proposal (Isaac,
             21 November 2026, "Build all three" to the mock) */}
         <QuoteRail
+          yes={
+            money && accepted.length > 0 && !variation && !declined ? (
+              <AcceptedLine
+                option={options > 1 ? `Option ${(accepted[0] ?? 0) + 1}` : null}
+                at={view?.acceptedMark?.at ?? null}
+                busy={busy}
+                onUndo={yesUndoable && !shown ? () => void accept() : undefined}
+              />
+            ) : null
+          }
           proposal={proposalRows}
           progress={
             <WhereUpTo
               steps={steps}
-              /* the customer's yes is said once, here, with Undo beside it, not again at the foot */
-              onUndoAccepted={money && !variation && !shown && accepted.includes(at) ? () => void accept() : undefined}
+              /* the customer's yes is said once, pinned over the panel */
+              said={money && accepted.length > 0 && !variation && !declined}
               /* declined in ServiceM8: Status · Declined, and the owner's Undo */
               declined={declined ? { onUndo: view?.owner && money && view.sm8Job ? () => void reopen(false) : undefined } : undefined}
               busy={busy}
@@ -1459,7 +1483,8 @@ export function QuoteLinesFace({
             ) : null
           }
           design={
-            designs && design ? (
+            /* nothing drawn and the customer's said yes: the empty Design step is put away */
+            designs && design && !(accepted.length > 0 && designs.length === 0) ? (
               <QuoteDesign job={job} designs={designs} state={design} busy={busy} onSkip={(skip) => void act({ op: "design", skip })} />
             ) : null
           }
@@ -1476,17 +1501,9 @@ export function QuoteLinesFace({
                   onSend={() => sendVariation(variation.option)}
                 />
               )}
-              {money && accepted.length > 0 && !variation && send}
             </>
           }
-          sm8={
-            <InServiceM8
-              sm8={sm8}
-              href={sm8JobUrl(job)}
-              ours={sentAt ? { at: sentAt, value: money && options === 1 && o ? `${cents2(o.build.incGstCents)} inc GST` : null } : null}
-              onOpenPaper={onOpenPaper}
-            />
-          }
+          sm8={sm8Card}
         />
       </div>
     </>

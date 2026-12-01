@@ -7,6 +7,7 @@ import {
   linesDraft,
   optionNames,
   toggleAccepted,
+  withWorkOrderSent,
   withApproval,
   withCompared,
   withLoading,
@@ -77,7 +78,7 @@ export async function readByHand(orgId: string, cardId: string): Promise<ByHand>
 }
 
 /** Marks option `i` of a switched quote accepted, or takes the mark off. */
-export const markAccepted = (orgId: string, cardId: string, i: number, by: string) => changeByHand(orgId, cardId, by, (b) => toggleAccepted(b, i));
+export const markAccepted = (orgId: string, cardId: string, i: number, by: string) => changeByHand(orgId, cardId, by, (b) => toggleAccepted(b, i, by, new Date().toISOString()));
 /** Names option `i`; blank takes the name off. */
 export const nameOption = (orgId: string, cardId: string, i: number, name: unknown, by: string) => changeByHand(orgId, cardId, by, (b) => withName(b, i, name));
 /** A unit kept beside a line's compare (10.2), by its book code. */
@@ -188,6 +189,10 @@ export async function startVersion(orgId: string, cardId: string, what: string, 
 
 /** The approved quote sent to ServiceM8 as a quote (7.3), or tried in a trial run. */
 export const markSent = (orgId: string, cardId: string, by: string, trial: boolean) => changeByHand(orgId, cardId, by, (b) => withSent(b, by, new Date().toISOString(), trial));
+
+/** The accepted quote sent to ServiceM8 as a work order, with what it carried. */
+export const markWorkOrderSent = (orgId: string, cardId: string, by: string, content: string) =>
+  changeByHand(orgId, cardId, by, (b) => withWorkOrderSent(b, by, new Date().toISOString(), content));
 
 /** A variation approved to go, or accepted by the client; again takes it off. */
 export const markVariation = (orgId: string, cardId: string, option: number, mark: "approvedAt" | "acceptedAt", by: string) =>

@@ -70,7 +70,8 @@ export function JobDocHead({
           <Fade>{[site, what].filter(Boolean).join(", ")}</Fade>
         </span>
       </div>
-      {stage && (
+      {/* an accepted quote says it over its panel, not here: no word, no stage */}
+      {stage && stage.word && (
         <span className="jd-stage">
           <StateWord tone={stage.tone}>{stage.word}</StateWord>
           {stage.undo && (

@@ -752,6 +752,18 @@ the fourth on the customer's messages, below).
   rolls as a page opens, and under reduced motion each is simply there. What
   lands in Tiff's conversation after the page opened eases in on `--t-move`
   ("Things should transition in smoothly even messages").
+- **The customer's yes is pinned over the quote's panel** (`.qc-yes`,
+  `quote-rail.tsx` AcceptedLine), a white line with a green tick disc beside
+  Manually accepted in the green's word value, which option and the day under
+  it, and Undo: said once, never again in Where it's up to or the head. It was
+  a green fill at the panel's foot in the mock, until "the greens are too
+  close. should mark accepted go elsewhere" (1 December 2026, on 3625), then 1.
+- **Everything ServiceM8 is one card at the panel's foot** (`.qc-sm8`,
+  Sm8Card): its title row plain, not the job cards' head ("dont use same header
+  as the job cards"); Send to ServiceM8 always there in 25b's green, Sent to
+  ServiceM8 and its day once pressed, and Resend under an orange line once the
+  quote changed after it went; the rest in Details ("pop up for remianing
+  info"). Accepted, Update quote and Manually decline are in the head's Actions.
 
 #### On a letter
 

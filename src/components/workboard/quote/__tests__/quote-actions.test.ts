@@ -33,8 +33,10 @@ describe("panelFoot", () => {
     expect(panelFoot({ ...base, approved: true, acceptable: true, update: true })).toEqual({ step: "accept", moved: ["update"] });
   });
 
-  it("is Update quote once the customer accepted", () => {
-    expect(panelFoot({ ...base, approved: true, acceptable: true, accepted: true, update: true })).toEqual({ step: "update", moved: [] });
+  /* the foot is the ServiceM8 card alone (Isaac, 1 December 2026, on 3625) */
+  it("moves Update quote to the head's Actions once the customer accepted, unless the design changed since it was sent", () => {
+    expect(panelFoot({ ...base, approved: true, acceptable: true, accepted: true, update: true })).toEqual({ step: null, moved: ["update"] });
+    expect(panelFoot({ ...base, approved: true, acceptable: true, accepted: true, update: true, updateFirst: true })).toEqual({ step: "update", moved: [] });
   });
 
   it("offers no Update quote over the Proposal, as before", () => {

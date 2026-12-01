@@ -1,55 +1,66 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/parts/button";
 import { StateWord } from "@/components/parts/state";
+import { Icon } from "@/components/shell/icon";
 import { auDayOf, fmtAuWeekdayDayMonth } from "@/lib/au-dates";
 import { quoteSendOffered, sendQuoteToSm8, sendVariationToSm8, type QuoteSendAnswer, type VariationSendAnswer } from "@/app/actions/quote-sm8";
 import { fmtAud } from "@/lib/workboard/project-money";
 import { NONE_ACCEPTED, NOT_APPROVED, type SendPlan } from "@/lib/quotes/sm8-send-plan";
 
-/* WHAT GOES TO SERVICEM8, on the job card's Quote section once an option
-   is accepted (Isaac, 2026-10-05: "copy the scope and line items to service
-   mate so that we can see the basic version of the accepted quote in
-   service mate correctly"). Exactly what one press would send — the job
+/* WHAT GOES TO SERVICEM8, in the quote panel's ServiceM8 card (Isaac,
+   2026-10-05: "copy the scope and line items to service mate so that we can
+   see the basic version of the accepted quote in service mate correctly").
+   Exactly what one press would send, read before anything is sent: the job
    made a Work Order, its invoice description, its lines and the lines that
-   come off — shown before anything is sent, then sent with one press
-   where the owner has Accepted quotes on. A trial run says nothing went.
-   Only to someone with money access; the route says no to anyone else, and
-   then nothing shows. */
+   come off, all in the card's Details; then sent with one press where the
+   owner has Accepted quotes on. A trial run says nothing went. Only to
+   someone with money access; the route says no to anyone else, and then
+   nothing shows. */
 
 const ROUTE = "/api/workboard/quote-send";
 
-type Answer = { ok: true; plan: SendPlan; editDate: string | null; key: string } | { ok: false; reason: string };
+/** the work order's last send, from the route: its day, and whether the
+    quote has changed since (sendContent) */
+type Went = { at: string; changed: boolean };
+type Answer = { ok: true; plan: SendPlan; editDate: string | null; key: string; sent?: Went | null } | { ok: false; reason: string };
 /** `at`: the quote's version it was read for. */
-type Seen = { plan: SendPlan; editDate: string | null; key: string; at: string | null | undefined };
+type Seen = { plan: SendPlan; editDate: string | null; key: string; sent: Went | null; at: string | null | undefined };
+
+/** The ServiceM8 card's two parts (quote-rail.tsx Sm8Card): the send as it
+    stands, and what a press sends, for Details. */
+export type Sm8Parts = { slot: ReactNode; details: ReactNode };
 
 const qtyWords = (n: number) => String(Math.round(n * 100) / 100);
+const day = (at: string) => fmtAuWeekdayDayMonth(auDayOf(at));
 
-/** `as`: "quote" sends the approved quote as a quote, before it's accepted
-    (slice 7.3): its scope as the job's description, the job left a Quote.
-    `look`: "button" is the quote page's pinned Send to ServiceM8 (layout B,
-    Isaac, 21 October 2026), the main button alone under Approve, with what
-    the send said under it and, once it went (`sentAt`), Sent to ServiceM8
-    and its day; the paper it sends is Preview quote's. The same read, the
-    same press, the same key. */
+/** THE SEND, IN THE SERVICEM8 CARD (Isaac, 1 December 2026: "send to sm8
+    button which is always on display/sent to sm8 (date) if pressed, resend
+    to sm8 if quote edited at all. pop up for remianing info"). `as`:
+    "accepted" sends the accepted quote as a work order; "quote" the
+    approved one as a quote, before it's accepted (slice 7.3), its scope as
+    the job's description, the job left a Quote. The card's slot is Send in
+    ServiceM8's green (rule 25b), then Sent to ServiceM8 and its day, or,
+    with the quote changed since it went, that said in orange over Resend
+    to ServiceM8; Details has the rest. `frame` draws the card. */
 export function JobQuoteSend({
   job,
   visible,
   version,
   as = "accepted",
   onSent,
-  look = "section",
   sentAt = null,
+  frame,
 }: {
   job: string;
   visible: boolean;
   version?: string | null;
   as?: "accepted" | "quote";
   onSent?: () => void;
-  look?: "section" | "button";
-  /** when it went to ServiceM8 for real, for the button's Sent */
+  /** sent as a quote, when it went for real (the quote's own record) */
   sentAt?: string | null;
+  frame: (parts: Sm8Parts) => ReactNode;
 }) {
   const asQuote = as === "quote";
   const [seen, setSeen] = useState<Seen | null | undefined>(undefined);
@@ -71,7 +82,7 @@ export function JobQuoteSend({
     let live = true;
     fetch(`${ROUTE}?job=${encodeURIComponent(job)}${asQuote ? "&as=quote" : ""}`)
       .then((r) => r.json() as Promise<Answer>)
-      .then((a) => live && setSeen(a.ok ? { plan: a.plan, editDate: a.editDate, key: a.key, at: version } : null))
+      .then((a) => live && setSeen(a.ok ? { plan: a.plan, editDate: a.editDate, key: a.key, sent: a.sent ?? null, at: version } : null))
       .catch(() => live && setSeen(null));
     quoteSendOffered()
       .then((o) => live && setOffer(o))
@@ -95,76 +106,111 @@ export function JobQuoteSend({
   };
 
   const plan = seen?.plan;
+  /* nothing to send yet: no option accepted, or not approved */
+  const live = plan && (plan.ok || (plan.why !== NONE_ACCEPTED && plan.why !== NOT_APPROVED)) ? plan : null;
+  const went: Went | null = asQuote ? (sentAt ? { at: sentAt, changed: false } : null) : (seen?.sent ?? null);
   /* gone: its day, unless the press that sent it said something went wrong,
      which stays with the button to press again */
   const troubled = !!answer && (!answer.ok || answer.failed.length > 0);
-  if (look === "button" && sentAt && !troubled) return <StateWord tone="good">{`Sent to ServiceM8, ${fmtAuWeekdayDayMonth(auDayOf(sentAt))}`}</StateWord>;
-  if (!plan || (!plan.ok && (plan.why === NONE_ACCEPTED || plan.why === NOT_APPROVED))) return null;
-
-  if (look === "button") {
-    if (!plan.ok) return <StateWord tone="look">{plan.why}</StateWord>;
-    if (!offer.offered) return offer.held ? <StateWord tone="look">{offer.held}</StateWord> : null;
-    return (
+  const slot: ReactNode =
+    went && !went.changed && !troubled ? (
+      <p className="qc-sent">
+        <i className="qc-tick" aria-hidden="true">
+          <Icon name="check" size={12} />
+        </i>
+        {`Sent to ServiceM8, ${day(went.at)}`}
+      </p>
+    ) : !live ? null : !live.ok ? (
+      <StateWord tone="look">{live.why}</StateWord>
+    ) : !offer.offered ? (
+      offer.held ? <StateWord tone="look">{offer.held}</StateWord> : null
+    ) : (
       <>
-        {/* in ServiceM8's green, as every button that goes to ServiceM8 (rule 31) */}
+        {went?.changed && <StateWord tone="look">{`The quote changed after it went, ${day(went.at)}`}</StateWord>}
         <Button kind="sm8" disabled={sending || !fresh} onClick={() => void send()}>
-          {sending ? "Sending" : offer.trial ? "Trial send to ServiceM8" : "Send to ServiceM8"}
+          {sending
+            ? "Sending"
+            : offer.trial
+              ? "Trial send to ServiceM8"
+              : went
+                ? "Resend to ServiceM8"
+                : asQuote
+                  ? "Send to ServiceM8 as a quote"
+                  : "Send to ServiceM8 as a work order"}
         </Button>
         {answer && <SendResult answer={answer} />}
       </>
     );
-  }
+  return frame({ slot, details: live?.ok ? <SendDetails plan={live} asQuote={asQuote} /> : null });
+}
 
-  if (!plan.ok) {
-    return (
-      <section className="wb2-jcsec" aria-label="To ServiceM8">
-        <div className="wb2-jcdhead">
-          <b>To ServiceM8</b>
-          <em>Can&rsquo;t go yet</em>
-        </div>
-        <p className="wb2-shtext">{plan.why}</p>
-      </section>
-    );
-  }
-
+/** WHAT ONE PRESS SENDS, in the card's Details: what the job becomes, its
+    lines and their total, what comes off, then the descriptions side by
+    side, their headings bold and their dashes as bullets. */
+function SendDetails({ plan, asQuote }: { plan: Extract<SendPlan, { ok: true }>; asQuote: boolean }) {
   return (
-    <section className="wb2-jcsec" aria-label="To ServiceM8">
-      <div className="wb2-jcdhead">
-        <b>To ServiceM8</b>
-        <em>{asQuote ? (plan.status ? "Goes back to a Quote" : "Stays a Quote") : plan.status ? "Becomes a Work Order" : "Its Work Order, updated"}</em>
+    <>
+      <div className="qc-dl">
+        <p className="qc-sm8r">
+          <span>Becomes</span>
+          <b>{asQuote ? (plan.status ? "A Quote again" : "Stays a Quote") : plan.status ? "A Work Order" : "Its Work Order, updated"}</b>
+        </p>
+        {plan.lines.map((l, i) => (
+          <p className="qc-sm8r" key={`l-${i}`}>
+            <span>{`${l.name}, ${qtyWords(l.quantity)} × ${fmtAud(Math.round(l.unitPriceCents))}`}</span>
+            <b>{fmtAud(Math.round(l.quantity * l.unitPriceCents))}</b>
+          </p>
+        ))}
+        <p className="qc-sm8r">
+          <span>Ex GST</span>
+          <b>{fmtAud(plan.exGstCents)}</b>
+        </p>
+        {plan.remove.length > 0 && (
+          <p className="qc-sm8r">
+            <span>Comes off the job</span>
+            <b>{plan.remove.map((r) => r.name || "a line").join(", ")}</b>
+          </p>
+        )}
       </div>
-      <div className="wb2-mline">
-        <b>{asQuote ? "Quote description" : "Invoice description"}</b>
-        <em className="wb2-jcread">{plan.workDone}</em>
+      <div className="qc-descs">
+        <Described heading={asQuote ? "Quote description" : "Invoice description"} text={plan.workDone} />
+        {plan.jobDescription != null && <Described heading="Job description" text={plan.jobDescription} />}
       </div>
-      {plan.jobDescription != null && (
-        <div className="wb2-mline">
-          <b>Job description</b>
-          <em className="wb2-jcread">{plan.jobDescription}</em>
-        </div>
-      )}
-      {plan.lines.map((l, i) => (
-        <div className="wb2-mline" key={`l-${i}`}>
-          <b>{l.name}</b>
-          <em>{`${qtyWords(l.quantity)} × ${fmtAud(Math.round(l.unitPriceCents))}`}</em>
-          <span>{fmtAud(Math.round(l.quantity * l.unitPriceCents))}</span>
-        </div>
-      ))}
-      <div className="wb2-mline total">
-        <b>Ex GST</b>
-        <span>{fmtAud(plan.exGstCents)}</span>
-      </div>
-      {plan.remove.length > 0 && (
-        <p className="wb2-shtext">{`Comes off the job: ${plan.remove.map((r) => r.name || "a line").join(", ")}`}</p>
-      )}
-      {answer && <SendResult answer={answer} />}
-      {offer.offered && (
-        <div className="wb2-jqacts">
-          <button type="button" className="pbtn primary" disabled={sending || !fresh} onClick={() => void send()}>
-            {sending ? "Sending" : offer.trial ? "Trial send to ServiceM8" : asQuote ? "Send to ServiceM8 as a quote" : "Send to ServiceM8 as a work order"}
-          </button>
-        </div>
-      )}
+    </>
+  );
+}
+
+/** A description as ServiceM8 will hold it, set out to read: its first line
+    and any line ending in a colon bold, a line starting "- " a bullet. */
+function Described({ heading, text }: { heading: string; text: string }) {
+  const blocks: ReactNode[] = [];
+  let bullets: string[] = [];
+  const flush = () => {
+    if (bullets.length)
+      blocks.push(
+        <ul key={`u-${blocks.length}`}>
+          {bullets.map((b, i) => (
+            <li key={i}>{b}</li>
+          ))}
+        </ul>
+      );
+    bullets = [];
+  };
+  text
+    .split("\n")
+    .map((l) => l.trim())
+    .forEach((l, i) => {
+      if (!l) return flush();
+      const dash = /^[-•]\s+/.exec(l);
+      if (dash) return void bullets.push(l.slice(dash[0].length));
+      flush();
+      blocks.push(i === 0 || l.endsWith(":") ? <b key={`h-${i}`}>{l}</b> : <p key={`p-${i}`}>{l}</p>);
+    });
+  flush();
+  return (
+    <section className="qc-desc" aria-label={heading}>
+      <h3>{heading}</h3>
+      {blocks}
     </section>
   );
 }

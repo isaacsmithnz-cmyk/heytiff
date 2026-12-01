@@ -135,6 +135,8 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     /* each unit's cooling kW off its maker's pack, for the proposal's unit table */
     coolKw,
     accepted: byHand.accepted,
+    /* when it was marked accepted, for the panel's Manually accepted line */
+    acceptedMark: byHand.acceptedMark ?? null,
     optionNames: byHand.names,
     loading: byHand.loading,
     supplier: byHand.supplier,

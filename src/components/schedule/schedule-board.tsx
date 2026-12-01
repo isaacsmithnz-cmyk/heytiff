@@ -17,6 +17,7 @@ import { mintPressId } from "@/lib/workboard/press-id";
 import { wordsMatch } from "@/lib/workboard/work-search";
 import { bookJobIn, readBookInContext, takeBackBooking } from "@/app/actions/booking-sm8";
 import { loadSchedulePanel } from "@/app/actions/schedule-panel";
+import { jobStarred, starJob } from "@/app/actions/job-stars";
 import type { TeamDay } from "@/lib/schedule/month-team";
 import { Loading } from "@/components/parts/states";
 import { BOOKING_LENGTHS_MIN } from "@/lib/integrations/sm8-booking-plan";
@@ -276,9 +277,32 @@ export function DayBooking({
    booking clicked"): the job's number in its colour and the client, the
    kind and the suburb; the hours and where it's up to; who's on it; the
    street; what the job is; the way into the job; and Move, where it may
-   be moved. */
+   be moved. And your star on the job, as the job page's Actions has it
+   (bug 154, Isaac, 30 November 2026: "put star optin on job card pop up
+   when you click it"): read as it opens, Star or Starred, a press turning
+   it over, and back as it was if that didn't take, the shell's toast saying
+   so as the job page's does. */
 function BookingPop({ blk, who, side, top, onClose, onMove }: { blk: DayBlock; who: string; side: "left" | "right"; top: number; onClose: () => void; onMove?: () => void }) {
   const state = blk.state ? STATE_WORD[blk.state] : null;
+  const [starred, setStarred] = useState<boolean | null>(null);
+  const host = useContext(WindowsContext);
+  useEffect(() => {
+    let live = true;
+    void jobStarred(blk.jobUuid).then((on) => live && setStarred(on), () => live && setStarred(false));
+    return () => {
+      live = false;
+    };
+  }, [blk.jobUuid]);
+  const star = async () => {
+    if (starred === null) return;
+    const on = !starred;
+    setStarred(on);
+    const r = await starJob(blk.jobUuid, on).catch(() => ({ ok: false as const, error: on ? "That didn't star. Try it again." : "That didn't unstar. Try it again." }));
+    if (!r.ok) {
+      setStarred(!on);
+      host?.toast(r.error);
+    } else host?.toast(on ? "Added to Starred" : "Removed from Starred");
+  };
   const where = [blk.street, blk.suburb].filter(Boolean).join(", ");
   const kind = [blk.kind, blk.suburb].filter(Boolean).join(", ");
   return (
@@ -312,6 +336,9 @@ function BookingPop({ blk, who, side, top, onClose, onMove }: { blk: DayBlock; w
             Move
           </Button>
         ) : null}
+        <Button kind="second" size={32} icon="star" aria-pressed={!!starred} disabled={starred === null} onClick={() => void star()}>
+          {starred ? "Starred" : "Star"}
+        </Button>
       </div>
     </div>
   );

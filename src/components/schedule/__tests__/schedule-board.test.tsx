@@ -18,6 +18,9 @@ const readBookInContext = jest.fn();
 jest.mock("@/app/actions/booking-sm8", () => ({ bookJobIn: (...a: unknown[]) => bookJobIn(...a), readBookInContext: (...a: unknown[]) => readBookInContext(...a), takeBackBooking: jest.fn() }));
 const loadSchedulePanel = jest.fn();
 jest.mock("@/app/actions/schedule-panel", () => ({ loadSchedulePanel: () => loadSchedulePanel() }));
+/* your star on a job, from the pop-up (bug 154) */
+const starJob = jest.fn(async (_job: string, on: boolean) => ({ ok: true as const, starred: on }));
+jest.mock("@/app/actions/job-stars", () => ({ jobStarred: async () => false, starJob: (job: string, on: boolean) => starJob(job, on) }));
 jest.mock("@/components/making/regular-days-off-form", () => ({ RegularDaysOffForm: () => null }));
 const placeScheduleBlock = jest.fn();
 const unplaceScheduleBlock = jest.fn();
@@ -373,6 +376,12 @@ describe("the Day as a calendar", () => {
     expect(pop).toHaveTextContent("8 Dolor Ave, Sampleton");
     expect(pop).toHaveTextContent("Ducted system, five zones");
     expect(within(pop).getByRole("link", { name: "Open job" })).toHaveAttribute("href", expect.stringContaining("j-3517"));
+    /* your star on the job, as the job page's Actions has it (bug 154) */
+    const star = await within(pop).findByRole("button", { name: "Star" });
+    await waitFor(() => expect(star).toBeEnabled());
+    await userEvent.click(star);
+    expect(starJob).toHaveBeenCalledWith("j-3517", true);
+    expect(await within(pop).findByRole("button", { name: "Starred" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "3517 Fake Homes" })).toBeNull();
   });

@@ -1,7 +1,7 @@
 /* Tiff, told what to change: "make the heel 400", "piece 2 745 deep", "14 inch spigot on the back".
    Read with fixed rules, no model call. Framework free: the same file is copied into the phone app. */
 import {
-  END_NAMES,
+  endName,
   INCH,
   addSpig,
   change,
@@ -14,11 +14,13 @@ import {
   linkedH,
   newPiece,
   renumber,
+  sideTag,
   spSize,
+  vanesTxt,
   txt,
   val,
 } from "./rules";
-import type { End, EndKey, Face, Piece, Tag } from "./types";
+import type { End, EndKey, Face, Piece, Tag, Vanes } from "./types";
 
 export type Told = {
   pieces: Piece[];
@@ -39,7 +41,7 @@ export function told(input: Piece[], text: string, current: number): Told {
   const said: string[] = [];
   let pi = Math.min(Math.max(current, 0), Math.max(pieces.length - 1, 0));
 
-  const am = t.match(/add (?:a |an )?(straight duct|plenum box|return box|radius heel elbow|transition|offset)/);
+  const am = t.match(/add (?:a |an )?(straight duct|plenum box|return box|radius heel elbow|square bend|transition|offset)/);
   if (am) {
     const pc = newPiece(am[1], pieces.length + 1);
     if (pc) {
@@ -57,7 +59,7 @@ export function told(input: Piece[], text: string, current: number): Told {
   if (pm && pieces[Number(pm[1]) - 1]) pi = Number(pm[1]) - 1;
   else if (noteM || nameM) {
     /* the piece on screen */
-  } else if (/elbow/.test(pick)) {
+  } else if (/elbow|\bbend\b/.test(pick)) {
     const i = pieces.findIndex((p) => p.kind === "elbow");
     if (i >= 0) pi = i;
   } else if (/return/.test(pick)) {
@@ -135,7 +137,23 @@ export function told(input: Piece[], text: string, current: number): Told {
             : ""),
     );
   } else if (!nm && !note) {
-    if (pc.kind === "elbow") {
+    if (pc.kind === "own") {
+      set("D", num(/(\d{2,4})\s*(?:mm)?\s*deep|(?:deep|depth)\D{0,12}(\d{2,4})/));
+      /* "side 2 450": a side by its number; the last closes the shape and isn't given */
+      for (const m of t.matchAll(/side\s*(\d{1,2})\D{0,8}?(\d{2,4})\b(?!\s*(?:deep|high))/g)) {
+        const i = Number(m[1]) - 1;
+        if (i >= 0 && i < pc.p.pts.length) set(sideTag(i), Number(m[2]));
+      }
+    } else if (pc.kind === "elbow") {
+      if (pc.vanes) {
+        const vm = t.match(/\b(single|double)[- ]?blade|\bno (?:turning )?vanes|\bvanes?\W{0,3}(single|double|none)/);
+        if (vm) {
+          const w = vm[1] || vm[2];
+          const nv: Vanes = w === "single" ? "Single blade" : w === "double" ? "Double blade" : "None";
+          if (nv !== pc.vanes) said.push(`${vanesTxt(pc.vanes).toLowerCase()} → ${vanesTxt(nv).toLowerCase()}`);
+          pc.vanes = nv;
+        }
+      }
       set("R", num(/(?:heel|radius)\D{0,12}(\d{2,4})/));
       set("W", num(/wid(?:th|e)\D{0,12}(\d{2,4})/));
       set("L", num(/(?:length|long)\D{0,12}(\d{2,4})/));
@@ -210,11 +228,11 @@ export function told(input: Piece[], text: string, current: number): Told {
     const w = em[2];
     const nv: End =
       w === "tdf" ? "TDF" : w === "raw" ? "Raw" : w === "closed" ? "Closed" : w.startsWith("turnout") ? "Turnout" : w.startsWith("turn") ? "Turn-in" : w.startsWith("slide") ? "Slide" : "Swage";
-    if (!(pc.kind === "elbow" && !(k in pc.ends))) {
+    if (!(pc.kind === "elbow" && !(k in pc.ends)) && !(pc.kind === "own" && k !== "front" && k !== "back")) {
       const was = pc.ends[k] ? endTxt(pc, k) : "Closed";
       pc.ends[k] = nv;
       if (nv === "Turnout" || nv === "Turn-in") pc.turn[k] = Number(em[3]) || pc.turn[k] || (nv === "Turnout" ? 20 : 15);
-      said.push(`${END_NAMES[k].toLowerCase()} ${was.toLowerCase()} → ${endTxt(pc, k).toLowerCase()}`);
+      said.push(`${endName(k).toLowerCase()} ${was.toLowerCase()} → ${endTxt(pc, k).toLowerCase()}`);
     }
   }
 

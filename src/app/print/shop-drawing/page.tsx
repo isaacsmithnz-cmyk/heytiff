@@ -42,7 +42,10 @@ export default async function PrintShopDrawingPage({ searchParams }: { searchPar
     <main className="sdp-doc">
       {drawing.pieces.map((pc, i) => {
         const o = viewOpts(pc, { fs: 13, dd: 20, margin: [38, 44, 38, 44] });
-        const strip = rows(pc).filter((r) => !r.add && r.k !== "name" && r.k !== "note").slice(0, 7);
+        /* a piece drawn by hand has a row for every face: on paper, only those open */
+        const strip = rows(pc)
+          .filter((r) => !r.add && r.k !== "name" && r.k !== "note" && !(pc.kind === "own" && r.k.startsWith("end:") && r.s.startsWith("Closed")))
+          .slice(0, 7);
         const insOn = pc.ins.at !== "none" && pc.ins.mm > 0;
         return (
           <section className="sdp-page" key={i}>

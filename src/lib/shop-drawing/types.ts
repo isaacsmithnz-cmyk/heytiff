@@ -1,25 +1,34 @@
 /* A shop drawing: the pieces of sheetmetal drawn from a site sketch, kept on a job.
    Plain data, framework free: the same file is copied into the phone app. */
 
-export type Kind = "elbow" | "box";
+export type Kind = "elbow" | "box" | "own";
 
 /** How an open end joins, in the terms page's words. */
 export type End = "TDF" | "Raw" | "Turnout" | "Turn-in" | "Slide" | "Swage" | "Closed";
-export type EndKey = "bottom" | "side" | "front" | "back" | "left" | "right" | "top";
+/** An own piece's sides are e0, e1, … in the order they were drawn, side n from corner n to the next. */
+export type Side = `e${number}`;
+export type EndKey = "bottom" | "side" | "front" | "back" | "left" | "right" | "top" | Side;
 export type Face = "back" | "front" | "top" | "left" | "right";
 
 /** Elbow: W across both ends, L along the bottom, H up the side, R the heel. A and B are its square throat, the
     corner between the two ends, across and up: the bottom end's opening is L − A, the side end's H − B. A throat
     of 0 both ways is the ends meeting at the corner (Isaac, 30 November 2026, the Pyrl Rd elbow). */
 export type ElbowSizes = { W: number; L: number; H: number; R: number; A: number; B: number };
+/** A square bend's turning vanes, across its corner (Isaac, 1 December 2026: "Build these pieces out carefully" to the
+    starters mock). */
+export type Vanes = "Single blade" | "Double blade" | "None";
 /** Box: W left to right, D0/D1 depth at the left/right end, H0/H1 height at each end. A transition is a box with C0
     set: the right end placed against the left by Y (its bottom above the left end's bottom) and Z (its back in from
     the left end's back), each of which may be below 0, with a straight C0 at the left end and C1 at the right; the
     taper is what the straights leave (Isaac, 1 December 2026: "Yes, build it" to the transition mock). */
 export type BoxSizes = { W: number; D0: number; D1: number; H0: number; H1: number; Y?: number; Z?: number; C0?: number; C1?: number };
+/** A piece drawn by hand: the corners of its side as you look at it, mm, x to the right and y up, round the outside
+    in the order they were tapped; D how deep it is, front to back. The last side, from the last corner back to the
+    first, is what the others leave: it closes the shape (Isaac, 1 December 2026: "have ability to draw custom shape"). */
+export type OwnSizes = { D: number; pts: [number, number][] };
 /** S, E and F are worked out: the straight after the heel, the bottom end's opening, the side end's. On a transition
     T, YU and ZU are: the taper, the gap above the right end and in front of it. */
-export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1" | "C0" | "C1" | "T" | "Y" | "YU" | "Z" | "ZU";
+export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1" | "C0" | "C1" | "T" | "Y" | "YU" | "Z" | "ZU" | "D" | Side;
 
 export type Spigot = {
   face: Face;
@@ -65,9 +74,11 @@ type Common = {
 };
 /** One of this piece's ends meeting another piece's end, by that piece's number. */
 export type Join = { end: EndKey; to: number; toEnd: EndKey };
-export type ElbowPiece = Common & { kind: "elbow"; p: ElbowSizes };
+/** A square bend is an elbow with no heel radius, its vanes said. */
+export type ElbowPiece = Common & { kind: "elbow"; p: ElbowSizes; vanes?: Vanes };
 export type BoxPiece = Common & { kind: "box"; p: BoxSizes };
-export type Piece = ElbowPiece | BoxPiece;
+export type OwnPiece = Common & { kind: "own"; p: OwnSizes };
+export type Piece = ElbowPiece | BoxPiece | OwnPiece;
 
 export type Drawing = {
   pieces: Piece[];

@@ -1,9 +1,9 @@
-import { addJoined, blankOf, centreTr, txt, trPlace, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { KINDS, addJoined, canJoin, canPress, endSize, newOwn, ownCorners, blankOf, centreTr, txt, trPlace, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
 import { SAMPLE } from "../sample";
-import type { BoxPiece, ElbowPiece, Piece } from "../types";
+import type { BoxPiece, ElbowPiece, OwnPiece, Piece } from "../types";
 
 const fresh = (): Piece[] => JSON.parse(JSON.stringify(SAMPLE));
 const elbow = () => fresh()[0] as ElbowPiece;
@@ -476,5 +476,127 @@ describe('a transition, and sizes blank till given (Isaac, 1 December 2026: "Yes
     expect(r.pieces[0].name).toBe("Transition");
     const s = told(r.pieces, "length 900", 0);
     expect(s.said).toBe("Length 900 set.");
+  });
+});
+
+describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Build these pieces out carefully")', () => {
+  const sq = () => {
+    const pc = newPiece("Square bend", 1) as ElbowPiece;
+    for (const [t, v] of [["W", 600], ["L", 400], ["H", 400]] as const) okFollow(change(pc, t, v));
+    return pc;
+  };
+  it("only the standard pieces are on the list: the made-up ones are drawn by hand", () => {
+    expect(KINDS.map((k) => k.name)).toEqual(["Straight duct", "Plenum box", "Return box", "Radius heel elbow", "Square bend", "Transition", "Offset"]);
+    expect(KINDS.some((k) => k.off)).toBe(false);
+  });
+  it("a square bend has a square heel and single blade vanes, its sizes blank till given", () => {
+    const pc = newPiece("Square bend", 1) as ElbowPiece;
+    expect([pc.p.R, pc.vanes, pc.unset]).toEqual([0, "Single blade", ["W", "L", "H"]]);
+    const s = sq();
+    expect(rows(s).find((r) => r.k === "vanes")?.s).toBe("Single blade");
+    expect(rows(s).some((r) => r.k === "line:R")).toBe(false);
+    expect(faceSub(s, faceOf(s, "heel")!)).toBe("Square, single blade turning vanes");
+    expect(change(s, "R", 200)).toEqual({ err: "A square bend has a square heel, no radius." });
+    expect([canPress(s, "R"), canPress(s, "L"), canPress(s, "A")]).toEqual([false, true, true]);
+  });
+  it("a square bend's vanes are drawn dashed in its side, double blade twice", () => {
+    const s = sq();
+    const side = () => svgString(flat(views(s)[0], 340, 240, viewOpts(s)));
+    expect((side().match(/stroke-dasharray="4 3"/g) ?? []).length).toBe(3);
+    s.vanes = "Double blade";
+    expect((side().match(/stroke-dasharray="4 3"/g) ?? []).length).toBe(6);
+    s.vanes = "None";
+    expect((side().match(/stroke-dasharray="4 3"/g) ?? []).length).toBe(0);
+    expect(svgString(iso(s, 300, 200, viewOpts(s)))).toContain("<path");
+  });
+  it("a square bend is said and kept", () => {
+    const r = told([sq()], "double blade vanes", 0);
+    expect(r.said).toBe("Single blade turning vanes → double blade turning vanes.");
+    expect((r.pieces[0] as ElbowPiece).vanes).toBe("Double blade");
+    expect(told([], "add a square bend", 0).pieces[0].name).toBe("Square bend");
+    expect(badPieces([sq()])).toBeNull();
+    expect(badPieces([{ ...sq(), vanes: "Triple" }])).toMatch(/vanes/);
+    expect(badPieces([{ ...sq(), p: { ...sq().p, R: 100 } }])).toMatch(/vanes/);
+  });
+
+  const drawn = () => newOwn([[0, 0], [600, 0], [600, 250], [300, 450], [0, 450]], 1)!;
+  it("corners tapped make a shape: none twice, three at least, never crossing", () => {
+    expect(ownCorners([[10, 10], [10, 10], [110, 10], [110, 110]])).toEqual([[0, 0], [100, 0], [100, 100]]);
+    expect(ownCorners([[0, 0], [100, 0]])).toBeNull();
+    expect(ownCorners([[0, 0], [100, 100], [100, 0], [0, 100]])).toBeNull();
+    expect(ownCorners([[0, 0], [100, 0], [200, 0]])).toBeNull();
+  });
+  it("every side but the last is blank till given, and how deep; the last is what they leave", () => {
+    const pc = drawn();
+    expect(pc.unset).toEqual(["e0", "e1", "e2", "e3", "D"]);
+    expect([blankOf(pc, "e4"), txt(pc, "e4"), canPress(pc, "e4"), canPress(pc, "e3"), canPress(pc, "D")]).toEqual([true, "", false, true, true]);
+    expect(lineName(pc, "e4")).toEqual(["Side 5", "Closes the shape"]);
+    for (const [t, v] of [["e0", 600], ["e1", 250], ["e2", 361], ["e3", 300], ["D", 300]] as const) okFollow(change(pc, t, v));
+    expect([pc.unset, txt(pc, "e4"), summary(pc)]).toEqual([[], "450", "5 sides, 300 deep, 600 × 450 overall"]);
+  });
+  it("a side given keeps its way and moves the corners after it; the last side follows", () => {
+    const pc = drawn();
+    pc.unset = ["D"];
+    expect(moved(okFollow(change(pc, "e0", 800)))).toEqual(["Side 5 450→492"]);
+    expect(pc.p.pts[1]).toEqual([800, 0]);
+    expect(val(pc, "e1")).toBe(250);
+    expect(change(pc, "e4", 300)).toEqual({ err: "The last side closes the shape. Give the others and it follows." });
+  });
+  it("refuses a side that leaves no last side, or crosses the shape", () => {
+    const tri = newOwn([[0, 0], [400, 0], [0, 300]], 1)!;
+    expect(change(tri, "e0", 0)).toEqual({ err: "Give it a size in mm." });
+    const kite = newOwn([[0, 0], [400, 0], [400, 400], [10, 10]], 1)!;
+    expect(change(kite, "e2", 560)).toEqual({ err: "That leaves no last side to close the shape. Try another size." });
+    const l = newOwn([[0, 0], [600, 0], [600, 200], [200, 200], [200, 500], [0, 500]], 1)!;
+    expect(change(l, "e2", 900)).toEqual({ err: "The sides would cross. Try another size, or draw it again." });
+    expect(l.p.pts[3]).toEqual([200, 200]);
+  });
+  it("its faces, each side's join on its row, and only its sides take a joined piece", () => {
+    const pc = drawn();
+    expect(faceList(pc).map((f) => f.id)).toEqual(["e0", "e1", "e2", "e3", "e4", "front", "back"]);
+    expect(faceList(pc)[4].tags).toEqual(["D"]);
+    pc.ends = { e0: "TDF", front: "Raw" };
+    okFollow(change(pc, "e0", 600));
+    okFollow(change(pc, "D", 300));
+    const r = rows(pc);
+    expect(r.find((x) => x.k === "end:e0")?.s).toBe("TDF, 600 × 300");
+    expect(r.find((x) => x.k === "end:front")?.s).toBe("Raw edge");
+    expect(r.find((x) => x.k === "line:D")?.s).toBe("300");
+    expect([canJoin(pc, "e0"), canJoin(pc, "front"), canJoin(pc, "e1")]).toEqual([true, false, false]);
+    expect(endSize(pc, "e0")).toEqual([300, 600]);
+    const out = addJoined([pc], "Straight duct", 0, "e0")!;
+    expect(out[1].ends.left).toBe("TDF");
+    expect(endSize(out[1], "left")).toEqual([300, 600]);
+    expect(addJoined([pc], "Straight duct", 0, "front")).toBeNull();
+  });
+  it("drawn in 3D and flat: its sides sized round the outside, the last grey with no press", () => {
+    const pc = drawn();
+    pc.ends = { e0: "TDF" };
+    const sc = iso(pc, 340, 240, viewOpts(pc, { hit: true }));
+    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "e0")).toBe(true);
+    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "e4")).toBe(false);
+    const v = views(pc);
+    expect(v.map((x) => x.name)).toEqual(["Side", "From above"]);
+    const side = flat(v[0], 340, 240, viewOpts(pc, { hit: true }));
+    expect(side.marks.filter((m) => m.k === "hit").map((m) => (m as { tag: string }).tag).sort()).toEqual(["e0", "e0", "e1", "e1", "e2", "e2", "e3", "e3"]);
+  });
+  it("is kept by the server as drawn, and nothing else", () => {
+    const pc = drawn();
+    pc.ends = { e2: "Turnout", back: "Raw" };
+    pc.turn = { e2: 20 };
+    expect(badPieces([pc])).toBeNull();
+    expect(badPieces([{ ...pc, ends: { e9: "Raw" } }])).toMatch(/terms/);
+    expect(badPieces([{ ...pc, ends: { left: "Raw" } }])).toMatch(/terms/);
+    expect(badPieces([{ ...pc, p: { D: 300, pts: [[0, 0], [100, 100], [100, 0], [0, 100]] } }])).toMatch(/cross/);
+    expect(badPieces([{ ...pc, p: { D: 300, pts: [[0, 0], [100, 0]] } }])).toMatch(/corners/);
+    expect(badPieces([{ ...pc, unset: ["e7"] }])).toMatch(/unset/);
+    expect(badPieces([{ ...pc, spig: [{ face: "back", inch: 10, d: 250, len: 100 }] }])).toMatch(/spigots/);
+  });
+  it("is said by words: how deep, and a side by its number", () => {
+    const r = told([drawn()], "300 deep, side 2 250", 0);
+    const pc = r.pieces[0] as OwnPiece;
+    expect([pc.p.D, val(pc, "e1"), pc.unset]).toEqual([300, 250, ["e0", "e2", "e3"]]);
+    expect(told([drawn()], "front raw", 0).pieces[0].ends.front).toBe("Raw");
+    expect(told([drawn()], "left raw", 0).changed).toBe(false);
   });
 });

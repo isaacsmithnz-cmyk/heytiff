@@ -1,12 +1,16 @@
 /* What a saved drawing may hold. The phone sends the whole list of pieces on each save;
    anything outside these bounds is refused rather than stored. Framework free (copied to the phone). */
+import { crosses, MAX_SIDES } from "./rules";
 import type { Piece } from "./types";
 
 export const MAX_PIECES = 60;
 const ENDS = new Set(["TDF", "Raw", "Turnout", "Turn-in", "Slide", "Swage", "Closed"]);
 const END_KEYS = new Set(["bottom", "side", "front", "back", "left", "right", "top"]);
 const FACES = new Set(["back", "front", "top", "left", "right"]);
-const TAGS = new Set(["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "H0", "H1", "C0", "C1", "T", "Y", "YU", "Z", "ZU"]);
+const TAGS = new Set(["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "H0", "H1", "C0", "C1", "T", "Y", "YU", "Z", "ZU", "D"]);
+const VANES = new Set(["Single blade", "Double blade", "None"]);
+/** A side of a piece drawn by hand, e0 to e23. */
+const SIDE = /^e(\d{1,2})$/;
 
 const size = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 4000;
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -20,13 +24,27 @@ export function badPieces(v: unknown): string | null {
     const at = `Piece ${i + 1}: `;
     if (!isObj(raw)) return at + "not a piece.";
     const pc = raw as Record<string, unknown>;
-    if (pc.kind !== "elbow" && pc.kind !== "box") return at + "unknown kind.";
+    if (pc.kind !== "elbow" && pc.kind !== "box" && pc.kind !== "own") return at + "unknown kind.";
     if (!str(pc.name, 80) || !(pc.name as string).trim()) return at + "needs a name.";
     if (!isObj(pc.p)) return at + "no sizes.";
     const p = pc.p as Record<string, unknown>;
-    const keys = pc.kind === "elbow" ? ["W", "L", "H", "R"] : ["W", "D0", "D1", "H0", "H1"];
+    const keys = pc.kind === "own" ? ["D"] : pc.kind === "elbow" ? ["W", "L", "H"] : ["W", "D0", "D1", "H0", "H1"];
     for (const k of keys) if (!size(p[k])) return at + `${k} must be 1 to 4000 mm.`;
+    /* a piece drawn by hand: 3 to 24 corners within a sheet, every side some length, none crossing another */
+    const sides = pc.kind === "own" && Array.isArray(p.pts) ? p.pts.length : 0;
+    if (pc.kind === "own") {
+      const pts = p.pts;
+      if (!Array.isArray(pts) || pts.length < 3 || pts.length > MAX_SIDES) return at + `3 to ${MAX_SIDES} corners.`;
+      for (const q of pts) if (!(Array.isArray(q) && q.length === 2 && q.every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 4000))) return at + "a corner must be within 4000 mm.";
+      const P = pts as [number, number][];
+      if (P.some((q, i) => Math.hypot(P[(i + 1) % P.length][0] - q[0], P[(i + 1) % P.length][1] - q[1]) < 1)) return at + "every side needs a length.";
+      if (crosses(P)) return at + "the sides cross.";
+      if (pc.vanes !== undefined) return at + "only a square bend has vanes.";
+    }
+    if (pc.kind === "box" && pc.vanes !== undefined) return at + "only a square bend has vanes.";
     if (pc.kind === "elbow") {
+      if (!(typeof p.R === "number" && Number.isInteger(p.R) && p.R >= 0 && p.R <= 4000)) return at + "R must be 0 to 4000 mm.";
+      if (pc.vanes !== undefined && (!VANES.has(pc.vanes as string) || p.R !== 0)) return at + "a square bend's vanes, with no heel radius.";
       const [L, H, R, A, B] = [p.L, p.H, p.R, p.A, p.B] as number[];
       for (const [k, t] of [["A", A], ["B", B]] as const) if (!(typeof t === "number" && Number.isInteger(t) && t >= 0)) return at + `${k} must be 0 or more mm.`;
       if (A >= L || B >= H) return at + "the throat can't be the whole length or height.";
@@ -41,9 +59,11 @@ export function badPieces(v: unknown): string | null {
       if ((p.W as number) - (p.C0 as number) - (p.C1 as number) < 10) return at + "the straights leave no taper.";
     }
     if (!isObj(pc.ends)) return at + "no ends.";
-    for (const [k, e] of Object.entries(pc.ends)) if (!END_KEYS.has(k) || !ENDS.has(e as string)) return at + "an end isn't one of the terms.";
+    /* an end is one of a piece's own: a side of a piece drawn by hand by its number, else none */
+    const endKey = (k: unknown) => typeof k === "string" && (pc.kind === "own" ? k === "front" || k === "back" || (SIDE.test(k) && Number(k.slice(1)) < sides) : END_KEYS.has(k));
+    for (const [k, e] of Object.entries(pc.ends)) if (!endKey(k) || !ENDS.has(e as string)) return at + "an end isn't one of the terms.";
     if (!isObj(pc.turn)) return at + "no turnouts.";
-    for (const [k, t] of Object.entries(pc.turn)) if (!END_KEYS.has(k) || !(typeof t === "number" && t > 0 && t <= 100)) return at + "a turnout must be 1 to 100 mm.";
+    for (const [k, t] of Object.entries(pc.turn)) if (!endKey(k) || !(typeof t === "number" && t > 0 && t <= 100)) return at + "a turnout must be 1 to 100 mm.";
     if (!isObj(pc.ins)) return at + "no insulation.";
     const ins = pc.ins as Record<string, unknown>;
     if (!(typeof ins.mm === "number" && ins.mm >= 0 && ins.mm <= 100)) return at + "insulation must be 0 to 100 mm.";
@@ -53,13 +73,13 @@ export function badPieces(v: unknown): string | null {
     if (!(pc.gauge === null || (str(pc.gauge, 8) && /^\d(\.\d{1,2})?$/.test(pc.gauge as string)))) return at + "gauge.";
     if (!str(pc.note, 1000)) return at + "note too long.";
     if (!Array.isArray(pc.spig) || pc.spig.length > 12) return at + "spigots.";
-    if (pc.kind === "elbow" && pc.spig.length) return at + "an elbow has no spigots.";
+    if (pc.kind !== "box" && pc.spig.length) return at + "only a box has spigots.";
     for (const s of pc.spig) {
       if (!isObj(s) || !FACES.has(s.face as string) || !size(s.d) || !size(s.len)) return at + "a spigot.";
       if (!(s.inch === null || (Number.isInteger(s.inch) && (s.inch as number) > 0 && (s.inch as number) <= 40))) return at + "a spigot's inches.";
       for (const k of ["x", "y"]) if (s[k] !== undefined && !(typeof s[k] === "number" && Number.isFinite(s[k]) && (s[k] as number) >= 0 && (s[k] as number) <= 4000)) return at + "where a spigot sits.";
     }
-    if (!Array.isArray(pc.unset) || !pc.unset.every((t) => TAGS.has(t as string))) return at + "unset sizes.";
+    if (!Array.isArray(pc.unset) || !pc.unset.every((t) => TAGS.has(t as string) || (typeof t === "string" && SIDE.test(t) && Number(t.slice(1)) < sides))) return at + "unset sizes.";
     if (!isObj(pc.checks) || Object.keys(pc.checks).length > 10) return at + "checks.";
     for (const c of Object.values(pc.checks)) {
       if (!isObj(c) || !str(c.row, 80) || !str(c.q, 400) || !(c.a === null || str(c.a, 20)) || !Array.isArray(c.opts) || c.opts.length > 5) return at + "a check.";
@@ -67,7 +87,7 @@ export function badPieces(v: unknown): string | null {
     if (pc.names !== undefined && !isObj(pc.names)) return at + "names.";
     if (pc.joins !== undefined) {
       if (!Array.isArray(pc.joins) || pc.joins.length > 8) return at + "joins.";
-      for (const j of pc.joins) if (!isObj(j) || !END_KEYS.has(j.end as string) || !END_KEYS.has(j.toEnd as string) || !(Number.isInteger(j.to) && (j.to as number) >= 1 && (j.to as number) <= MAX_PIECES)) return at + "a join.";
+      for (const j of pc.joins) if (!isObj(j) || !endKey(j.end) || !(END_KEYS.has(j.toEnd as string) || SIDE.test(j.toEnd as string)) || !(Number.isInteger(j.to) && (j.to as number) >= 1 && (j.to as number) <= MAX_PIECES)) return at + "a join.";
     }
   }
   return null;

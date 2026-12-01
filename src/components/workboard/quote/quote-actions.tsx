@@ -189,8 +189,10 @@ export function QuoteActions({
         )
       ) : (
         <>
-          {/* the phone's words since the Price overhaul, 18 November 2026 */}
-          <Button disabled={busy} onClick={onAccept}>{options > 1 ? `Customer accepted option ${at + 1}` : "Customer accepted"}</Button>
+          {/* Manually accept, the main blue (Isaac, 1 December 2026: "change
+              customer accepted to manually accept in blue"); it was the
+              phone's Customer accepted since the Price overhaul, 18 November */}
+          <Button kind="main" disabled={busy} onClick={onAccept}>{options > 1 ? `Manually accept option ${at + 1}` : "Manually accept"}</Button>
           {/* with choices, what's being accepted: the build as the office put in the price what the customer ticked (Isaac, 29 November 2026) */}
           {asBuilt && <p className="qc-asbuilt">{`As built: ${asBuilt}`}</p>}
         </>

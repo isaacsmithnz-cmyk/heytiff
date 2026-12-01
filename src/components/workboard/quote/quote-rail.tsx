@@ -212,7 +212,12 @@ export function WhereUpTo({
   /* a done step that's kept in view: the Design row, Same as the quote */
   const kept = steps.filter((s, i) => s.keep && s.state === "done" && i !== lastDone);
   const due = steps.filter((s) => s.state === "due");
-  const next = steps.find((s, i) => i > lastDone && !stepPassed(s) && s.state !== "due");
+  const found = steps.find((s, i) => i > lastDone && !stepPassed(s) && s.state !== "due");
+  /* SENT, WAITING ON THE CUSTOMER: one row, Status · Sent to ServiceM8, in
+     place of Sent and Customer accepted · Not yet (Isaac, 1 December 2026:
+     "change the same line in where its up to, Status: Sent to sm8") */
+  const waiting = found?.key === "accepted" && steps[lastDone]?.key === "sent" && steps[lastDone]!.words !== "Trial run";
+  const next = waiting ? { ...found, label: "Status", words: "Sent to ServiceM8" } : found;
   const row = (s: QuoteStep, tone: "done" | "look" | "next") => (
     <li key={s.key} className={`qx-row qx-step ${tone}${s.keep && tone === "done" ? " kept" : ""}`} aria-current={tone === "next" ? "step" : undefined}>
       <i className="qx-dot" aria-hidden="true" />
@@ -229,10 +234,10 @@ export function WhereUpTo({
     <section className="qx-sec" aria-label="Where it's up to">
       <h2 className="qx-head">Where it&rsquo;s up to</h2>
       <div className="qx-card qx-rows">
-        {(lastDone >= 0 || due.length > 0) && (
+        {((lastDone >= 0 && (!waiting || kept.length > 0)) || due.length > 0) && (
           <ol className="qx-steps" aria-label="Where the quote is">
             {kept.map((s) => row(s, "done"))}
-            {lastDone >= 0 && row(steps[lastDone]!, "done")}
+            {lastDone >= 0 && !waiting && row(steps[lastDone]!, "done")}
             {due.map((s) => row(s, "look"))}
           </ol>
         )}

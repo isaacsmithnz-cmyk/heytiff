@@ -9,7 +9,7 @@
    and some wall brackets; Leonardo then says 8 m of 3/8 5/8 and a roll of
    tape; Isaac, a moment later, 2 lengths of trunking. */
 
-import { amount, changeFrom, dayAllowed, foundOf, keyOf, planAdd, rankCandidates, settle, tripsOf, viewOf, type Candidate, type Ready, type UsedRow } from "../used-plan";
+import { amount, catalogueSearches, changeFrom, dayAllowed, foundOf, keyOf, planAdd, rankCandidates, settle, tripsOf, unitOfItem, viewOf, type Candidate, type Ready, type UsedRow } from "../used-plan";
 
 const COIL = { supplierKey: "reece", code: "PC3858", name: "Pair coil 3/8 x 5/8" };
 const at = (hm: string) => `2026-11-02T${hm}:00.000Z`;
@@ -125,8 +125,8 @@ test("found: the pick is the book's item; Which one? keeps the words and up to f
   const which = foundOf(thing, items, { pick: -1, choices: [{ index: 0, hint: "About 400 x 400" }, { index: 1, hint: "About 400 x 500" }, { index: 9, hint: "gone" }] });
   expect(which).toMatchObject({ name: "In-line filter 400 x 400", supplierKey: null, code: null });
   expect(which.choices).toEqual([
-    { supplierKey: "reece", code: "A", name: "Ultrafil 16 x 16 x 2", hint: "About 400 x 400" },
-    { supplierKey: "reece", code: "B", name: "Ultrafil 16 x 20 x 2", hint: "About 400 x 500" },
+    { supplierKey: "reece", code: "A", name: "Ultrafil 16 x 16 x 2", hint: "About 400 x 400", unit: null },
+    { supplierKey: "reece", code: "B", name: "Ultrafil 16 x 20 x 2", hint: "About 400 x 500", unit: null },
   ]);
   expect(foundOf(thing, items, { pick: -1, choices: [{ index: 2, hint: "" }] })).toMatchObject({ code: "C", choices: null });
 });
@@ -192,4 +192,44 @@ describe("across trips: each trip its own list, the job so far adds them up", ()
     expect(changeFrom("2026-11-06")).toBe("2026-10-23");
     expect(dayAllowed(changeFrom("2026-11-06"), "2026-11-06")).toBe(true);
   });
+});
+
+/* The item decides how it's counted, from the business's own book (Alex, 1 December 2026, bugs 169 and 170: "Can't
+   add values in feet and pipe"; Isaac, 2 December: "maybe she should just show you the item from price book, and it
+   knows quantity there", "need this to be bulletproof across orgs"). Made-up suppliers' spellings, no one's book. */
+test("by the metre: a Sold by that says so, a name that says per metre, or a coil whose name gives its length", () => {
+  for (const uom of ["M", "MTR", "mtrs", "LM", "Metre", "per m", "METERS"]) expect(unitOfItem({ name: "Flat twin 2.5", uom })).toBe("m");
+  expect(unitOfItem({ name: "Flat Twin 2C +E 2.5mm PVC per metre", uom: null })).toBe("m");
+  expect(unitOfItem({ name: "DRAIN HOSE 16MM (MTR)", uom: null })).toBe("m");
+  expect(unitOfItem({ name: "PAIRED COIL 1/4 + 3/8 X 5M 9mm(R.61/.55)", uom: null })).toBe("m");
+  expect(unitOfItem({ name: "PAIRED COIL 1/4+3/8X20M (6.35-9.52)", uom: "EA" })).toBe("m");
+  expect(unitOfItem({ name: "Insulated pair 1/4 3/8 x 15 m", uom: "COIL" })).toBe("m");
+});
+
+test("counted: a length in a name that isn't a coil's, a length sold whole, a roll, and anything the book doesn't say", () => {
+  expect(unitOfItem({ name: "CONDENSER FEET SET 2 1M PVC", uom: null })).toBeNull();
+  expect(unitOfItem({ name: "DWV PVC PIPE 40MM X 6MTR (LEN)", uom: "LEN" })).toBeNull();
+  expect(unitOfItem({ name: "PVC DUCT TAPE 48MM X 30M ROLL", uom: "ROLL" })).toBeNull();
+  expect(unitOfItem({ name: "ISOLATOR SMALL 2 POLE 20A IP56 (EA)", uom: "EA" })).toBeNull();
+  expect(unitOfItem({ name: "PAIRED COIL 1/4 + 3/8", uom: null })).toBeNull();
+  expect(unitOfItem({ name: "Wall bracket 450", uom: "Stück" })).toBeNull();
+});
+
+test("found: the item's count, and an amount kept only where it was said the same way", () => {
+  const coil = cand("PC", "PAIRED COIL 1/4 + 3/8 X 5M");
+  const feet = cand("CF", "CONDENSER FEET SET 2 1M PVC");
+  const said = (qty: number, unit: string) => ({ said: "x", name: "x", qty, unit, search: [] });
+  expect(foundOf(said(0, ""), [coil], { pick: 0, choices: [] })).toMatchObject({ code: "PC", unit: "m", qty: null });
+  expect(foundOf(said(6, "m"), [coil], { pick: 0, choices: [] })).toMatchObject({ unit: "m", qty: 6 });
+  expect(foundOf(said(2, ""), [coil], { pick: 0, choices: [] })).toMatchObject({ unit: "m", qty: null });
+  expect(foundOf(said(2, ""), [feet], { pick: 0, choices: [] })).toMatchObject({ unit: null, qty: 2 });
+  expect(foundOf(said(6, "m"), [feet], { pick: 0, choices: [] })).toMatchObject({ unit: null, qty: null });
+  expect(foundOf(said(0, ""), [coil, feet], { pick: -1, choices: [{ index: 0, hint: "" }, { index: 1, hint: "" }] }).choices?.map((c) => c.unit)).toEqual(["m", null]);
+  expect(foundOf(said(0, ""), [coil], { pick: -1, choices: [{ index: 0, hint: "" }] })).toMatchObject({ code: "PC", unit: "m" });
+});
+
+test("catalogue words: pipe is also looked for as coil, with its sizes, and the off cut left out", () => {
+  expect(catalogueSearches({ search: ["pipe", "offcut"], name: "Pipe off cut" })).toEqual(["coil"]);
+  expect(catalogueSearches({ search: ["pipe", "1/4", "3/8"], name: "Pipe 1/4 3/8" })).toContain("coil 1/4 3/8");
+  expect(catalogueSearches({ search: ["bracket"], name: "Wall brackets" })).toEqual([]);
 });

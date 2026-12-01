@@ -1,6 +1,7 @@
 import { ok, requireMobile } from "@/lib/mobile/auth";
 import { matchingItems } from "@/lib/quotes/price-book-server";
 import { searchWords } from "@/lib/quotes/price-book";
+import { unitOfItem } from "@/lib/mobile/used-plan";
 
 /* THE PRICE BOOK AS YOU TYPE, for what was used on a job (Isaac, 8 November
    2026: "you can just start typing in and your price book will start
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
   const items = [...found]
     .sort((a, b) => (b.timesBought ?? 0) - (a.timesBought ?? 0) || a.name.localeCompare(b.name))
     .slice(0, LIMIT)
-    .map((i) => ({ supplierKey: i.supplierKey, code: i.code, name: i.name, uom: i.uom }));
+    /* how it's counted when used, as the list will count it: 'm' for an item cut by the metre, else null */
+    .map((i) => ({ supplierKey: i.supplierKey, code: i.code, name: i.name, uom: i.uom, unit: unitOfItem(i) }));
   return ok({ items });
 }

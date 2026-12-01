@@ -5,7 +5,7 @@ import { SONNET_FALLBACK } from "@/lib/tiff/sonnet-fallback";
 import { searchWords } from "@/lib/quotes/price-book";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { matchingItems, readPreferred, readSameDecisions, type BookItem } from "@/lib/quotes/price-book-server";
-import { foundOf, rankCandidates, UNITS, type Candidate, type Found, type BookPick, type Thing } from "./used-plan";
+import { catalogueSearches, foundOf, rankCandidates, UNITS, type Candidate, type Found, type BookPick, type Thing } from "./used-plan";
 
 /* WHAT YOU SAID YOU USED, FOUND IN THE PRICE BOOK (Isaac, 3 November 2026:
    the shared materials list, "6 metres of 3/8 5/8, 2 lengths of trunking, 2
@@ -136,22 +136,31 @@ async function ask<T>(system: string, schema: { [key: string]: unknown }, conten
   return JSON.parse(block.text) as T;
 }
 
-/** The book's items for one thing: its search words, then fewer of them, then its name's. */
+/** The book's items for one thing: its search words, then fewer of them, then its name's; and alongside, the same
+    in the catalogue's words where a trade word was said ("pipe" is also looked for as "coil"). */
 async function candidatesFor(orgId: string, t: Thing, confirmed: [string, string][], preferred: Set<string>): Promise<Candidate[]> {
   const tries = [t.search.join(" "), t.search.slice(0, 2).join(" "), t.search[0] ?? "", t.name].map((q) => searchWords(q)).filter((w) => w.length > 0);
+  const search = (words: string[]): Promise<BookItem[]> => matchingItems(orgId, words, confirmed, 200).catch(() => []);
+  const alongside = Promise.all(
+    catalogueSearches(t)
+      .map((q) => searchWords(q))
+      .filter((w) => w.length > 0)
+      .map(search),
+  );
+  let found: BookItem[] = [];
   const seen = new Set<string>();
   for (const words of tries) {
     const key = words.join(" ");
     if (seen.has(key)) continue;
     seen.add(key);
-    const items: BookItem[] = await matchingItems(orgId, words, confirmed, 200).catch(() => []);
-    if (items.length) {
-      return rankCandidates(
-        items.map((i) => ({ supplierKey: i.supplierKey, code: i.code, name: i.name, uom: i.uom, timesBought: i.timesBought, preferred: preferred.has(`${i.supplierKey}|${i.code}`) })),
-      );
-    }
+    found = await search(words);
+    if (found.length) break;
   }
-  return [];
+  /* both weighed together: what was said for a split's pipe is the coil, though a drain pipe holds the word */
+  const all = [...(await alongside).flat(), ...found];
+  return rankCandidates(
+    all.map((i) => ({ supplierKey: i.supplierKey, code: i.code, name: i.name, uom: i.uom, timesBought: i.timesBought, preferred: preferred.has(`${i.supplierKey}|${i.code}`) })),
+  );
 }
 
 /* WHAT THE JOB WAS QUOTED FOR, LOOKED AT FIRST (Isaac, 17 November 2026,

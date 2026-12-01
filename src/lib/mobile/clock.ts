@@ -274,11 +274,18 @@ export async function clockOn(ctx: MobileCtx, press: Sm8Press | null, jobUuid: u
   return { ok: true, state: await readClock(ctx, now), said: fill(CLOCK_WORDS.on, { job: job.number ?? job.where }) };
 }
 
+/** A PHONE'S CLOCK CAN RUN AHEAD (bug 159, Alex, 30 November 2026: "I can't clock of, the time keeps running (tried at
+    3.15pm)"). His phone said 3:15 when HeyTiff's said 3:12, so the phone's own now, and the quarter hour it offers,
+    were three minutes in HeyTiff's future, and every Clock off was refused "That time hasn't come yet" until HeyTiff's
+    clock caught up. A time up to a quarter hour ahead is the phone's clock or its rounding, and is taken as now;
+    further ahead is still refused. */
+export const AHEAD_MS = 15 * 60_000;
+
 /** Clock off at the time the person picked: not before they clocked on, not after now. */
 export async function clockOff(ctx: MobileCtx, press: Sm8Press | null, at: unknown, now: number = Date.now()): Promise<ClockAnswer> {
   const t = typeof at === "string" ? Date.parse(at) : NaN;
   if (Number.isNaN(t)) return { ok: false, error: CLOCK_WORDS.noTime, status: 400 };
-  if (t > now + 60_000) return { ok: false, error: CLOCK_WORDS.future, status: 400 };
+  if (t > now + AHEAD_MS) return { ok: false, error: CLOCK_WORDS.future, status: 400 };
   const open = await openCheckIn(ctx.orgId, ctx.userId);
   if (!open) return { ok: false, error: CLOCK_WORDS.notOn, status: 409 };
   let ended: CheckIn | null;

@@ -928,10 +928,11 @@ export function JobSheet({
           family,
           noDeposit,
           leftover: (detail?.booked ?? []).some((b) => b.leftover),
+          acceptedHere: !!quoteFacts && quoteFacts.accepted.length > 0,
         },
         moneyVisible
       ),
-    [detail, picklist, family, noDeposit, moneyVisible]
+    [detail, picklist, family, noDeposit, moneyVisible, quoteFacts]
   );
   /* The card's own number — the PARENT's, even when a claim's row opened it. */
   const cardNumber = detail?.jobNumber ?? row.number ?? null;
@@ -1797,6 +1798,13 @@ export function JobSheet({
         if (alive.current) setQuoteFacts(null);
       });
   };
+  /* A QUOTE STILL A QUOTE IN SERVICEM8 is read at once, so the progress
+     line's Accepted takes HeyTiff's Manually accept before the work order
+     goes (jobSteps' acceptedHere) */
+  const quoteStatus = (detail?.status ?? "").trim().toLowerCase();
+  useEffect(() => {
+    if (quoteStatus === "quote") askQuote();
+  }, [quoteStatus, askQuote]);
   /* a variation is made on an accepted quote, and only there (startVariation) */
   const variation = !!quoteFacts && quoteFacts.accepted.length > 0;
   const addItems: MenuItem[] = [

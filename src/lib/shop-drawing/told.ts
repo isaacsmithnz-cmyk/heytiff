@@ -3,6 +3,7 @@
 import {
   endName,
   INCH,
+  KIND_WORDS,
   addSpig,
   change,
   endTxt,
@@ -41,13 +42,13 @@ export function told(input: Piece[], text: string, current: number): Told {
   const said: string[] = [];
   let pi = Math.min(Math.max(current, 0), Math.max(pieces.length - 1, 0));
 
-  const am = t.match(/add (?:a |an )?(straight duct|plenum box|return box|radius heel elbow|square bend|transition|offset)/);
+  const am = t.match(new RegExp(`add (?:a |an )?(${KIND_WORDS.join("|")})`));
   if (am) {
     const pc = newPiece(am[1], pieces.length + 1);
     if (pc) {
       pieces.push(pc);
       renumber(pieces);
-      return { pieces, piece: pieces.length - 1, said: `Piece ${pieces.length}, ${cap(am[1])}, added.`, changed: true };
+      return { pieces, piece: pieces.length - 1, said: `Piece ${pieces.length}, ${pc.name}, added.`, changed: true };
     }
   }
 

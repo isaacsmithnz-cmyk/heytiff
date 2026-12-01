@@ -296,10 +296,14 @@ export const FACES: [Face, string][] = [
   ["left", "Left end"],
   ["right", "Right end"],
 ];
-export const faceName = (f: Face) => FACES.find((x) => x[0] === f)![1];
+export const faceName = (f: Face | Side) => (isSide(f) ? `Side ${sideNo(f) + 1}` : FACES.find((x) => x[0] === f)![1]);
+/** A piece that can carry a spigot: a box on a face, a piece drawn by hand on a side. */
+export type SpigPiece = BoxPiece | OwnPiece;
 
 /** The face's two sides: [along the spigot's width, along its height]. */
-export function faceUV(pc: BoxPiece, face: Face): [number, number] {
+export function faceUV(pc: SpigPiece, face: Face | Side): [number, number] {
+  /* a drawn piece's side: along it, then front to back */
+  if (pc.kind === "own") return isSide(face) && sideNo(face) < pc.p.pts.length ? [Math.round(sideLen(pc.p, sideNo(face))), pc.p.D] : [0, 0];
   const { W, D0, D1, H0, H1 } = pc.p;
   const Hm = Math.min(H0, H1);
   const Dm = Math.min(D0, D1);
@@ -309,8 +313,9 @@ export function faceUV(pc: BoxPiece, face: Face): [number, number] {
   return [W, Hm];
 }
 
-/** Round while it fits the face with 25 clear each side; else an oval of the same perimeter. */
-export function fitSpig(pc: BoxPiece, sp: Spigot): void {
+/** Round while it fits the face with 25 clear each side; else an oval of the same perimeter, flat where the face is
+    low, or stood up where the face is narrow (a boot's leg). */
+export function fitSpig(pc: SpigPiece, sp: Spigot): void {
   const [u, v] = faceUV(pc, sp.face);
   const aw = u - 2 * CLEAR;
   const ah = v - 2 * CLEAR;
@@ -321,9 +326,20 @@ export function fitSpig(pc: BoxPiece, sp: Spigot): void {
     sp.h = d;
     return;
   }
+  /* too wide for the face but not too tall: the oval stands up */
+  if (d <= ah && d > aw && aw >= 20) {
+    const w2 = Math.floor(aw / 5) * 5;
+    const h2 = Math.round((Math.PI * d - Math.PI * w2) / 2 + w2);
+    if (h2 <= ah) {
+      sp.shape = "oval";
+      sp.w = w2;
+      sp.h = h2;
+      return;
+    }
+  }
   const h = Math.max(5, Math.floor(ah / 5) * 5);
   const w = Math.round((Math.PI * d - Math.PI * h) / 2 + h);
-  if (ah < 20 || w > aw) {
+  if (ah < 20 || w > aw || d <= ah) {
     sp.shape = "nofit";
     sp.w = d;
     sp.h = d;
@@ -341,14 +357,14 @@ export function spDesc(sp: Spigot): string {
 }
 /** An oval's area as a share of the round it stands for. */
 export function spArea(sp: Spigot): number {
-  const w = sp.w ?? sp.d;
-  const h = sp.h ?? sp.d;
+  const w = Math.max(sp.w ?? sp.d, sp.h ?? sp.d);
+  const h = Math.min(sp.w ?? sp.d, sp.h ?? sp.d);
   return Math.round((100 * ((Math.PI * h * h) / 4 + (w - h) * h)) / ((Math.PI * sp.d * sp.d) / 4));
 }
 /** The templates keep an oval at least two thirds of the round's diameter high. */
-export const spTooFlat = (sp: Spigot) => sp.shape === "oval" && (sp.h ?? 0) < (sp.d * 2) / 3;
+export const spTooFlat = (sp: Spigot) => sp.shape === "oval" && Math.min(sp.w ?? 0, sp.h ?? 0) < (sp.d * 2) / 3;
 
-export function addSpig(pc: BoxPiece, face: Face, inch: number | null, d?: number): number {
+export function addSpig(pc: SpigPiece, face: Face | Side, inch: number | null, d?: number): number {
   const sp: Spigot = { face, inch: inch && INCH[inch] ? inch : null, d: d ?? (inch ? INCH[inch] : 250), len: 100 };
   fitSpig(pc, sp);
   pc.spig.push(sp);
@@ -356,7 +372,7 @@ export function addSpig(pc: BoxPiece, face: Face, inch: number | null, d?: numbe
 }
 
 /** Where a spigot sits on its face: its centre, kept 25 clear of every edge; centred when it hasn't been put. */
-export function spPos(pc: BoxPiece, sp: Spigot) {
+export function spPos(pc: SpigPiece, sp: Spigot) {
   const [U, V] = faceUV(pc, sp.face);
   const w = sp.w ?? sp.d;
   const h = sp.h ?? sp.d;
@@ -372,9 +388,10 @@ const GAP_NAMES: Record<Face, [string, string, string, string]> = {
   right: ["back", "front", "bottom", "top"],
 };
 /** A spigot's gap to each edge of its face, mm, named by the edge. */
-export function spGaps(pc: BoxPiece, sp: Spigot): [string, number][] {
+export function spGaps(pc: SpigPiece, sp: Spigot): [string, number][] {
   const q = spPos(pc, sp);
-  const n = GAP_NAMES[sp.face];
+  const f = sp.face;
+  const n: [string, string, string, string] = isSide(f) ? [`corner ${sideNo(f) + 1}`, `corner ${pc.kind === "own" ? ((sideNo(f) + 1) % pc.p.pts.length) + 1 : sideNo(f) + 2}`, "back", "front"] : GAP_NAMES[f];
   return [
     [n[0], Math.round(q.x - q.w / 2)],
     [n[1], Math.round(q.U - q.x - q.w / 2)],
@@ -383,7 +400,7 @@ export function spGaps(pc: BoxPiece, sp: Spigot): [string, number][] {
   ];
 }
 /** A spigot put at x, y on its face: the gap to its first edge each way in 5s, never closer than 25. */
-export function placeSpig(pc: BoxPiece, sp: Spigot, x: number, y: number): void {
+export function placeSpig(pc: SpigPiece, sp: Spigot, x: number, y: number): void {
   sp.x = x;
   sp.y = y;
   const q = spPos(pc, sp);
@@ -402,7 +419,7 @@ export function centreSpig(sp: Spigot): void {
 /* ---------- a piece's faces (Isaac, 30 November 2026: "pick a side from a 3d shape then adjust size"): each with its
    own sizes, how it joins, the spigots it carries, and where the 3D looks from to show it ---------- */
 export type FaceId = "bottom" | "side" | "heel" | "cheek" | "throat" | "front" | "back" | "top" | "left" | "right" | Side;
-export type FaceDef = { id: FaceId; name: string; tags: Tag[]; end?: EndKey; spig?: Face; cam: { yaw: number; pitch: number } };
+export type FaceDef = { id: FaceId; name: string; tags: Tag[]; end?: EndKey; spig?: Face | Side; cam: { yaw: number; pitch: number } };
 /** Where the 3D looks from to see a face whose way out is n: a little from the front. */
 function camFor(nx: number, ny: number): { yaw: number; pitch: number } {
   const l = Math.hypot(nx, ny, 0.75);
@@ -414,7 +431,7 @@ export function faceList(pc: Piece): FaceDef[] {
     const n = pc.p.pts.length;
     const sides = Array.from({ length: n }, (_, i) => sideTag(i));
     return [
-      ...sides.map((id, i): FaceDef => ({ id, name: `Side ${i + 1}`, tags: [...sideTags(pc.p, i), "D"], end: id, cam: camFor(...sideOut(pc.p, i)) })),
+      ...sides.map((id, i): FaceDef => ({ id, name: `Side ${i + 1}`, tags: [...sideTags(pc.p, i), "D"], end: id, spig: id, cam: camFor(...sideOut(pc.p, i)) })),
       { id: "front", name: "Front", tags: sides.flatMap((_, i) => sideTags(pc.p, i)), end: "front", cam: { yaw: 18, pitch: 14 } },
       { id: "back", name: "Back", tags: ["D"], end: "back", cam: { yaw: 198, pitch: 14 } },
     ];
@@ -471,7 +488,7 @@ export function faceSub(pc: Piece, f: FaceDef): string {
   const g = (t: Tag) => fig(pc, t);
   if (pc.kind === "own") {
     const o = (k: EndKey) => (isOpen(pc, k) ? (pc.ends[k] === "Raw" ? "open, raw edge" : endTxt(pc, k)) : "closed");
-    if (isSide(f.id)) return `${g(f.id)} × ${g("D")}, ${o(f.id)}`;
+    if (isSide(f.id)) return [`${g(f.id)} × ${g("D")}`, o(f.id), ...pc.spig.filter((x) => x.face === f.id).map((x) => `a ${spSize(x)} spigot`)].join(", ");
     return `${pc.p.pts.length} sides, ${o(f.id as EndKey)}`;
   }
   if (pc.kind === "elbow") {
@@ -577,7 +594,7 @@ export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow
   return { follow };
 }
 /** Each spigot fitted to its face again, saying any that changed. */
-function refit(pc: BoxPiece, follow: Follow[]): void {
+function refit(pc: SpigPiece, follow: Follow[]): void {
   for (const sp of pc.spig) {
     const b = spDesc(sp);
     fitSpig(pc, sp);
@@ -589,7 +606,9 @@ function refit(pc: BoxPiece, follow: Follow[]): void {
         to: a,
         why:
           sp.shape === "oval"
-            ? `${spSize(sp)} is too tall for ${faceUV(pc, sp.face)[1]}, same perimeter as the round`
+            ? (sp.h ?? 0) > (sp.w ?? 0)
+              ? `${spSize(sp)} is too wide for ${faceUV(pc, sp.face)[0]}, same perimeter as the round`
+              : `${spSize(sp)} is too tall for ${faceUV(pc, sp.face)[1]}, same perimeter as the round`
             : sp.shape === "round"
               ? "It fits round again"
               : "The face is too small for it",
@@ -608,7 +627,9 @@ function changeOwn(pc: OwnPiece, t: Tag, v: number): { err: string } | { follow:
   if (t === "D") {
     p.D = v;
     pc.unset = pc.unset.filter((x) => x !== t);
-    return { follow: [] };
+    const moved: Follow[] = [];
+    refit(pc, moved);
+    return { follow: moved };
   }
   const sp = sidePart(t);
   if (!sp || sp.i >= n) return { err: "That isn't a line on this piece." };
@@ -651,6 +672,7 @@ function changeOwn(pc: OwnPiece, t: Tag, v: number): { err: string } | { follow:
     const now = val(pc, sideTag(j));
     if (was[q] !== null && was[q] !== now && !blankOf(pc, sideTag(j))) follow.push({ name: `Side ${j + 1}`, from: String(was[q]), to: String(now), why: K[j] === "c" ? "It closes the shape" : "Worked out from the others" });
   });
+  refit(pc, follow);
   return { follow };
 }
 /* A transition's lines. The length keeps the straights and the taper takes the difference; a straight takes from the
@@ -726,10 +748,12 @@ function changeElbow(pc: ElbowPiece, t: Tag, v: number): { err: string } | { fol
   const keepA = () => { if (was.A > 0) p.A = Math.max(0, p.L - E0); };
   const keepB = () => { if (was.B > 0) p.B = Math.max(0, p.H - F0); };
   if (t === "W") p.W = v;
-  if (t === "L") { p.L = v; keepA(); }
-  if (t === "H") { p.H = v; keepB(); }
-  if (t === "E") { if (v > p.L) { p.L = v; p.A = 0; } else p.A = p.L - v; }
-  if (t === "F") { if (v > p.H) { p.H = v; p.B = 0; } else p.B = p.H - v; }
+  /* an overall or an opening given for the first time: the straight past the opening stays, the other follows */
+  const noL = pc.unset.includes("L"), noH = pc.unset.includes("H");
+  if (t === "L") { if (noL && v <= p.A) return { err: `The straight past the bottom end is ${p.A}. Make it longer than that.` }; p.L = v; if (!noL) keepA(); }
+  if (t === "H") { if (noH && v <= p.B) return { err: `The straight under the side end is ${p.B}. Make it taller than that.` }; p.H = v; if (!noH) keepB(); }
+  if (t === "E") { if (noL) p.L = v + p.A; else if (v > p.L) { p.L = v; p.A = 0; } else p.A = p.L - v; }
+  if (t === "F") { if (noH) p.H = v + p.B; else if (v > p.H) { p.H = v; p.B = 0; } else p.B = p.H - v; }
   if (t === "A") { if (E0 + v > MAX_MM) return { err: long }; p.A = v; p.L = E0 + v; }
   if (t === "B") { if (F0 + v > MAX_MM) return { err: long }; p.B = v; p.H = F0 + v; }
   if (t === "R") {
@@ -763,7 +787,7 @@ function changeElbow(pc: ElbowPiece, t: Tag, v: number): { err: string } | { fol
     say("B", "Throat up", was.B, p.B, p.B === 0 ? "The side end runs to the bottom" : "What the side end leaves");
   }
   say("S", "Straight", S0, p.L - p.R, p.L - p.R === 0 ? "The heel runs to the end" : "What is left after the heel");
-  pc.unset = pc.unset.filter((x) => x !== t && !(t === "S" && x === "L"));
+  pc.unset = pc.unset.filter((x) => x !== t && !(t === "S" && x === "L") && !(t === "E" && x === "L") && !(t === "F" && x === "H"));
   return { follow };
 }
 export const followWords = (f: Follow[]) => f.map((x) => `${x.name.toLowerCase()} ${x.from} → ${x.to}`).join(", ");
@@ -863,26 +887,59 @@ export type KindDef = {
   turn?: Piece["turn"];
   names?: Piece["names"];
   vanes?: Vanes;
+  /** The spigots it comes with: a boot's. */
+  spig?: { face: Face | Side; inch: number }[];
+  /** Sizes blank on a new one, when not the kind's usual: a spigot's 100 deep is known. */
+  unset?: Tag[];
+  /** A drawn shape kept as a kind: its side's corners, what each side is, and how deep. */
+  own?: { pts: [number, number][]; k: string; D: number };
   off?: boolean;
 };
+/* The standard pieces, by their trade names in the Australian duct spec (BIM-MEPAUS 2020, plates 201 to 210) and the
+   boots suppliers sell, then his own two (Isaac, 1 December 2026: "bang on" to the standard pieces mock,
+   https://claude.ai/artifact/GJJGQ47ePy7NWR6TpCcdvv; "through boot is uni boot"; "only keep slope box and right angle
+   boot", "from my ones"). A bend has a 150 straight each end unless it's said. */
+const BOTH: Piece["ends"] = { left: "TDF", right: "TDF" };
 export const KINDS: KindDef[] = [
-  { g: "Boxes", name: "Straight duct", kind: "box", p: { W: 1200, D0: 600, D1: 600, H0: 300, H1: 300 }, ends: { left: "TDF", right: "TDF" }, names: { W: ["Length", "End to end"] } },
-  { g: "Boxes", name: "Plenum box", kind: "box", p: { W: 1150, D0: 300, D1: 300, H0: 300, H1: 300 }, ends: { front: "Raw" } },
-  { g: "Boxes", name: "Return box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
-  { g: "Elbows", name: "Radius heel elbow", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 300, A: 0, B: 0 }, ends: { bottom: "TDF", side: "TDF" } },
-  { g: "Elbows", name: "Square bend", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 0, A: 0, B: 0 }, ends: { bottom: "TDF", side: "TDF" }, vanes: "Single blade" },
-  { g: "Changes of size", name: "Transition", kind: "box", p: { W: 600, D0: 600, H0: 400, D1: 400, H1: 250, Y: 75, Z: 100, C0: 50, C1: 50 }, ends: { left: "TDF", right: "TDF" } },
-  { g: "Changes of size", name: "Offset", kind: "box", p: { W: 600, D0: 400, H0: 300, D1: 400, H1: 300, Y: 150, Z: 0, C0: 50, C1: 50 }, ends: { left: "TDF", right: "TDF" } },
+  { g: "Straights and boxes", name: "Straight duct", kind: "box", p: { W: 1200, D0: 600, D1: 600, H0: 300, H1: 300 }, ends: BOTH, names: { W: ["Length", "End to end"] } },
+  { g: "Straights and boxes", name: "Plenum box", kind: "box", p: { W: 1150, D0: 300, D1: 300, H0: 300, H1: 300 }, ends: { front: "Raw" } },
+  { g: "Straights and boxes", name: "Return air box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
+  { g: "Bends", name: "Square throat radius bend", kind: "elbow", p: { W: 600, L: 550, H: 550, R: 400, A: 150, B: 150 }, ends: { bottom: "TDF", side: "TDF" } },
+  { g: "Bends", name: "Square bend", kind: "elbow", p: { W: 600, L: 550, H: 550, R: 0, A: 150, B: 150 }, ends: { bottom: "TDF", side: "TDF" }, vanes: "Single blade" },
+  { g: "Offsets and changes of size", name: "Mitred offset", kind: "box", p: { W: 600, D0: 400, H0: 300, D1: 400, H1: 300, Y: 150, Z: 0, C0: 50, C1: 50 }, ends: BOTH },
+  { g: "Offsets and changes of size", name: "Transition", kind: "box", p: { W: 600, D0: 600, H0: 400, D1: 400, H1: 250, Y: 75, Z: 100, C0: 50, C1: 50 }, ends: BOTH },
+  { g: "Ends and spigots", name: "Rectangular spigot", kind: "box", p: { W: 600, D0: 100, D1: 100, H0: 300, H1: 300 }, ends: { front: "Turn-in", back: "Raw" }, turn: { front: 25 }, unset: ["W", "H0"] },
+  { g: "Ends and spigots", name: "Blank end", kind: "box", p: { W: 600, D0: 25, D1: 25, H0: 300, H1: 300 }, ends: { front: "Raw" }, unset: ["W", "H0"] },
+  { g: "Boots", name: "Through boot", kind: "box", p: { W: 600, D0: 150, D1: 150, H0: 150, H1: 150 }, ends: { front: "Raw" }, spig: [{ face: "back", inch: 8 }] },
+  { g: "Boots", name: "Side boot", kind: "box", p: { W: 600, D0: 150, D1: 150, H0: 150, H1: 150 }, ends: { front: "Raw" }, spig: [{ face: "top", inch: 8 }] },
+  { g: "Boots", name: "End boot", kind: "box", p: { W: 600, D0: 200, D1: 200, H0: 200, H1: 200 }, ends: { front: "Raw" }, spig: [{ face: "right", inch: 6 }] },
+  {
+    g: "Your own", name: "Right angle boot", kind: "own",
+    own: { pts: [[0, 0], [150, 0], [150, 100], [300, 100], [300, 200], [0, 200]], k: "hVHvhv", D: 350 },
+    ends: { e3: "Raw" }, spig: [{ face: "e0", inch: 8 }],
+    names: { e0: ["Leg", "Underneath, where the spigot is"], e3: ["Out end", "The opening"], e4: ["Length", "Along the top"], e5: ["High", "Up the back"] },
+  },
+  {
+    g: "Your own", name: "Slope box", kind: "own",
+    own: { pts: [[0, 0], [800, 0], [800, 20], [0, 400]], k: "hvcv", D: 400 },
+    ends: { e0: "Turn-in" }, turn: { e0: 15 }, spig: [{ face: "e3", inch: 10 }],
+    names: { e0: ["Length", "Along the bottom"], e1: ["Short end", "Up"], e3: ["Tall end", "Up"], D: ["Width", "Front to back"] },
+  },
 ];
-/* A boot, a roof sleeve, a slope box, a canvas connection: one-offs, drawn by hand, not kinds of their own (Isaac,
-   1 December 2026: "Alot of those pieces are just ones I made up in drawing, we should be able to make them but they
-   definitely aren't standard pieces"). */
+/** What a kind was called before it took its trade name: a drawing kept, or words said, may still use it. */
+const WAS: Record<string, string> = { "radius heel elbow": "Square throat radius bend", offset: "Mitred offset", "return box": "Return air box" };
+export const kindNamed = (name: string) => KINDS.find((x) => x.name.toLowerCase() === (WAS[name.toLowerCase()] ?? name).toLowerCase() && !x.off);
+/** Every name a kind can be added by, longest first, for words said. */
+export const KIND_WORDS = [...KINDS.map((k) => k.name.toLowerCase()), ...Object.keys(WAS)].sort((x, y) => y.length - x.length);
+/* A roof sleeve, a canvas connection and any other one-off are drawn by hand (Isaac, 1 December 2026: "Alot of
+   those pieces are just ones I made up in drawing, we should be able to make them but they definitely aren't standard
+   pieces"). */
 export const OWN_NAME = "Own piece";
 
 /** A new piece from the list; its sizes start unset (orange) until each is set. */
 export function newPiece(name: string, n: number): Piece | null {
-  const k = KINDS.find((x) => x.name.toLowerCase() === name.toLowerCase() && !x.off);
-  if (!k || !k.kind || k.kind === "own" || !k.p) return null;
+  const k = kindNamed(name);
+  if (!k || !k.kind) return null;
   const common = {
     n,
     name: k.name,
@@ -892,17 +949,25 @@ export function newPiece(name: string, n: number): Piece | null {
     qty: 1,
     gauge: null,
     note: "",
-    spig: [],
+    spig: [] as Spigot[],
     checks: {} as Record<string, Check>,
     ...(k.names ? { names: k.names } : {}),
   };
-  if (k.kind === "elbow")
-    return k.vanes
-      ? { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: 0, A: 0, B: 0 }, vanes: k.vanes, unset: ["W", "L", "H"] }
-      : { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R, A: 0, B: 0 }, unset: ["W", "L", "H", "R"] };
-  if (k.p.C0 !== undefined)
-    return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1, Y: k.p.Y ?? 0, Z: k.p.Z ?? 0, C0: k.p.C0, C1: k.p.C1 ?? 0 }, unset: ["W", "C0", "C1", "D0", "H0", "D1", "H1"] };
-  return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
+  let pc: Piece;
+  if (k.kind === "own") {
+    if (!k.own) return null;
+    const p: OwnSizes = { D: k.own.D, pts: k.own.pts.map((q): [number, number] => [q[0], q[1]]), k: k.own.k };
+    pc = { ...common, kind: "own", p, unset: [...p.pts.flatMap((_, i) => sideTags(p, i)), "D"] };
+  } else if (!k.p) return null;
+  else if (k.kind === "elbow")
+    pc = k.vanes
+      ? { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: 0, A: k.p.A ?? 0, B: k.p.B ?? 0 }, vanes: k.vanes, unset: ["W", "L", "H"] }
+      : { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R, A: k.p.A ?? 0, B: k.p.B ?? 0 }, unset: ["W", "L", "H", "R"] };
+  else if (k.p.C0 !== undefined)
+    pc = { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1, Y: k.p.Y ?? 0, Z: k.p.Z ?? 0, C0: k.p.C0, C1: k.p.C1 ?? 0 }, unset: ["W", "C0", "C1", "D0", "H0", "D1", "H1"] };
+  else pc = { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: k.unset ? [...k.unset] : ["W", "D0", "H0"] };
+  if (pc.kind !== "elbow") for (const sp of k.spig ?? []) addSpig(pc, sp.face, sp.inch);
+  return pc;
 }
 /** A piece drawn by hand from the corners tapped: each side across or up blank till its length is given, an angled
     side till its across and up are, and how deep; the side that closes it is worked out. Every face closed till it's
@@ -946,7 +1011,7 @@ export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
   return k === "left" ? ["D0", "H0"] : k === "right" ? ["D1", "H1"] : k === "top" ? ["W", "D0"] : ["W", "H0"];
 }
 /** The end each kind meets another piece with. */
-export const FIRST_END: Record<string, EndKey> = { Transition: "left", Offset: "left", "Straight duct": "left", "Radius heel elbow": "bottom", "Square bend": "bottom", "Plenum box": "front", "Return box": "front" };
+export const FIRST_END: Record<string, EndKey> = { Transition: "left", "Mitred offset": "left", "Straight duct": "left", "Square throat radius bend": "bottom", "Square bend": "bottom", "Plenum box": "front", "Return air box": "front" };
 /** An open end another piece can start on: a side of a piece drawn by hand is a rectangle, its front and back aren't. */
 export const canJoin = (pc: Piece, k: EndKey) => isOpen(pc, k) && !(pc.kind === "own" && !isSide(k));
 export const joinOf = (pc: Piece, k: EndKey): Join | undefined => pc.joins?.find((j) => j.end === k);
@@ -986,7 +1051,7 @@ export function syncJoins(pieces: Piece[], at: number): { pieces: Piece[]; follo
     the same insulation; the join kept on both. Returns the new list, or null for a kind that can't be drawn. */
 export function addJoined(pieces: Piece[], name: string, at: number, end: EndKey): Piece[] | null {
   const src = pieces[at];
-  const k = FIRST_END[name];
+  const k = FIRST_END[kindNamed(name)?.name ?? name];
   const made = newPiece(name, pieces.length + 1);
   if (!src || !k || !made || !canJoin(src, end)) return null;
   made.ends = { ...made.ends, [k]: src.ends[end]! };

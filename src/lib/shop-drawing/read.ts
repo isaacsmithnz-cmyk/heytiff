@@ -186,8 +186,13 @@ function unasked(pc: Piece): void {
 
 /** An elbow from her reading: what she read, and its kind's size orange where she read none. */
 function elbowOf(raw: Record<string, unknown>, n: number): Piece {
-  const pc = newPiece("Radius heel elbow", n)!;
+  const pc = newPiece("Square throat radius bend", n)!;
   if (pc.kind !== "elbow") throw new Error("unreachable");
+  /* she reads the openings and the throat past them: the kind's own straights aren't the sketch's */
+  pc.p.L -= pc.p.A;
+  pc.p.H -= pc.p.B;
+  pc.p.A = 0;
+  pc.p.B = 0;
   const e = isObj(raw.elbow) ? raw.elbow : {};
   const got = { W: size(e.width_mm), L: size(e.length_mm), H: size(e.height_mm), R: size(e.heel_radius_mm) };
   const A = size(e.throat_across_mm) ?? 0;
@@ -227,7 +232,7 @@ function elbowOf(raw: Record<string, unknown>, n: number): Piece {
 /** A box: one depth or height written is the same at both ends. */
 function boxOf(raw: Record<string, unknown>, n: number): Piece {
   const named = text(raw.name, 80).toLowerCase();
-  const kind = /straight|duct/.test(named) && !/plenum|box/.test(named) ? "Straight duct" : /return/.test(named) ? "Return box" : "Plenum box";
+  const kind = /straight|duct/.test(named) && !/plenum|box/.test(named) ? "Straight duct" : /return/.test(named) ? "Return air box" : "Plenum box";
   const pc = newPiece(kind, n) as BoxPiece;
   const b = isObj(raw.box) ? raw.box : {};
   let D0 = size(b.depth_left_mm);

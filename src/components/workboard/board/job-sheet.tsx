@@ -30,7 +30,7 @@ import { JobMoneyBlock } from "./job-money-block";
 import { cacheJobFiles } from "@/app/actions/workboard-media";
 import { addPlansToJob, chooseFloorsOnPlan, pageForScale, pagesToView, readPlanAgainOnJob, readPlansOnJob, setScaleOnPlan } from "@/app/actions/job-plans";
 import { kickPlanReads, PLAN_POLL_MS, plansToAskAgain, SCOPE_FROM_PLANS_MS } from "@/lib/jobs/plans-client";
-import { floorPagesOf, pageCaption, type JobPlanRead, type PlanPick } from "@/lib/jobs/plans";
+import { floorPagesOf, pageCaption, replacedBy, type JobPlanRead, type PlanPick } from "@/lib/jobs/plans";
 import { fileOnJob } from "@/lib/documents/file-on-job";
 import { readJobPhotos } from "@/app/actions/photo-readings";
 import {
@@ -101,7 +101,7 @@ import { sm8JobUrl } from "@/lib/integrations/sm8-links";
 import { useHydrated } from "@/lib/use-hydrated";
 import { JobPageHead } from "@/components/jobs/job-page-head";
 import { JobOverview } from "@/components/jobs/job-overview";
-import { JobScopeTab } from "@/components/jobs/job-scope-tab";
+import { JobScopeTab, many } from "@/components/jobs/job-scope-tab";
 import type { AskByEmail, AskGiven } from "@/components/jobs/job-asks";
 import { readAskEmail, sendAskEmail } from "@/app/actions/job-asks";
 import type { JobAsk } from "@/lib/jobs/job-asks";
@@ -2126,6 +2126,8 @@ export function JobSheet({
           )}
     </>
   );
+  const livePlans = (plans ?? []).filter((p) => !replacedBy(p, plans ?? [])).length;
+  const designCount = (detail?.designs ?? []).length;
   /* THE JOB'S PLANS, on Scope beside what's drawn from them (Isaac, 15
      November 2026: "Plans move too"); everyone who sees the job sees them */
   const facePlans = (
@@ -2800,12 +2802,13 @@ export function JobSheet({
                   description: (detail?.description ?? row.title ?? "").trim(),
                   read: quoteGroups !== undefined && (record !== undefined || recordFailed),
                 }}
-                side={
-                  <>
-                    {facePlans}
-                    {faceDesign}
-                  </>
-                }
+                side={[
+                  /* a set replaced by a later one isn't counted: it's kept, not in use */
+                  { key: "plans", name: "Plans", icon: "layers", hue: "green", count: livePlans, word: many(livePlans, "plan"), card: facePlans, width: 720 },
+                  ...(studio
+                    ? [{ key: "designs", name: "Designs", icon: "design", hue: "yellow" as const, count: designCount, word: many(designCount, "design"), card: faceDesign }]
+                    : []),
+                ]}
               />
             )}
           </div>

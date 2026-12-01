@@ -1,5 +1,5 @@
 import type { StoryEntry } from "@/lib/workboard/job-story";
-import { SCOPE_SCHEMA, changingWords, descriptionOf, ledeAfterDescription, intoVersion, newlyAdded, sinceRows, versionFrom, pastQuote, priceThemWords, quotedLine, sentVersion, scopeMoved, scopeOf, scopePrompt, scopeStamp, scopeWanted, stillAdded, wordsWithoutMoney } from "../job-scope";
+import { SCOPE_SCHEMA, changingWords, descriptionOf, ledeAfterDescription, intoVersion, newlyAdded, sinceRows, versionFrom, pastQuote, points, priceThemWords, quotedLine, sentVersion, scopeMoved, scopeOf, scopePrompt, scopeStamp, scopeWanted, stillAdded, wordsWithoutMoney } from "../job-scope";
 
 /* A job's scope, as Tiff's written brief (Isaac, 28 October 2026: "a common
    point where a quote can get built from"): what she's handed, and how her
@@ -252,5 +252,25 @@ describe("a lede cut off by a cap (3533, 15 November 2026)", () => {
     );
     expect(wholeSentences("One sentence. Two sentences.", 700)).toBe("One sentence. Two sentences.");
     expect(wholeSentences("No stop at all here", 700)).toBe("No stop at all here");
+  });
+});
+
+describe("a system's words as points (Isaac, 1 December 2026: \"scope can be bullet points\")", () => {
+  it("is a sentence a point, without its full stop, and a figure or an abbreviation stays whole", () => {
+    expect(points("Three heads, about 8.5 kW. Rooms upstairs: the study. Approx. 8 m of pipe. Each head needs a pump.")).toEqual([
+      "Three heads, about 8.5 kW",
+      "Rooms upstairs: the study",
+      "Approx. 8 m of pipe",
+      "Each head needs a pump",
+    ]);
+    expect(points("")).toEqual([]);
+  });
+
+  it("cuts a long system at the last sentence that fits, never mid-word (3581: \"Each head needs a condensat\")", () => {
+    const text = `${"Pipes run through the walls. ".repeat(50)}Each head needs a condensate pump.`;
+    const read = scopeOf({ ...brief, systems: [{ area: "First floor", kind: "multi", text, from: [] }] });
+    const said = read!.systems[0].text;
+    expect(said.length).toBeLessThanOrEqual(1200);
+    expect(said.endsWith("walls.")).toBe(true);
   });
 });

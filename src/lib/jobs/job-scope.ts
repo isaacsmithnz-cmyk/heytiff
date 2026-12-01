@@ -118,7 +118,7 @@ export type ScopeQuoted = { on: string; version: number };
 
 /* Clamped on our side as well as asked of the model: a rule the schema
    can't state is a rule that will eventually be broken. */
-const MAX = { description: 300, lede: 700, text: 700, short: 120, line: 240, systems: 12, added: 12, notOurs: 8, clarify: 12, updates: 4, from: 6 };
+const MAX = { description: 300, lede: 700, text: 1200, short: 120, line: 240, systems: 12, added: 12, notOurs: 8, clarify: 12, updates: 4, from: 6 };
 
 /* No nullable fields: an empty string or an empty list says "none"
    (structured outputs take few nullable fields). */
@@ -192,8 +192,8 @@ export const SCOPE_SYSTEM_PROMPT =
   "When you're handed a brief whose lede opens with the same sentence, keep it as it is.\n\n" +
   "`systems`: one per system, area by area, in the order of the building. `area` is where " +
   "(\"Ground floor\", \"First floor, front\", \"Studio\"); `kind` is the system in a few " +
-  "words (\"ducted, under the floor\", \"VRV heads\", \"split system\"). `text` is a short " +
-  "paragraph of three or four plain sentences: the rooms it serves, where the indoor unit goes, where the outdoor unit goes, " +
+  "words (\"ducted, under the floor\", \"VRV heads\", \"split system\"). `text` is three to " +
+  "six short plain sentences, one fact to each, as each is shown as a point of its own: the rooms it serves, where the indoor unit goes, where the outdoor unit goes, " +
   "the air side (grilles, registers, ducts) and any catch worth checking. Name a model only " +
   "when the record names one. `from` is where it came from, each a short label: a drawing " +
   "sheet as the record names it (\"A201\"), or who said it and when (\"Sam, 27 Oct\", " +
@@ -289,7 +289,9 @@ export function scopeOf(raw: unknown): JobScope | null {
       return {
         area: str(s.area, MAX.short),
         kind: str(s.kind, MAX.short),
-        text: str(s.text, MAX.text),
+        /* cut at the last sentence that fits, never mid-word (3581, 1
+           December 2026: "Each head needs a condensat") */
+        text: wholeSentences(s.text, MAX.text),
         from: list(s.from).map((f) => str(f, MAX.short)).filter(Boolean).slice(0, MAX.from),
         ...(s.differs === true ? { differs: true } : {}),
       };
@@ -483,6 +485,20 @@ export function descriptionOf(s: Pick<JobScope, "description" | "lede">): string
     is the description, already under the job's name (Isaac, 14 November
     2026, "drop the repeat", mock A). A lede that doesn't open with it is
     shown whole. */
+/** A system's words as points, a sentence each, for the brief's bullets
+    (Isaac, 1 December 2026, on 3581's Scope tab: "scope can be bullet
+    points, too hard to scan otherwise"). A stop ends a sentence only before
+    a space and a capital or a figure, so "8.5 kW" and "approx. 8" stay
+    whole; the point drops its own full stop. */
+export function points(text: string): string[] {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(/(?<=(?<!\b(?:[Aa]pprox|[Ii]ncl|e\.g|i\.e|[Nn]o|St|Rd|Ave|Dr|Mr|Mrs|Ms|vs))[.!?]["'’”)]?)\s+(?=["'‘“(]?[A-Z0-9])/)
+    .map((p) => p.trim().replace(/(?<!\.)\.$/, ""))
+    .filter(Boolean);
+}
+
 export function ledeAfterDescription(s: Pick<JobScope, "description" | "lede">): string {
   const lede = s.lede.trim();
   const first = descriptionOf(s).trim();

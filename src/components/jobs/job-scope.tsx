@@ -5,7 +5,7 @@ import { Button } from "@/components/parts/button";
 import { StateWord } from "@/components/parts/state";
 import { Tray } from "@/components/parts/tabs";
 import { fmtAuWeekdayDayMonth } from "@/lib/au-dates";
-import { ledeAfterDescription, pastQuote, quotedLine, sinceRows, versionFrom, type JobScopeRead, type ScopeSystem } from "@/lib/jobs/job-scope";
+import { ledeAfterDescription, pastQuote, points, quotedLine, sinceRows, versionFrom, type JobScopeRead, type ScopeSystem } from "@/lib/jobs/job-scope";
 import type { SuppliedScope } from "@/lib/jobs/supplied-scope";
 import { JobSection } from "./job-section";
 
@@ -80,8 +80,9 @@ export function JobScope({
   /** Side by side is offered (not in the Studio's 400-wide column). */
   sideBySide?: boolean;
   /** The whole of it (the Studio's column), the brief alone from its second
-      sentence, or Since the quote and Latest updates (the Scope tab). */
-  part?: "all" | "brief" | "rail";
+      sentence, Since the quote and Latest updates together, or either
+      alone (each its own pop-up on the Scope tab). */
+  part?: "all" | "brief" | "rail" | "since" | "updates";
   /** The job's To ask is drawn beside it (job-asks.tsx), so the brief's
       own To clarify goes: the supplied scope keeps its own as written. */
   asked?: boolean;
@@ -150,10 +151,7 @@ export function JobScope({
                 {[s.area, s.kind].filter(Boolean).join(": ")}
                 {supplied && s.differs && <StateWord tone="info">Differs</StateWord>}
               </h3>
-              <p className="jsc-p">
-                {s.text}
-                {s.from.length > 0 && <span className="jsc-from">{s.from.join(", ")}</span>}
-              </p>
+              <Points text={s.text} from={s.from} />
             </div>
           ))}
           {added.length > 0 && (
@@ -172,7 +170,7 @@ export function JobScope({
           {scope.notOurs.length > 0 && (
             <div className="jsc-part">
               <h3 className="jsc-h">Not ours</h3>
-              <p className="jsc-p">{scope.notOurs.join("; ")}</p>
+              <Points text={scope.notOurs} />
             </div>
           )}
           {!asked && scope.clarify.length > 0 && (
@@ -194,8 +192,8 @@ export function JobScope({
     );
   return (
     <>
-      {part !== "rail" && card}
-      {part !== "brief" && since.length > 0 && (
+      {(part === "all" || part === "brief") && card}
+      {(part === "all" || part === "rail" || part === "since") && since.length > 0 && (
         <JobSection
           name="Since the quote"
           icon="plus"
@@ -235,7 +233,7 @@ export function JobScope({
           </ul>
         </JobSection>
       )}
-      {part !== "brief" && (scope.updates.length > 0 || reading) && (
+      {(part === "all" || part === "rail" || part === "updates") && (scope.updates.length > 0 || reading) && (
         <JobSection name="Latest updates" icon="clock" hue="purple">
           <ul className="jsc-ups">
             {reading && (
@@ -268,6 +266,25 @@ export function JobScope({
   );
 }
 
+/** A system's words, or a list such as Not ours, as bullets a sentence each,
+    and where they came from in grey under them (Isaac, 1 December 2026:
+    "scope can be bullet points, too hard to scan otherwise"). */
+function Points({ text, from = [] }: { text: string | readonly string[]; from?: readonly string[] }) {
+  const said = (typeof text === "string" ? [text] : text).flatMap(points);
+  return (
+    <>
+      {said.length > 0 && (
+        <ul className="jsc-ul jsc-pts">
+          {said.map((p, i) => (
+            <li key={i}>{p}</li>
+          ))}
+        </ul>
+      )}
+      {from.length > 0 && <p className="jsc-src">{from.join(", ")}</p>}
+    </>
+  );
+}
+
 /** The areas whose quoted system departs from what was supplied. */
 const differsAreas = (systems: readonly ScopeSystem[]): Set<string> => new Set(systems.filter((s) => s.differs).map((s) => areaKey(s.area)));
 const areaKey = (a: string) => a.trim().toLowerCase();
@@ -286,10 +303,7 @@ function SuppliedBody({ supplied, differs }: { supplied: SuppliedScope; differs:
               {[s.area, s.kind].filter(Boolean).join(": ")}
               {off && <StateWord tone="info">Differs</StateWord>}
             </h3>
-            <p className="jsc-p">
-              {s.text}
-              {s.from.length > 0 && <span className="jsc-from">{s.from.join(", ")}</span>}
-            </p>
+            <Points text={s.text} from={s.from} />
           </div>
         );
       })}
@@ -309,7 +323,7 @@ function SuppliedBody({ supplied, differs }: { supplied: SuppliedScope; differs:
       {supplied.notOurs.length > 0 && (
         <div className="jsc-part">
           <h3 className="jsc-h">Not ours</h3>
-          <p className="jsc-p">{supplied.notOurs.join("; ")}</p>
+          <Points text={supplied.notOurs} />
         </div>
       )}
       {supplied.clarify.length > 0 && (
@@ -341,10 +355,7 @@ function SideBySide({ scope, supplied, quotedName, quotedLine, suppliedLine }: {
     s ? (
       <>
         <h3 className="jsc-h">{s.kind}</h3>
-        <p className="jsc-p">
-          {s.text}
-          {s.from.length > 0 && <span className="jsc-from">{s.from.join(", ")}</span>}
-        </p>
+        <Points text={s.text} from={s.from} />
       </>
     ) : (
       <p className="jsc-p jsc-none">Not in this scope</p>

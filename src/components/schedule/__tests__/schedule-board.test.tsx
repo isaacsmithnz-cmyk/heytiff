@@ -21,7 +21,9 @@ const loadSchedulePanel = jest.fn();
 jest.mock("@/app/actions/schedule-panel", () => ({ loadSchedulePanel: () => loadSchedulePanel() }));
 /* your star on a job, from the pop-up (bug 154) */
 const starJob = jest.fn(async (_job: string, on: boolean) => ({ ok: true as const, starred: on }));
-jest.mock("@/app/actions/job-stars", () => ({ jobStarred: async () => false, starJob: (job: string, on: boolean) => starJob(job, on) }));
+jest.mock("@/app/actions/job-stars", () => ({ starJob: (job: string, on: boolean) => starJob(job, on) }));
+/* the card's star is read with a plain request (api/jobs/starred), not a server action */
+const starredFetch = jest.fn();
 jest.mock("@/components/making/regular-days-off-form", () => ({ RegularDaysOffForm: () => null }));
 const placeScheduleBlock = jest.fn();
 const unplaceScheduleBlock = jest.fn();
@@ -75,6 +77,8 @@ beforeAll(() => {
 });
 beforeEach(() => {
   clearParked();
+  starredFetch.mockReset().mockResolvedValue({ ok: true, json: async () => ({ starred: false }) });
+  global.fetch = starredFetch as never;
   loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB] });
   refresh.mockClear();
   bookJobIn.mockReset();
@@ -383,8 +387,10 @@ describe("the Day as a calendar", () => {
     expect(pop).toHaveTextContent("Ducted system, five zones");
     expect(within(pop).getByRole("link", { name: "Open job" })).toHaveAttribute("href", expect.stringContaining("j-3517"));
     /* your star on the job, as the job page's Actions has it (bug 154) */
-    const star = await within(pop).findByRole("button", { name: "Star" });
-    await waitFor(() => expect(star).toBeEnabled());
+    /* pressable from the start, never greyed while it's read (Isaac, 1 December 2026: "fix the star button") */
+    const star = within(pop).getByRole("button", { name: "Star" });
+    expect(star).toBeEnabled();
+    expect(starredFetch).toHaveBeenCalledWith("/api/jobs/starred?job=j-3517", { cache: "no-store" });
     await userEvent.click(star);
     expect(starJob).toHaveBeenCalledWith("j-3517", true);
     expect(await within(pop).findByRole("button", { name: "Starred" })).toHaveAttribute("aria-pressed", "true");

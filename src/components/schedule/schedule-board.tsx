@@ -17,7 +17,7 @@ import { mintPressId } from "@/lib/workboard/press-id";
 import { wordsMatch } from "@/lib/workboard/work-search";
 import { bookJobIn, readBookInContext, takeBackBooking } from "@/app/actions/booking-sm8";
 import { loadSchedulePanel } from "@/app/actions/schedule-panel";
-import { jobStarred, starJob } from "@/app/actions/job-stars";
+import { starJob } from "@/app/actions/job-stars";
 import type { TeamDay } from "@/lib/schedule/month-team";
 import { Loading } from "@/components/parts/states";
 import { BOOKING_LENGTHS_MIN } from "@/lib/integrations/sm8-booking-plan";
@@ -304,13 +304,16 @@ function BookingPop({
   const host = useContext(WindowsContext);
   useEffect(() => {
     let live = true;
-    void jobStarred(blk.jobUuid).then((on) => live && setStarred(on), () => live && setStarred(false));
+    /* read with a plain request, not a server action, so it never waits behind one (lib: api/jobs/starred) */
+    void fetch(`/api/jobs/starred?job=${encodeURIComponent(blk.jobUuid)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ starred: boolean }>) : { starred: false }))
+      .then((r) => live && setStarred(r.starred === true), () => live && setStarred(false));
     return () => {
       live = false;
     };
   }, [blk.jobUuid]);
+  /* pressable from the start: before the read lands it stars, which is the same for a job already starred */
   const star = async () => {
-    if (starred === null) return;
     const on = !starred;
     setStarred(on);
     const r = await starJob(blk.jobUuid, on).catch(() => ({ ok: false as const, error: on ? "That didn't star. Try it again." : "That didn't unstar. Try it again." }));
@@ -352,7 +355,7 @@ function BookingPop({
             Move
           </Button>
         ) : null}
-        <Button kind="second" size={32} icon="star" aria-pressed={!!starred} disabled={starred === null} onClick={() => void star()}>
+        <Button kind="second" size={32} icon="star" aria-pressed={!!starred} onClick={() => void star()}>
           {starred ? "Starred" : "Star"}
         </Button>
         {/* off at once, as ServiceM8's Cancel booking takes it, with Undo */}

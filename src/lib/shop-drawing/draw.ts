@@ -525,7 +525,8 @@ function spig3(pc: BoxPiece | OwnPiece, sp: Spigot) {
 /* ---------- flat views ---------- */
 type Seg = { a: V2; b: V2; t: string | null };
 /** auto: worked out, not given: grey, and no press. */
-type Dim = { a: V2; b: V2; off: V2; t: string; text: string; auto?: boolean };
+/** on: drawn on the line it measures, its number beside it, with no line carried out to it. */
+type Dim = { a: V2; b: V2; off: V2; t: string; text: string; auto?: boolean; on?: boolean };
 type Lab = { p: V2; text: string; dx?: number; dy?: number; anchor?: "start" | "middle" | "end"; fitW?: number; col?: string };
 /** A shape on the view: a spigot to press (t), or a line drawn in for what it shows (no t), open when it doesn't close. */
 type Shp = { pts: V2[]; t: string; dash?: boolean; open?: boolean; col?: string };
@@ -767,13 +768,25 @@ function ownViews(pc: OwnPiece): Flat[] {
   const dims: Dim[] = [];
   const light: [V2, V2][] = [];
   const extra: V2[] = [];
+  /* where the outline turns in, two sides' sizes would cross in the pocket: the shorter side's goes inside the shape
+     (seen on a notched piece on the simulator, 1 December 2026) */
+  const sgn = S.reduce((s, a, i) => { const b = S[(i + 1) % n]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) >= 0 ? 1 : -1;
+  const len = (i: number) => Math.hypot(S[(i + 1) % n][0] - S[i][0], S[(i + 1) % n][1] - S[i][1]);
+  const inside = new Set<number>();
+  for (let j = 0; j < n; j++) {
+    const i = (j - 1 + n) % n;
+    const a = S[i], v = S[j], b = S[(j + 1) % n];
+    const turn = (v[0] - a[0]) * (b[1] - v[1]) - (v[1] - a[1]) * (b[0] - v[0]);
+    if (turn * sgn >= -1e-6 || K[i] === "a" || K[j] === "a" || inside.has(i) || inside.has(j)) continue;
+    inside.add(len(i) <= len(j) ? i : j);
+  }
   S.forEach((a, i) => {
     const b = S[(i + 1) % n];
     const [ox, oy] = sideOut(p, i);
     const out: V2 = [ox, -oy];
     const t = sideTag(i);
     if (K[i] !== "a") {
-      dims.push({ a, b, off: out, t, text: txt(pc, t), auto: K[i] !== "h" && K[i] !== "v" });
+      dims.push({ a, b, off: inside.has(i) ? [-out[0], -out[1]] : out, t, text: txt(pc, t), auto: K[i] !== "h" && K[i] !== "v" });
       return;
     }
     /* the corner outside the side, square to both its ends: across along one arm, up along the other */
@@ -784,8 +797,9 @@ function ownViews(pc: OwnPiece): Flat[] {
     const ex = c === c1 ? b : a, ey = c === c1 ? a : b;
     light.push([a, c], [c, b]);
     extra.push(c);
-    dims.push({ a: c, b: ex, off: [0, sy], t: `e${i}x`, text: txt(pc, `e${i}x`) });
-    dims.push({ a: c, b: ey, off: [sx, 0], t: `e${i}y`, text: txt(pc, `e${i}y`) });
+    /* each on its own arm of the corner, clear of the sizes of the sides beside it */
+    dims.push({ a: c, b: ex, off: [0, sy], t: `e${i}x`, text: txt(pc, `e${i}x`), on: true });
+    dims.push({ a: c, b: ey, off: [sx, 0], t: `e${i}y`, text: txt(pc, `e${i}y`), on: true });
   });
   const fl: Flat["flanges"] = [];
   const lab: Lab[] = [];
@@ -885,7 +899,9 @@ function trViews(pc: BoxPiece): Flat[] {
 }
 
 export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
-  const m0 = o.margin ?? [30, 34, 30, 34];
+  /* room for the sizes round it grows with how far out they sit, so a bigger figure isn't cut off at the edge */
+  const mk = Math.max(1, (o.dd ?? 15) / 15);
+  const m0 = o.margin ?? [30 * mk, 34 * mk, 30 * mk, 34 * mk];
   const m = spec.margin ? (m0.map((x, i) => Math.max(x, (spec.margin![i] * (o.dd ?? 15)) / 15)) as [number, number, number, number]) : m0;
   const { s, f } = fit(spec.pts.concat((spec.shapes ?? []).flatMap((x) => x.pts)), w, h, m);
   const fs = o.fs ?? 11, d = o.dd ?? 15;
@@ -913,8 +929,8 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
   }
   for (const dm of spec.dims) {
     const a = f(dm.a), b = f(dm.b), off = dm.off;
-    const A: V2 = [a[0] + off[0] * d, a[1] + off[1] * d];
-    const B: V2 = [b[0] + off[0] * d, b[1] + off[1] * d];
+    const A: V2 = dm.on ? a : [a[0] + off[0] * d, a[1] + off[1] * d];
+    const B: V2 = dm.on ? b : [b[0] + off[0] * d, b[1] + off[1] * d];
     /* a size not given yet: its line orange and no number, till it's pressed (Isaac, 1 December 2026: "just have
        orange line") */
     const blank = !dm.text;
@@ -923,7 +939,7 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
     const ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;
     const u: V2 = [ux / ul, uy / ul];
     const tk: V2 = [(u[0] + off[0]) * 3.2, (u[1] + off[1]) * 3.2];
-    marks.push({ k: "path", d: `M${P2([a[0] + off[0] * 3, a[1] + off[1] * 3])}L${P2([A[0] + off[0] * 4, A[1] + off[1] * 4])}M${P2([b[0] + off[0] * 3, b[1] + off[1] * 3])}L${P2([B[0] + off[0] * 4, B[1] + off[1] * 4])}`, stroke: FAINT, width: 1 });
+    if (!dm.on) marks.push({ k: "path", d: `M${P2([a[0] + off[0] * 3, a[1] + off[1] * 3])}L${P2([A[0] + off[0] * 4, A[1] + off[1] * 4])}M${P2([b[0] + off[0] * 3, b[1] + off[1] * 3])}L${P2([B[0] + off[0] * 4, B[1] + off[1] * 4])}`, stroke: FAINT, width: 1 });
     marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: dm.auto ? FAINT : c === INK ? "rgba(5,5,5,.55)" : c, width: !dm.auto && (blank || isSel(dm.t, o)) ? 2 : 1, round: blank });
     const M: V2 = [(A[0] + B[0]) / 2 + off[0] * (fs * 0.75), (A[1] + B[1]) / 2 + off[1] * (fs * 0.75)];
     const vert = Math.abs(off[0]) > 0.5;

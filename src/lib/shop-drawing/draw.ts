@@ -380,6 +380,18 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   const far = (a: { fc: Face3 }, b: { fc: Face3 }) => dot(cent(a.fc.v), CV.v) - dot(cent(b.fc.v), CV.v);
   shown.sort(far);
   inside.sort(far);
+  /* An open end facing away still has its frame: a TDF's or a turnout's stands out past the piece, so it's drawn
+     first and the piece covers what's behind it (Isaac, 1 December 2026: "tdf connections arent showing on some
+     sides"). */
+  for (const { fc, n } of inside.filter((x) => x.hole).sort(far)) {
+    const id = fc.id ?? "";
+    const e = pc.ends[id as keyof typeof pc.ends];
+    const d = e === "TDF" ? 35 : e === "Turnout" ? (pc.turn[id as keyof typeof pc.turn] ?? 20) : 0;
+    if (!d) continue;
+    const B = band(fc.v, n, d, true);
+    const g = Math.round(255 - 250 * (0.03 + (1 - Math.max(0, dot(mul(n, -1) as V3, Lt))) * 0.2));
+    marks.push({ k: "path", d: poly(B.map(P)), stroke: INK, width: o.thumb ? 0.8 : 1, fill: `rgb(${g},${g},${g})` });
+  }
   /* the inside, in sight only through an open end */
   const ways = shown.filter((x) => open.has(x.fc.id ?? ""));
   const drawIn = ({ fc, n, hole }: (typeof inside)[number]) => {

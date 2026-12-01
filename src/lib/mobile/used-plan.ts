@@ -128,6 +128,8 @@ export function amount(row: UsedRow, qty: number, who: Who): { qty: number; hist
 export type StepView = { at: string; by: string; mine: boolean; kind: StepKind; qty: number; was: number | null; said: number | null; item: string | null };
 export type UsedLine = {
   id: string;
+  /** the thing's key (keyOf): a part of the quote with the same key is on the list already */
+  key: string;
   name: string;
   qty: number;
   unit: string | null;
@@ -153,6 +155,7 @@ export function viewOf(row: UsedRow, names: ReadonlyMap<string, string>, me: str
   const open = openOf(row.open_repeat);
   return {
     id: row.id,
+    key: keyOfRow(row),
     name: row.name,
     qty: Number(row.qty),
     unit: row.unit,

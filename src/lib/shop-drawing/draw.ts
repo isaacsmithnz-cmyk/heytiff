@@ -2,7 +2,7 @@
    Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
    elements, with every sized line carrying a tag so a press on it opens that size.
    Framework free: the same file is copied into the phone app. */
-import { endShort, faceList, faceWants, isOpen, isTr, lastSide, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
+import { endShort, faceList, faceWants, isOpen, isTr, kindsOf, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
 import type { BoxPiece, ElbowPiece, ElbowSizes, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
 
 export const INK = "#050505";
@@ -204,11 +204,13 @@ function solidElbow(p: ElbowSizes): Face3[] {
   return F;
 }
 /** A piece drawn by hand: its side, as drawn, at the back and the front, and a flat face along each of its sides, each
-    knowing its way out (a side going in can face the middle). The last side's lines are worked out: no press. */
+    knowing its way out (a side going in can face the middle). */
 function solidOwn(p: OwnSizes): Face3[] {
   const n = p.pts.length;
   const D = p.D;
-  const tag = (i: number) => (i === n - 1 ? null : sideTag(i));
+  /* a side across or up is pressed for its length; an angled one, and one worked out, isn't */
+  const K = kindsOf(p);
+  const tag = (i: number) => (K[i] === "h" || K[i] === "v" ? sideTag(i) : null);
   const F: Face3[] = [
     { id: "back", v: p.pts.map(([x, y]) => [x, y, 0] as V3), t: p.pts.map((_, i) => tag(i)), n: [0, 0, -1] },
     { id: "front", v: p.pts.map(([x, y]) => [x, y, D] as V3), t: p.pts.map((_, i) => tag(i)), n: [0, 0, 1] },
@@ -638,18 +640,37 @@ function vaneLines(pc: ElbowPiece): Shp[] {
   return out;
 }
 
-/* A piece drawn by hand, flat: its side as drawn, every side sized along its outside, the last one grey as it's
-   what the others leave; and from above, how deep it is across the whole of it. */
+/* A piece drawn by hand, flat: its side as drawn. A side across or up is sized along its outside. An angled side is
+   sized by how far across and how far up it goes, each against a faint line carried out from its ends, never by its
+   own length; what's worked out from the rest is grey. From above, how deep it is across the whole of it. */
 function ownViews(pc: OwnPiece): Flat[] {
   const p = pc.p;
   const n = p.pts.length;
+  const K = kindsOf(p);
   const S = p.pts.map(([x, y]) => [x, -y] as V2);
-  const last = lastSide(p);
-  const segs: Seg[] = S.map((a, i) => ({ a, b: S[(i + 1) % n], t: i === n - 1 ? null : sideTag(i) }));
-  const dims: Dim[] = S.map((a, i) => {
+  const segs: Seg[] = S.map((a, i) => ({ a, b: S[(i + 1) % n], t: K[i] === "h" || K[i] === "v" ? sideTag(i) : null }));
+  const dims: Dim[] = [];
+  const light: [V2, V2][] = [];
+  const extra: V2[] = [];
+  S.forEach((a, i) => {
+    const b = S[(i + 1) % n];
     const [ox, oy] = sideOut(p, i);
+    const out: V2 = [ox, -oy];
     const t = sideTag(i);
-    return { a, b: S[(i + 1) % n], off: [ox, -oy] as V2, t, text: txt(pc, t), auto: t === last };
+    if (K[i] !== "a") {
+      dims.push({ a, b, off: out, t, text: txt(pc, t), auto: K[i] !== "h" && K[i] !== "v" });
+      return;
+    }
+    /* the corner outside the side, square to both its ends: across along one arm, up along the other */
+    const mid: V2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const c1: V2 = [a[0], b[1]], c2: V2 = [b[0], a[1]];
+    const c = (c1[0] - mid[0]) * out[0] + (c1[1] - mid[1]) * out[1] > 0 ? c1 : c2;
+    const sx = out[0] < 0 ? -1 : 1, sy = out[1] < 0 ? -1 : 1;
+    const ex = c === c1 ? b : a, ey = c === c1 ? a : b;
+    light.push([a, c], [c, b]);
+    extra.push(c);
+    dims.push({ a: c, b: ex, off: [0, sy], t: `e${i}x`, text: txt(pc, `e${i}x`) });
+    dims.push({ a: c, b: ey, off: [sx, 0], t: `e${i}y`, text: txt(pc, `e${i}y`) });
   });
   const fl: Flat["flanges"] = [];
   const lab: Lab[] = [];
@@ -673,7 +694,7 @@ function ownViews(pc: OwnPiece): Flat[] {
   const top: V2[] = [[0, 0], [X, 0], [X, p.D], [0, p.D]];
   const allSet = !pc.unset.some((t) => t !== "D");
   return [
-    { name: "Side", pts: S, segs, dims, flanges: fl, labels: lab, margin: [46, 58, 46, 58] },
+    { name: "Side", pts: S.concat(extra), segs, dims, light, flanges: fl, labels: lab, margin: [46, 58, 46, 58] },
     {
       name: "From above", pts: top,
       segs: [{ a: top[0], b: top[1], t: null }, { a: top[1], b: top[2], t: "D" }, { a: top[2], b: top[3], t: null }, { a: top[3], b: top[0], t: "D" }],

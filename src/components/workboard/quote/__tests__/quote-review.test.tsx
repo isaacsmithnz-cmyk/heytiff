@@ -63,7 +63,7 @@ describe("the panel's one button", () => {
     approved: false,
     ready: true,
     why: "",
-    send: null,
+    sending: false,
     acceptable: false,
     update: false,
     options: 1,

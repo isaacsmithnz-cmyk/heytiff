@@ -46,6 +46,13 @@ export type ByHand = {
   /** the approved quote sent to ServiceM8 as a quote (7.3): when, by
       whom, and whether it was only a trial run */
   sent?: { at: string; by: string; trial: boolean } | null;
+  /** when the option was marked accepted, and by whom (Manually accept);
+      absent on a yes marked before it was kept */
+  acceptedMark?: { at: string; by: string } | null;
+  /** the accepted quote sent to ServiceM8 as a work order: when, by whom,
+      and what it carried (sendContent), so a quote changed since says
+      Resend (Isaac, 1 December 2026: "resend to sm8 if quote edited at all") */
+  workOrderSent?: { at: string; by: string; content: string } | null;
   /** No design pressed on the Design step (Isaac, 28 October 2026): when,
       and by whom. A design of the job's drawn since outranks it. */
   noDesign?: { at: string; by: string } | null;
@@ -241,6 +248,14 @@ export function byHandOf(draft: unknown): ByHand {
   const kept = rawSent && typeof rawSent.at === "string" && rawSent.at ? { at: rawSent.at, by: said(rawSent.by, 120), trial: rawSent.trial === true } : null;
   /* a send made before the quote was approved again is the old version's */
   const sent = kept && sentStands(kept, proposal?.approvedAt ?? null) ? kept : null;
+  const stamp = (v: unknown) => {
+    const x = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+    return x && typeof x.at === "string" && x.at ? { x, at: x.at, by: said(x.by, 120) } : null;
+  };
+  const mark = accepted.length ? stamp(o.acceptedMark) : null;
+  const acceptedMark = mark ? { at: mark.at, by: mark.by } : null;
+  const wo = stamp(o.workOrderSent);
+  const workOrderSent = wo && typeof wo.x.content === "string" && wo.x.content ? { at: wo.at, by: wo.by, content: said(wo.x.content, 80) } : null;
   const rawNoDesign = o.noDesign && typeof o.noDesign === "object" ? (o.noDesign as Record<string, unknown>) : null;
   const noDesign = rawNoDesign && typeof rawNoDesign.at === "string" && rawNoDesign.at ? { at: rawNoDesign.at, by: said(rawNoDesign.by, 120) } : null;
   const review = reviewOf(o.review);
@@ -259,6 +274,8 @@ export function byHandOf(draft: unknown): ByHand {
     variations,
     ...(sent ? { sent } : {}),
     ...(noDesign ? { noDesign } : {}),
+    ...(acceptedMark ? { acceptedMark } : {}),
+    ...(workOrderSent ? { workOrderSent } : {}),
     ...(review ? { review } : {}),
     ...(Object.keys(keptFits).length ? { keptFits } : {}),
     ...(o.designJoin ? { designJoin: designJoinOf(o.designJoin) } : {}),
@@ -413,9 +430,13 @@ export function optionNames(raw: unknown, byHand: ByHand): string[] {
 
 /** Marking option `i` accepted, or taking the mark off: a client who picks
     one option has accepted only that one. */
-export function toggleAccepted(b: ByHand, i: number): ByHand {
-  return { ...b, accepted: b.accepted.includes(i) ? [] : [i] };
+export function toggleAccepted(b: ByHand, i: number, by = "", now = ""): ByHand {
+  const taking = !b.accepted.includes(i);
+  return { ...b, accepted: taking ? [i] : [], ...(now ? { acceptedMark: taking ? { at: now, by } : null } : {}) };
 }
+
+/** The accepted quote sent to ServiceM8 as a work order, and what it carried. */
+export const withWorkOrderSent = (b: ByHand, by: string, now: string, content: string): ByHand => ({ ...b, workOrderSent: { at: now, by, content } });
 
 /** Option `i` named; blank takes the name off. */
 export function withName(b: ByHand, i: number, name: unknown): ByHand {

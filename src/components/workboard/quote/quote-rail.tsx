@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/parts/button";
+import { Dialog } from "@/components/parts/dialog";
 import { Menu } from "@/components/parts/menu";
 import { stepPassed, type QuoteStep } from "@/lib/quotes/quote-steps";
 import { RollingFigure } from "@/components/parts/rolling-figure";
@@ -18,9 +19,10 @@ import type { Sm8Quote } from "./sm8-quote-of";
 /* THE PANEL beside Build, Breakdown and the Proposal, on its own scroll:
    the total, the Proposal's own rows while it's up, where it's up to with
    what's to confirm inside it, what's landed since it was priced, the Design
-   step to someone with the Studio (quote-design.tsx), what goes to
-   ServiceM8, and the job in ServiceM8. The one next step is pinned at its
-   foot, under a thin line, so it never scrolls away (quote-actions.tsx). */
+   step to someone with the Studio (quote-design.tsx). Pinned over it, the
+   customer's yes once it's marked (AcceptedLine); pinned at its foot, the
+   ServiceM8 card and the one next step (quote-actions.tsx), so neither
+   ever scrolls away. */
 
 /** a variation's figures: the difference it makes */
 export const signed = (c: number) => `${c > 0 ? "+" : c < 0 ? "−" : ""}${cents2(Math.abs(c))}`;
@@ -201,6 +203,7 @@ export function WhereUpTo({
   declined,
   busy = false,
   children,
+  said = false,
 }: {
   steps: QuoteStep[];
   /** Undo beside Customer accepted, where the yes is said */
@@ -211,6 +214,9 @@ export function WhereUpTo({
   busy?: boolean;
   /** what's to confirm, between what needs a look and what's next */
   children?: ReactNode;
+  /** the yes is said over the panel (AcceptedLine): the steps it ends say
+      nothing more, and the section is only what's still to look at */
+  said?: boolean;
 }) {
   const lastDone = steps.findLastIndex((s) => s.state === "done");
   /* a done step that's kept in view: the Design row, Same as the quote */
@@ -221,7 +227,12 @@ export function WhereUpTo({
      place of Sent and Customer accepted · Not yet (Isaac, 1 December 2026:
      "change the same line in where its up to, Status: Sent to sm8") */
   const waiting = found?.key === "accepted" && steps[lastDone]?.key === "sent" && steps[lastDone]!.words !== "Trial run";
-  const next = waiting ? { ...found, label: "Status", words: "Sent to ServiceM8" } : found;
+  const next = said ? undefined : waiting ? { ...found, label: "Status", words: "Sent to ServiceM8" } : found;
+  /* ACCEPTED, IT'S SAID ONCE, over the panel (Isaac, 1 December 2026: "it
+     says customer accepted… then again on where it's up to"): what's left
+     here is what needs a look */
+  const last = said ? -1 : lastDone;
+  if (said && kept.length === 0 && due.length === 0 && !children) return null;
   const row = (s: QuoteStep, tone: "done" | "look" | "next") => (
     <li key={s.key} className={`qx-row qx-step ${tone}${s.keep && tone === "done" ? " kept" : ""}`} aria-current={tone === "next" ? "step" : undefined}>
       <i className="qx-dot" aria-hidden="true" />
@@ -238,7 +249,7 @@ export function WhereUpTo({
     return (
       <section className="qx-sec" aria-label="Where it's up to">
         <h2 className="qx-head">Where it&rsquo;s up to</h2>
-        <div className="qx-card qx-rows">
+        <div className="qc-dl">
           {children}
           <ol className="qx-steps" aria-label="Where the quote is">
             <li className="qx-row qx-step bad">
@@ -258,11 +269,11 @@ export function WhereUpTo({
   return (
     <section className="qx-sec" aria-label="Where it's up to">
       <h2 className="qx-head">Where it&rsquo;s up to</h2>
-      <div className="qx-card qx-rows">
-        {((lastDone >= 0 && (!waiting || kept.length > 0)) || due.length > 0) && (
+      <div className="qc-dl">
+        {((last >= 0 && (!waiting || kept.length > 0)) || due.length > 0 || (said && kept.length > 0)) && (
           <ol className="qx-steps" aria-label="Where the quote is">
             {kept.map((s) => row(s, "done"))}
-            {lastDone >= 0 && !waiting && row(steps[lastDone]!, "done")}
+            {last >= 0 && !waiting && row(steps[last]!, "done")}
             {due.map((s) => row(s, "look"))}
           </ol>
         )}
@@ -277,18 +288,50 @@ export function WhereUpTo({
   );
 }
 
-/** THE JOB IN SERVICEM8 (it was Already quoted, Isaac, 2026-10-03: "if a
-    quote has been generated in sm8 it should show on our quote page"; a
-    card of its own in layout B, 21 October 2026, never an underlined link):
-    ServiceM8's own quote, the day it went and what it came to, and this
-    quote's day once it went too; Open their PDF opens it on the page, and
-    Open in ServiceM8 the job there. A PDF not brought across yet, or a
-    second one (a revised quote), is a row of its own, so none drops off. */
-export function InServiceM8({
+/** THE CUSTOMER'S YES, PINNED OVER THE PANEL (Isaac, 1 December 2026: "the
+    greens are too close. should mark accepted go elsewhere", then 1, the top
+    of the panel): a white line that never scrolls, a green tick and
+    Manually accepted, which option and the day under it, and Undo. Not a
+    green fill, so ServiceM8's green at the foot is the only fill there. */
+export function AcceptedLine({ option, at, busy, onUndo }: { option: string | null; at: string | null; busy: boolean; onUndo?: () => void }) {
+  /* "Option 2, Tue 1 Dec": a comma, as rule 21 has it, never a middot chain */
+  const under = [option, at ? fmtAuWeekdayDayMonth(auDayOf(at)) : null].filter(Boolean).join(", ");
+  return (
+    <div className="qc-yes" role="status">
+      <i className="qc-tick" aria-hidden="true">
+        <Icon name="check" size={14} />
+      </i>
+      <span className="qc-yes-w">
+        <b>Manually accepted</b>
+        {under && <span>{under}</span>}
+      </span>
+      {onUndo && (
+        <Button kind="second" size={32} disabled={busy} onClick={onUndo} aria-label="Undo accepted">
+          Undo
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** THE SERVICEM8 CARD, PINNED AT THE PANEL'S FOOT (Isaac, 1 December 2026:
+    "sm8 stuff should be one card", then "anything sm8 related sit there,
+    inc send to sm8 button which is always on display/sent to sm8 (date) if
+    pressed, resend to sm8 if quote edited at all. pop up for remianing
+    info", and "dont use same header as the job cards"). A white card: its
+    title row, ServiceM8 and Details; the send as it stands (`slot`:
+    job-quote-send.tsx's Send, Sent and its day, or Resend); then Open their
+    PDF and Open in ServiceM8. Details opens the rest: ServiceM8's own quote
+    and this one's, a revised quote's own PDF, and what one press sends
+    (`details`). It was In ServiceM8, a card in the scroll, and To
+    ServiceM8 under it (2026-10-03, 21 October 2026). */
+export function Sm8Card({
   sm8,
   href,
   ours,
   onOpenPaper,
+  slot = null,
+  details = null,
 }: {
   sm8: Sm8Quote | null;
   /** ServiceM8's own page for the job, when there is one */
@@ -297,33 +340,30 @@ export function InServiceM8({
       what it came to to someone who sees money */
   ours: { at: string; value: string | null } | null;
   onOpenPaper?: (item: JobMediaItem) => void;
+  /** the send, as it stands */
+  slot?: ReactNode;
+  /** what one press sends, for Details */
+  details?: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
   const theirs = !!sm8 && (sm8.papers.length > 0 || !!sm8.sentOn);
-  if (!theirs && !ours) return null;
   const papers = sm8?.papers ?? [];
   const [first, ...more] = papers;
   const rows = first?.url ? more : papers;
+  const facts = theirs || !!ours || rows.length > 0;
+  if (!facts && !href && !slot && !details) return null;
   return (
-    <section className="qc-sm8" aria-label="In ServiceM8">
-      <h2 className="qc-sm8h">
-        <Icon name="servicem8" size={16} />
-        In ServiceM8
-      </h2>
-      {theirs && (
-        <p className="qc-sm8r">
-          <span>{sm8.sentOn ? `Their quote, sent ${fmtAuWeekdayDayMonth(sm8.sentOn)}` : "Their quote, not sent yet"}</span>
-          {sm8.value && <b>{sm8.value}</b>}
-        </p>
-      )}
-      {ours && (
-        <p className="qc-sm8r">
-          <span>{`This quote, sent ${fmtAuWeekdayDayMonth(auDayOf(ours.at))}`}</span>
-          {ours.value && <b>{ours.value}</b>}
-        </p>
-      )}
-      {rows.map((p) => (
-        <DocRow key={p.remoteId} item={p} onOpen={(item) => onOpenPaper?.(item)} />
-      ))}
+    <section className="qc-sm8" aria-label="ServiceM8">
+      <div className="qc-sm8h">
+        <Icon name="servicem8" size={20} />
+        <h2>ServiceM8</h2>
+        {(facts || details) && (
+          <Button kind="quiet" size={32} onClick={() => setOpen(true)}>
+            Details
+          </Button>
+        )}
+      </div>
+      {slot}
       {(first?.url || href) && (
         <div className="qc-pair">
           {first?.url && <Button onClick={() => onOpenPaper?.(first)}>Open their PDF</Button>}
@@ -334,6 +374,41 @@ export function InServiceM8({
           )}
         </div>
       )}
+      <Dialog
+        open={open}
+        heading="ServiceM8"
+        under="What it has, and what a send puts on the job"
+        width={720}
+        onClose={() => setOpen(false)}
+        foot={
+          <Button kind="second" onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <div className="qc-sm8d">
+          {facts && (
+            <div className="qc-dl">
+              {theirs && (
+                <p className="qc-sm8r">
+                  <span>{sm8.sentOn ? `Their quote, sent ${fmtAuWeekdayDayMonth(sm8.sentOn)}` : "Their quote, not sent yet"}</span>
+                  {sm8.value && <b>{sm8.value}</b>}
+                </p>
+              )}
+              {ours && (
+                <p className="qc-sm8r">
+                  <span>{`This quote, sent ${fmtAuWeekdayDayMonth(auDayOf(ours.at))}`}</span>
+                  {ours.value && <b>{ours.value}</b>}
+                </p>
+              )}
+              {rows.map((p) => (
+                <DocRow key={p.remoteId} item={p} onOpen={(item) => onOpenPaper?.(item)} />
+              ))}
+            </div>
+          )}
+          {details}
+        </div>
+      </Dialog>
     </section>
   );
 }
@@ -380,6 +455,7 @@ export function AddedRows({
 }
 
 export function QuoteRail({
+  yes,
   progress,
   added,
   design,
@@ -404,17 +480,20 @@ export function QuoteRail({
   card: ReactNode;
   /** Tiff building it, where there's no card to hold it */
   building: ReactNode;
-  /** what goes to ServiceM8 once it's accepted, as it stands today */
+  /** an accepted variation's lines to ServiceM8 (VariationSm8) */
   send: ReactNode;
-  /** the job in ServiceM8 */
+  /** the ServiceM8 card, pinned at the panel's foot over the next step */
   sm8: ReactNode;
   /** the one next step, pinned at the panel's foot */
   actions: ReactNode;
+  /** the customer's yes, pinned over the panel (AcceptedLine) */
+  yes?: ReactNode;
   /** the Proposal's choice, payment and notes, as rows, while it's up */
   proposal?: ReactNode;
 }) {
   return (
     <aside className="qc-rail qx-panel" aria-label="On this quote">
+      {yes}
       <div className="qc-scroll">
         {card ? (
           <section className="qx-sec" aria-label="The quote">
@@ -429,9 +508,11 @@ export function QuoteRail({
         {added}
         {design}
         {send}
-        {sm8}
       </div>
-      {actions}
+      <div className="qc-dock" role="group" aria-label="The next step">
+        {sm8}
+        {actions}
+      </div>
     </aside>
   );
 }

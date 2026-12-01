@@ -3,7 +3,7 @@
    beside the switch. */
 import { readingFromQuote } from "@/lib/certs/from-quote";
 import type { QuoteLine } from "../lines";
-import { byHandOf, fitKept, fitPrint, withKeptFit, sentStands, variationInSm8, variationMaterials, variationUntouched, withVariation, withVariationSent, withoutVariation, labourTasks, labourVisits, stageNamed, linesDraft, linesHours, linesMaterials, linesUnits, toggleAccepted, withApproval, withoutApproval, withSent, withLoading, withName, withNoDesign, withProposal } from "../lines-job";
+import { byHandOf, fitKept, fitPrint, withKeptFit, sentStands, variationInSm8, variationMaterials, variationUntouched, withVariation, withVariationSent, withoutVariation, labourTasks, labourVisits, stageNamed, linesDraft, linesHours, linesMaterials, linesUnits, toggleAccepted, withApproval, withWorkOrderSent, withoutApproval, withSent, withLoading, withName, withNoDesign, withProposal } from "../lines-job";
 import type { UnitSpecs } from "../lookups";
 import { acceptedOptions } from "../proposal";
 
@@ -27,6 +27,22 @@ describe("the accepted mark", () => {
     expect(toggleAccepted(bh([]), 1)).toEqual(bh([1]));
     expect(toggleAccepted(bh([1]), 0)).toEqual(bh([0]));
     expect(toggleAccepted(bh([0]), 0)).toEqual(bh([]));
+  });
+
+  /* the panel's Manually accepted line says the day (Isaac, 1 December 2026) */
+  it("keeps when it was marked, and reads it back only while it's accepted", () => {
+    const marked = toggleAccepted(bh([]), 0, "u-1", "2026-12-01T03:00:00Z");
+    expect(marked.acceptedMark).toEqual({ at: "2026-12-01T03:00:00Z", by: "u-1" });
+    expect(byHandOf({ byHand: marked }).acceptedMark).toEqual({ at: "2026-12-01T03:00:00Z", by: "u-1" });
+    expect(toggleAccepted(marked, 0, "u-1", "2026-12-02T03:00:00Z").acceptedMark).toBeNull();
+    expect(byHandOf({ byHand: { ...marked, accepted: [] } })).not.toHaveProperty("acceptedMark");
+  });
+
+  /* "resend to sm8 if quote edited at all" */
+  it("keeps the work order's send with what it carried, and drops one without it", () => {
+    const sent = withWorkOrderSent(bh([0]), "u-1", "2026-12-01T03:00:00Z", "k-1");
+    expect(byHandOf({ byHand: sent }).workOrderSent).toEqual({ at: "2026-12-01T03:00:00Z", by: "u-1", content: "k-1" });
+    expect(byHandOf({ byHand: { ...sent, workOrderSent: { at: "2026-12-01T03:00:00Z", by: "u-1" } } })).not.toHaveProperty("workOrderSent");
   });
 });
 

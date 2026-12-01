@@ -29,8 +29,8 @@ import { readSm8Raw } from "@/lib/integrations/sm8-write";
 import { sameEditDate } from "@/lib/integrations/sm8-note-plan";
 import { QUOTE_WORDS, quoteRows } from "@/lib/integrations/sm8-quote-plan";
 import { readSm8SendView, readVariationSendView, type SendAs } from "@/lib/quotes/sm8-send-server";
-import { markSent, markVariationSent } from "@/lib/quotes/lines-job-server";
-import { planKey } from "@/lib/quotes/sm8-send-plan";
+import { markSent, markVariationSent, markWorkOrderSent } from "@/lib/quotes/lines-job-server";
+import { planKey, sendContent } from "@/lib/quotes/sm8-send-plan";
 import { INVOICE_AGAIN, variationRows, variationSentLine } from "@/lib/quotes/sm8-variation-plan";
 import type { Variation } from "@/lib/quotes/lines-job";
 import { queueAcceptedQuote } from "./sm8-quote-queue";
@@ -125,6 +125,8 @@ export async function sendQuoteToSm8(
   const trial = rows.length > 0 && rows.every((r) => r.status === "trial");
   /* the quote marked sent, on its progress line: a trial run says so */
   if (sendAs === "quote" && (trial || rows.some((r) => r.status === "sent"))) await markSent(g.orgId, jobUuid, press.userId, trial).catch(() => null);
+  /* the work order's send, with what it carried, for the card's Sent and Resend */
+  if (sendAs === "accepted" && !trial && rows.some((r) => r.status === "sent")) await markWorkOrderSent(g.orgId, jobUuid, press.userId, sendContent(view.plan)).catch(() => null);
   return {
     ok: true,
     trial,

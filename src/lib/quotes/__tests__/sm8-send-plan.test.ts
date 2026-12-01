@@ -1,7 +1,8 @@
 import { priceBuildUp, roundedUp } from "../buildup";
 import { normaliseDraft } from "../proposal";
 import { allowedQuoteFields, quoteRows } from "@/lib/integrations/sm8-quote-plan";
-import { asPerQuoteItem, NOT_APPROVED, optionLines, planKey, quoteDescription, quoteSummary,
+import type { SendPlan } from "../sm8-send-plan";
+import { asPerQuoteItem, NOT_APPROVED, optionLines, planKey, sendContent, quoteDescription, quoteSummary,
   sendAsQuotePlan, sendPlan, usualTaxRate, type ProposalWords } from "../sm8-send-plan";
 
 /* Isaac, 2026-10-05: "if a quote is accepted, then it can turn that into the
@@ -133,6 +134,27 @@ describe("planKey", () => {
     const plan = { ok: false as const, why: "There's no quote on this job." };
     expect(planKey(plan)).toBe(planKey({ ...plan }));
     expect(planKey(plan)).not.toBe(planKey({ ok: false, why: "There's no quote on this job!" }));
+  });
+});
+
+/* "resend to sm8 if quote edited at all" (Isaac, 1 December 2026) */
+describe("sendContent", () => {
+  const sent: SendPlan = {
+    ok: true,
+    status: { from: "Quote", to: "Work Order" },
+    workDone: "Option 1: Ducted",
+    lines: [{ name: "As Per Quote", quantity: 1, unitPriceCents: 1_500_000, unitCostCents: 900_000 }],
+    remove: [{ uuid: "m-1", name: "As Per Quote" }],
+    taxRateUuid: "gst",
+    exGstCents: 1_500_000,
+  };
+  it("stays the same once it's gone, though the job is now a Work Order with the lines it sent", () => {
+    expect(sendContent({ ...sent, status: null, remove: [{ uuid: "m-2", name: "As Per Quote" }] })).toBe(sendContent(sent));
+  });
+  it("changes with the quote's words, lines or total, and is nothing for a plan that can't go", () => {
+    expect(sendContent({ ...sent, workDone: "Option 1: Ducted, 14 kW" })).not.toBe(sendContent(sent));
+    expect(sendContent({ ...sent, exGstCents: 1_600_000 })).not.toBe(sendContent(sent));
+    expect(sendContent({ ok: false, why: "No option is marked accepted." })).toBe("");
   });
 });
 

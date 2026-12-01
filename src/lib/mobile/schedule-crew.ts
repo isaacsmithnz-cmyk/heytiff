@@ -2,10 +2,10 @@ import "server-only";
 
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { listSm8StaffLinks } from "@/lib/integrations/links";
-import { plusDays } from "@/lib/workboard/dates";
 import { getPaySettings, shiftDefaultsFor } from "@/lib/timepay/query";
 import { normalHours, type NormalHours } from "@/components/timepay/logic";
 import { freeAfter } from "./free-after";
+import { leaveOn } from "./leave-span";
 import type { SchedulePayload } from "@/lib/workboard/schedule-query";
 import { DEFAULT_DAILY_MINUTES } from "@/lib/workboard/capacity-query";
 import { readWhoWorks } from "@/lib/schedule/who-works-query";
@@ -89,7 +89,6 @@ export async function crewNotBooked(
 
   const free: CrewFree[] = [];
   const off: CrewOff[] = [];
-  const next = `${plusDays(day.dayISO, 1)} 00:00:00`;
   for (const p of unbooked.sort((a, b) => a.name.localeCompare(b.name))) {
     const title = titles.get(low(p.uuid)) ?? null;
     const a = away.get(low(p.uuid));
@@ -97,19 +96,8 @@ export async function crewNotBooked(
       free.push({ uuid: p.uuid, name: p.name, title });
       continue;
     }
-    const allDay = a.start <= `${day.dayISO} 00:00:00` && a.end >= next;
-    const runsOn = a.end > next;
-    /* an end at midnight is the day before's last moment */
-    const lastDay = a.end.slice(11) === "00:00:00" ? plusDays(a.end.slice(0, 10), -1) : a.end.slice(0, 10);
-    off.push({
-      uuid: p.uuid,
-      name: p.name,
-      title,
-      word: a.name,
-      until: runsOn && lastDay > day.dayISO ? lastDay : null,
-      from: allDay || runsOn ? null : a.start,
-      to: allDay || runsOn ? null : a.end,
-    });
+    /* a whole day's leave is 00:00 to 23:59 in ServiceM8, all day here (./leave-span, bug 162) */
+    off.push({ uuid: p.uuid, name: p.name, title, ...leaveOn(a, day.dayISO) });
   }
   return { free, off, later };
 }

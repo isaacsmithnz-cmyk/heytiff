@@ -111,3 +111,8 @@ next-env.d.ts
 !/evals/check/cases/README.md
 !/evals/check/cases/example.json
 /evals/check/results/
+# Tiff's action cases are Isaac's real asks, naming real clients (src/lib/tiff/action-evals).
+/evals/actions/cases/*
+!/evals/actions/cases/README.md
+!/evals/actions/cases/example.json
+/evals/actions/results/

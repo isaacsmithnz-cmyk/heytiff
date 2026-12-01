@@ -133,6 +133,7 @@ import {
   bookJobIn,
   clearLeftoverBooking,
   markUnsuccessful,
+  reopenQuote,
   readBookingStates,
   readBookInContext,
   retryBooking,
@@ -458,6 +459,29 @@ describe("Mark Unsuccessful, from Analytics: the owner's", () => {
     expect((await markUnsuccessful({ jobUuid: JOB, pressId: randomUUID() })).ok).toBe(false);
     expect(writes()).toEqual([]);
     expect(postSm8JobStatus).not.toHaveBeenCalled();
+  });
+});
+
+/* Isaac, 1 December 2026: "also show options if change of mind", "either way" */
+describe("Reopen, from the quote's Declined: the owner's", () => {
+  it("(F) an owner's press makes the declined job a Quote again in ServiceM8, its status alone", async () => {
+    sm8.jobs.get(JOB)!.status = "Unsuccessful";
+    (fake.db.sm8_jobs[0] as Row).status = "Unsuccessful";
+    const r = await reopenQuote({ jobUuid: JOB, pressId: randomUUID() });
+    expect(r).toMatchObject({ ok: true, state: "sent" });
+    expect(postSm8JobStatus.mock.calls.map((c) => c.slice(1))).toEqual([[JOB, "Quote", ALEX]]);
+    expect(writes()).toEqual([expect.objectContaining({ op: "update", job_status_from: "Unsuccessful", job_status_to: "Quote" })]);
+  });
+
+  it("(F) a job that's a Quote already is done, and nothing is queued", async () => {
+    expect(await reopenQuote({ jobUuid: JOB, pressId: randomUUID() })).toMatchObject({ ok: true, state: "sent" });
+    expect(writes()).toEqual([]);
+  });
+
+  it("(F) anyone but an owner is refused, and nothing is read or queued", async () => {
+    as(COOWNER, "admin");
+    expect((await reopenQuote({ jobUuid: JOB, pressId: randomUUID() })).ok).toBe(false);
+    expect(writes()).toEqual([]);
   });
 });
 

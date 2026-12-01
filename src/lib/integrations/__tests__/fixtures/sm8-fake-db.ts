@@ -227,7 +227,9 @@ export function sm8WriteShapeOk(r: Row): boolean {
           r.target_uuid === r.sm8_job_uuid &&
           none("depends_on") &&
           ((r.job_status_from === "Quote" && (r.job_status_to === "Work Order" || r.job_status_to === "Unsuccessful")) ||
-            (r.job_status_from === "Work Order" && r.job_status_to === "Completed")) &&
+            (r.job_status_from === "Work Order" && r.job_status_to === "Completed") ||
+            /* docs/migrations/sm8_writes_reopen.sql */
+            (r.job_status_from === "Unsuccessful" && r.job_status_to === "Quote")) &&
           some("seen_edit_date") &&
           none("booking_staff_uuid") &&
           none("booking_start") &&

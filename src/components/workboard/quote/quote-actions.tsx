@@ -88,6 +88,7 @@ export function QuoteActions({
   onApprove,
   onUpdate,
   onAccept,
+  onDecline,
   review = null,
   checking = false,
   walk,
@@ -133,6 +134,10 @@ export function QuoteActions({
   onApprove: () => void;
   onUpdate: () => void;
   onAccept: () => void;
+  /** Manually decline, the owner's once it's gone to the customer: under
+      Manually accept or Update quote (Isaac, 1 December 2026, "Yes, build
+      it" to https://claude.ai/artifact/NxEusvMXTF2usg8Xhg4SUP); absent, none */
+  onDecline?: () => void;
   /** Tiff's check (review.ts), advice beside Mark ready to send: where it's
       left the quote; absent, there's no check to offer */
   review?: ReviewStep | null;
@@ -205,9 +210,16 @@ export function QuoteActions({
     ) : null;
   if (!node) return null;
   const left = step === "approve" && !ready && why && !answering ? <StateWord tone="look">{why}</StateWord> : null;
+  const decline =
+    onDecline && !variation && (step === "accept" || step === "update") ? (
+      <Button disabled={busy} onClick={onDecline}>
+        Manually decline
+      </Button>
+    ) : null;
   return (
     <div className="qc-dock" role="group" aria-label="The next step">
       {node}
+      {decline}
       {left}
     </div>
   );

@@ -41,7 +41,8 @@ import { changingWords, pastQuote as goneToClient, priceThemWords, withoutAdded,
 import { FormatBar, type BarPhoto } from "./format-bar";
 import { panelFoot, QuoteActions, Share, type Moved } from "./quote-actions";
 import { sm8JobUrl } from "@/lib/integrations/sm8-links";
-import { Dialog } from "@/components/parts/dialog";
+import { ConfirmDialog, Dialog } from "@/components/parts/dialog";
+import { markUnsuccessful, reopenQuote, type MakeWorkOrderAnswer } from "@/app/actions/booking-sm8";
 import { Button } from "@/components/parts/button";
 import { Field } from "@/components/parts/field";
 import { NoteToken } from "@/components/notes/note-token";
@@ -145,6 +146,10 @@ export type LinesView = {
   /** the customer's choices, by name and in words (choices.ts); what each
       does to the price comes with the price */
   choices?: ChoiceView[];
+  /** the job in ServiceM8, its uuid */
+  sm8Job?: string;
+  /** an owner, who may decline it there (Manually decline) */
+  owner?: boolean;
 };
 
 /** The job's brief, brought up to date or changed (route job-scope). */
@@ -349,6 +354,16 @@ export function QuoteLinesFace({
      designed); none at all to someone without the Studio */
   const designs = view?.designs ?? null;
   const pastQuote = !!jobStatus && jobStatus.trim().toLowerCase() !== "quote";
+  /* MANUALLY DECLINE (Isaac, 1 December 2026: "or manually decline?", then
+     "Yes, build it" to https://claude.ai/artifact/NxEusvMXTF2usg8Xhg4SUP,
+     "also show options if change of mind", "either way"): the job's status
+     in ServiceM8, as the mirror has it, or as a press here just made it
+     until the mirror reads the job again */
+  const [said, setSaid] = useState<{ status: "Unsuccessful" | "Quote"; over: string | null } | null>(null);
+  const statusNow = said && said.over === jobStatus ? said.status : jobStatus;
+  const declined = !!statusNow && statusNow.trim().toLowerCase() === "unsuccessful";
+  const quoteNow = !statusNow || statusNow.trim().toLowerCase() === "quote";
+  const [declining, setDeclining] = useState(false);
   const design =
     view && designs
       ? designState({ designs: designs.length, noDesign: !!view.noDesign, onWithout: !!view.approved || !!view.sent || accepted.length > 0 || pastQuote })
@@ -472,7 +487,9 @@ export function QuoteLinesFace({
   const yesUndoable = money && accepted.includes(at) && !(view?.variations ?? []).some((v) => v.option === at) && viewing == null;
   const stage: QuoteStage | null = !view
     ? null
-    : accepted.length > 0
+    : declined
+      ? { word: "Declined", settle: false }
+      : accepted.length > 0
       ? { word: "Customer accepted", settle: false, good: true }
       : sentForReal
         ? { word: "Sent", settle: false, good: true }
@@ -520,6 +537,51 @@ export function QuoteLinesFace({
   useEffect(() => {
     acceptNow.current = accept;
   });
+
+  /* what ServiceM8's answer to a press says: gone, on its way, or a trial */
+  const sm8Answer = (r: MakeWorkOrderAnswer, status: "Unsuccessful" | "Quote"): boolean => {
+    if (!r.ok) {
+      setNote(r.error);
+      return false;
+    }
+    if (r.state === "sent") setSaid({ status, over: jobStatus });
+    if (r.state === "waiting") onToast?.("On its way to ServiceM8");
+    if (r.state === "trial") setNote("Trial run: checked, and nothing sent.");
+    return true;
+  };
+  /* the customer said no: the yes taken back first where there was one,
+     then the job Unsuccessful in ServiceM8 */
+  const decline = async () => {
+    const sm8Job = view?.sm8Job;
+    if (!sm8Job) return;
+    setBusy(true);
+    setNote(null);
+    if (accepted.includes(at)) {
+      const v = await post({ op: "accept", option: at });
+      if (!v?.ok) {
+        setBusy(false);
+        setDeclining(false);
+        return setNote(v?.reason ?? "That didn't save. Try again.");
+      }
+    }
+    const r = await markUnsuccessful({ jobUuid: sm8Job, pressId: crypto.randomUUID() });
+    setBusy(false);
+    setDeclining(false);
+    if (sm8Answer(r, "Unsuccessful")) onPriced();
+  };
+  /* they changed their mind: a Quote again in ServiceM8 (Undo), and the
+     customer's yes after it (Manually accept) */
+  const reopen = async (thenAccept: boolean) => {
+    const sm8Job = view?.sm8Job;
+    if (!sm8Job) return;
+    setBusy(true);
+    setNote(null);
+    const r = await reopenQuote({ jobUuid: sm8Job, pressId: crypto.randomUUID() });
+    setBusy(false);
+    if (!sm8Answer(r, "Quote")) return;
+    if (thenAccept) await accept();
+    else onPriced();
+  };
 
   /* LINES TAKEN OFF (Isaac, 6 November 2026, on 3054: "Need to be able to
      remove line items, swap them out"): one option's, or the same line on
@@ -1050,7 +1112,7 @@ export function QuoteLinesFace({
   const moveAct = useRef<(key: string) => void>(() => undefined);
   useEffect(() => {
     moveAct.current = (key) => {
-      if (key === "accept") void accept();
+      if (key === "accept") void (declined ? reopen(true) : accept());
       if (key === "update") setUpdating("");
     };
   });
@@ -1153,7 +1215,11 @@ export function QuoteLinesFace({
         sent={!!sentAt}
         onApprove={() => void (variation ? markVariation("variation-approve", variation.option, true) : act({ op: "approve" }))}
         onUpdate={() => setUpdating("")}
-        onAccept={() => void (variation ? markVariation("variation-accept", variation.option, !variation.acceptedAt) : accept())}
+        onAccept={() => void (variation ? markVariation("variation-accept", variation.option, !variation.acceptedAt) : declined ? reopen(true) : accept())}
+        /* the owner's, once it's gone to the customer and while ServiceM8 has it as a Quote */
+        onDecline={
+          view?.owner && money && view.sm8Job && !variation && !shown && !declined && quoteNow && (sentForReal || accepted.length > 0) ? () => setDeclining(true) : undefined
+        }
         review={rstep}
         checking={checking}
         walk={walkCard}
@@ -1360,6 +1426,12 @@ export function QuoteLinesFace({
           />
         )}
         {naming && <AltDialog key={naming.key} choice={naming} busy={busy} onClose={() => setAltAsk(null)} onSave={(name) => void addAlt(naming, name)} error={note} />}
+        {/* Manually decline asks first; Undo puts it back, so nothing is lost and the button is blue */}
+        {declining && (
+          <ConfirmDialog heading="Decline the quote?" confirm="Decline quote" cancel="Keep it" danger={false} busy={busy} onConfirm={() => void decline()} onClose={() => setDeclining(false)}>
+            <p>The job goes to Unsuccessful in ServiceM8. Undo puts it back to Quote.</p>
+          </ConfirmDialog>
+        )}
         {/* the panel stands beside Build, Breakdown and the Proposal (Isaac,
             21 November 2026, "Build all three" to the mock) */}
         <QuoteRail
@@ -1369,6 +1441,8 @@ export function QuoteLinesFace({
               steps={steps}
               /* the customer's yes is said once, here, with Undo beside it, not again at the foot */
               onUndoAccepted={money && !variation && !shown && accepted.includes(at) ? () => void accept() : undefined}
+              /* declined in ServiceM8: Status · Declined, and the owner's Undo */
+              declined={declined ? { onUndo: view?.owner && money && view.sm8Job ? () => void reopen(false) : undefined } : undefined}
               busy={busy}
             >
               {tiff !== null ? confirm : null}

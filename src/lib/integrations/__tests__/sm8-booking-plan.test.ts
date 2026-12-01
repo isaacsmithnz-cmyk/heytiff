@@ -75,6 +75,10 @@ describe("a booking row's subject", () => {
     const lost = bookingSubject.lost("2026-09-26 22:05:45");
     expect(lost).toBe("status:un:2026-09-26T22:05:45");
     expect(parseBookingSubject(lost)).toEqual({ via: "status", seenEditDate: "2026-09-26 22:05:45", to: "Unsuccessful", released: false });
+    // a declined quote made a Quote again has its own too
+    const reopen = bookingSubject.reopen("2026-09-26 22:05:45");
+    expect(reopen).toBe("status:re:2026-09-26T22:05:45");
+    expect(parseBookingSubject(reopen)).toEqual({ via: "status", seenEditDate: "2026-09-26 22:05:45", to: "Quote", released: false });
     expect(parseBookingSubject(bookingSubject.undo("row-1"))).toEqual({ via: "undo", createRowId: "row-1", released: false });
     expect(parseBookingSubject(bookingSubject.clear("act-1"))).toEqual({ via: "clear", activityUuid: "act-1", released: false });
     for (const s of [slot, status, bookingSubject.undo("row-1"), bookingSubject.clear("act-1")]) expect(s).not.toMatch(/\s/);
@@ -876,6 +880,16 @@ describe("a Quote marked Unsuccessful's line", () => {
       "Not marked Unsuccessful. Changed in ServiceM8. Look again.",
     );
     expect(statusLine(lost({ status: "failed", maybe_landed: true }), [], null)?.key).toBe("line.lostUnsure");
+  });
+});
+
+describe("a declined quote made a Quote again's line", () => {
+  const back = (over: Partial<StatusRowIn> = {}) => statusRow({ job_status_to: "Quote", ...over });
+  it("says it in its own words: going, went, didn't, or may have", () => {
+    expect(statusLine(back({ status: "queued" }), [], null)?.text).toBe("Making it a Quote again in ServiceM8…");
+    expect(statusLine(back(), [], null)).toEqual({ key: "line.reopenSent", text: "A Quote again in ServiceM8", tone: "ok", acts: [] });
+    expect(statusLine(back({ status: "cancelled", last_error: W.row.changed }), [], null)?.text).toBe("Not made a Quote again. Changed in ServiceM8. Look again.");
+    expect(statusLine(back({ status: "failed", maybe_landed: true }), [], null)?.key).toBe("line.reopenUnsure");
   });
 });
 

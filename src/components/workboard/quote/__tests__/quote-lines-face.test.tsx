@@ -6,6 +6,14 @@ import type { QuotePrice } from "@/lib/quotes/quote-price-server";
 import { cents2 } from "@/lib/quotes/quote-sum";
 import { QuoteLinesFace } from "../quote-lines-face";
 
+/* Manually decline's presses: the owner's status changes in ServiceM8 */
+const markUnsuccessful = jest.fn(async (_input: { jobUuid: string; pressId: string }) => ({ ok: true as const, state: "sent" as const, rowId: "r1" }));
+const reopenQuote = jest.fn(async (_input: { jobUuid: string; pressId: string }) => ({ ok: true as const, state: "sent" as const, rowId: "r2" }));
+jest.mock("@/app/actions/booking-sm8", () => ({
+  markUnsuccessful: (input: { jobUuid: string; pressId: string }) => markUnsuccessful(input),
+  reopenQuote: (input: { jobUuid: string; pressId: string }) => reopenQuote(input),
+}));
+
 /* The quote by hand on its kept lines (the engine rebuild, slice 2.3, to
    Isaac's mock-ups of 7 October), on 3377's downstairs units. */
 
@@ -1843,5 +1851,99 @@ describe("the customer's choices", () => {
     render(<QuoteLinesFace job="job-3377" price={undefined} onPriced={jest.fn()} money={false} />);
     await linesRead();
     expect(screen.queryByRole("heading", { name: "Choices" })).toBeNull();
+  });
+});
+
+/* Isaac, 1 December 2026: "or manually decline?", then "Yes, build it" to
+   https://claude.ai/artifact/NxEusvMXTF2usg8Xhg4SUP, "also show options if
+   change of mind", "either way" */
+describe("Manually decline", () => {
+  const SM8_JOB = "0b6f0b3e-0000-4000-8000-000000000001";
+  const sentView = (over: Record<string, unknown> = {}) => ({
+    ...view([indoor]),
+    approved: true,
+    proposal: null,
+    sent: { at: "2026-12-01T01:00:00Z", by: "u-isaac", trial: false },
+    sm8Job: SM8_JOB,
+    owner: true,
+    ...over,
+  });
+  beforeEach(() => {
+    markUnsuccessful.mockClear();
+    reopenQuote.mockClear();
+  });
+
+  it("is the owner's, under Manually accept once it's sent; it asks, then marks the job Unsuccessful and says Declined", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => sentView() }));
+    render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} jobStatus="Quote" />);
+    const group = within(await screen.findByRole("group", { name: "The next step" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Manually accept", "Manually decline"]);
+    fireEvent.click(group.getByRole("button", { name: "Manually decline" }));
+    const ask = within(await screen.findByRole("dialog", { name: "Decline the quote?" }));
+    expect(ask.getByText("The job goes to Unsuccessful in ServiceM8. Undo puts it back to Quote.")).toBeInTheDocument();
+    fireEvent.click(ask.getByRole("button", { name: "Decline quote" }));
+    await waitFor(() => expect(markUnsuccessful).toHaveBeenCalledWith(expect.objectContaining({ jobUuid: SM8_JOB })));
+    const where = within(screen.getByRole("region", { name: "Where it's up to" }));
+    expect((await where.findByText("Declined")).closest("li")).toHaveClass("bad");
+    expect(where.queryByText("Sent to ServiceM8")).toBeNull();
+    /* changed their mind: Manually accept is still the foot's */
+    expect(within(screen.getByRole("group", { name: "The next step" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Manually accept"]);
+  });
+
+  it("accepted, then they back out: under Update quote, the yes taken back first, then the job Unsuccessful", async () => {
+    const order: string[] = [];
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async (_u: string, init?: { body?: string }) => {
+      if (init?.body && JSON.parse(init.body).op === "accept") order.push("unaccept");
+      return { json: async () => sentView({ accepted: order.includes("unaccept") ? [] : [0] }) };
+    });
+    markUnsuccessful.mockImplementationOnce(async () => {
+      order.push("unsuccessful");
+      return { ok: true as const, state: "sent" as const, rowId: "r1" };
+    });
+    render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} jobStatus="Quote" />);
+    const group = within(await screen.findByRole("group", { name: "The next step" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Update quote", "Manually decline"]);
+    fireEvent.click(group.getByRole("button", { name: "Manually decline" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Decline the quote?" })).getByRole("button", { name: "Decline quote" }));
+    await waitFor(() => expect(order).toEqual(["unaccept", "unsuccessful"]));
+  });
+
+  it("isn't offered to someone who isn't an owner, or before it's sent", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => sentView({ owner: false }) }));
+    const { unmount } = render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} jobStatus="Quote" />);
+    expect(await within(await screen.findByRole("group", { name: "The next step" })).findByRole("button", { name: "Manually accept" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manually decline" })).toBeNull();
+    unmount();
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => ({ json: async () => sentView({ sent: null }) }));
+    render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} jobStatus="Quote" />);
+    await screen.findByRole("group", { name: "The next step" });
+    expect(screen.queryByRole("button", { name: "Manually decline" })).toBeNull();
+  });
+
+  it("declined in ServiceM8: Undo makes it a Quote again, and Manually accept does that, then marks the yes", async () => {
+    const posted: Record<string, unknown>[] = [];
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async (_u: string, init?: { body?: string }) => {
+      if (init?.body) posted.push(JSON.parse(init.body));
+      return { json: async () => sentView() };
+    });
+    render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} jobStatus="Unsuccessful" />);
+    const where = within(await screen.findByRole("region", { name: "Where it's up to" }));
+    expect((await where.findByText("Declined")).closest("li")).toHaveClass("bad");
+    fireEvent.click(where.getByRole("button", { name: "Undo declined" }));
+    await waitFor(() => expect(reopenQuote).toHaveBeenCalledWith(expect.objectContaining({ jobUuid: SM8_JOB })));
+    expect(await where.findByText("Sent to ServiceM8")).toBeInTheDocument();
+    expect(posted.some((p) => p.op === "accept")).toBe(false);
+  });
+
+  it("declined, then Manually accept: a Quote again in ServiceM8 first, then the customer's yes", async () => {
+    const posted: Record<string, unknown>[] = [];
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async (_u: string, init?: { body?: string }) => {
+      if (init?.body) posted.push(JSON.parse(init.body));
+      return { json: async () => sentView() };
+    });
+    render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} jobStatus="Unsuccessful" />);
+    fireEvent.click(await within(await screen.findByRole("group", { name: "The next step" })).findByRole("button", { name: "Manually accept" }));
+    await waitFor(() => expect(posted).toContainEqual(expect.objectContaining({ op: "accept" })));
+    expect(reopenQuote).toHaveBeenCalledTimes(1);
   });
 });

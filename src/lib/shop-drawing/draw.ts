@@ -389,7 +389,7 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
     const d = e === "TDF" ? 35 : e === "Turnout" ? (pc.turn[id as keyof typeof pc.turn] ?? 20) : 0;
     if (!d) continue;
     const B = band(fc.v, n, d, true);
-    const g = Math.round(255 - 250 * (0.03 + (1 - Math.max(0, dot(mul(n, -1) as V3, Lt))) * 0.2));
+    const g = Math.round((255 - 250 * (0.03 + (1 - Math.max(0, dot(mul(n, -1) as V3, Lt))) * 0.2)) * 0.92);
     marks.push({ k: "path", d: poly(B.map(P)), stroke: INK, width: o.thumb ? 0.8 : 1, fill: `rgb(${g},${g},${g})` });
   }
   /* the inside, in sight only through an open end */
@@ -428,7 +428,9 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       if (d) {
         const B = band(fc.v, n, d, e !== "Turn-in");
         const [outer, inner] = e === "Turn-in" ? [fc.v, B] : [B, fc.v];
-        marks.push({ k: "path", d: poly(outer.map(P)) + poly(inner.slice().reverse().map(P)), stroke: "none", width: 0, fill });
+        /* a shade darker than a face, so a frame on top reads against the page and against the piece */
+        const fg = Math.round(g * 0.92);
+        marks.push({ k: "path", d: poly(outer.map(P)) + poly(inner.slice().reverse().map(P)), stroke: "none", width: 0, fill: `rgb(${fg},${fg},${fg})` });
         marks.push({ k: "path", d: poly((e === "Turn-in" ? B : outer).map(P)), stroke: INK, width: o.thumb ? 0.8 : 1 });
       }
       if (ins) {
@@ -481,14 +483,19 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       return Q.some((a, i) => R.some((c, j) => cross2(a, Q[(i + 1) % Q.length], c, R[(j + 1) % R.length])));
     });
   };
+  /* An open end with nothing of the piece out past it is drawn last: its frame stands out in its own plane, in front
+     of the faces beside it, which a face nearer by its middle covered (a shoe's and a side branch's top frame showed
+     on the far sides only). */
+  const last = shown.filter((x) => open.has(x.fc.id ?? "") && all.every((v) => dot(sub(v, x.fc.v[0]), x.n) < 0.5));
   if (ways.length) {
     const back = shown.filter(through);
     /* by each face's farthest corner: a cheek's middle can sit nearer than a wall that stands in front of it */
     const deep = (x: { fc: Face3 }) => Math.min(...x.fc.v.map((v) => dot(v, CV.v)));
     const first = [...inside.map((x) => ({ ...x, in: true })), ...back.map((x) => ({ ...x, in: false, hole: false }))].sort((a, b) => deep(a) - deep(b) || far(a, b));
     for (const x of first) (x.in ? drawIn : drawOut)(x);
-    for (const x of shown) if (!back.includes(x)) drawOut(x);
-  } else for (const x of shown) drawOut(x);
+    for (const x of shown) if (!back.includes(x) && !last.includes(x)) drawOut(x);
+  } else for (const x of shown) if (!last.includes(x)) drawOut(x);
+  for (const x of last) drawOut(x);
   S.filter((s) => s.vis).forEach(spig);
   /* a transition's side being set: the left end's outline carried to the right, dashed, so the gaps read against it */
   if (pc.kind === "box" && isTr(pc) && o.faces && ["front", "back", "top", "bottom"].includes(o.face ?? "")) {

@@ -8402,7 +8402,7 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-popwhen b { font-weight:600; }
 .fg .sc-popline { margin:0; font-size:14px; line-height:20px; color:var(--ink); overflow-wrap:anywhere; }
 .fg .sc-popabout { font-size:14px; line-height:20px; color:var(--q); }
-.fg .sc-popacts { display:flex; gap:8px; margin-top:4px; }
+.fg .sc-popacts { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 /* THE WEEK (the mock's "The week"): a row per person, a column per day; a
    booking one line, a job over days one bar; an empty day says Free, and
    each day's head counts who's free */

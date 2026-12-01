@@ -42,22 +42,32 @@ function named(list: unknown): BookingMove[] | null {
   return out;
 }
 
+/** One change through the engine, from this session; null where the press can't be made. */
+async function run(change: ScheduleChange) {
+  const pressed = await sm8PressFromSession();
+  if (!pressed) return null;
+  const [role, manage] = await Promise.all([getDbRole(), can("workboard_manage")]);
+  const ctx: MobileCtx = {
+    userId: pressed.userId,
+    orgId: pressed.orgId,
+    role,
+    caps: new Set<Capability>(manage ? ["workboard_manage"] : []),
+    orgIds: [pressed.orgId],
+  };
+  return changeSchedule(ctx, pressed, { change, tell: true });
+}
+
+/* the pages that read the day: the Schedule, the Workboard and Home, as Book in refreshes its own */
+const refreshDays = () => {
+  for (const path of ["/dashboard/schedule", "/dashboard/workboard", "/dashboard"]) revalidatePath(path);
+};
+
 async function press(change: MoveUndo): Promise<MoveResult> {
   try {
-    const pressed = await sm8PressFromSession();
-    if (!pressed) return { ok: false, error: BOOKING_WORDS.press.noManage };
-    const [role, manage] = await Promise.all([getDbRole(), can("workboard_manage")]);
-    const ctx: MobileCtx = {
-      userId: pressed.userId,
-      orgId: pressed.orgId,
-      role,
-      caps: new Set<Capability>(manage ? ["workboard_manage"] : []),
-      orgIds: [pressed.orgId],
-    };
-    const r = await changeSchedule(ctx, pressed, { change, tell: true });
+    const r = await run(change);
+    if (!r) return { ok: false, error: BOOKING_WORDS.press.noManage };
     if (!r.ok) return { ok: false, error: r.error };
-    /* the pages that read the day: the Schedule, the Workboard and Home, as Book in refreshes its own */
-    for (const path of ["/dashboard/schedule", "/dashboard/workboard", "/dashboard"]) revalidatePath(path);
+    refreshDays();
     return { ok: true, said: r.said, state: r.state, undo: r.undo?.do === "shift" ? r.undo : null };
   } catch {
     return { ok: false, error: BOOKING_WORDS.press.unqueued };
@@ -69,6 +79,55 @@ export async function moveBookings(input: { bookings: BookingMove[] }): Promise<
   const bookings = named(input?.bookings);
   if (!bookings) return { ok: false, error: BOOKING_WORDS.press.unqueued };
   return press({ do: "shift", bookings });
+}
+
+/* A BOOKING CANCELLED FROM ITS CARD (Isaac, 1 December 2026, after finding
+   only ServiceM8 could take a test booking off: "Yes, mock it", then "Yes,
+   build both"): each booking named comes off through the engine's Take
+   off, as ServiceM8's Cancel booking does, whoever was on it told; a
+   team's booking is one each, and all come off. The answer carries the
+   bookings that put them back. */
+export type CancelUndo = Extract<ScheduleChange, { do: "book" }>;
+export type CancelResult = { ok: true; state: "sent" | "waiting" | "trial"; undo: CancelUndo[] } | { ok: false; error: string };
+
+export async function cancelBookings(input: { activities: string[] }): Promise<CancelResult> {
+  const list = Array.isArray(input?.activities) ? input.activities.map(text).filter(Boolean) : [];
+  if (list.length === 0 || list.length > SHIFT_MAX) return { ok: false, error: BOOKING_WORDS.press.unqueued };
+  try {
+    const undo: CancelUndo[] = [];
+    let state: "sent" | "waiting" | "trial" = "sent";
+    for (const activity of list) {
+      const r = await run({ do: "off", activity });
+      if (!r) return { ok: false, error: BOOKING_WORDS.press.noManage };
+      if (!r.ok) {
+        if (undo.length) refreshDays();
+        return { ok: false, error: r.error };
+      }
+      if (r.undo?.do === "book") undo.push(r.undo);
+      if (r.state !== "sent") state = r.state;
+    }
+    refreshDays();
+    return { ok: true, state, undo };
+  } catch {
+    return { ok: false, error: BOOKING_WORDS.press.unqueued };
+  }
+}
+
+/** Put cancelled bookings back: each booked again as it was. */
+export async function undoCancelBookings(input: { undo: CancelUndo[] }): Promise<{ ok: true } | { ok: false; error: string }> {
+  const list = Array.isArray(input?.undo) ? input.undo.filter((u) => u?.do === "book") : [];
+  if (list.length === 0 || list.length > SHIFT_MAX) return { ok: false, error: BOOKING_WORDS.press.unqueued };
+  try {
+    for (const u of list) {
+      const r = await run({ do: "book", staff: text(u.staff), job: text(u.job), start: text(u.start), end: text(u.end) });
+      if (!r) return { ok: false, error: BOOKING_WORDS.press.noManage };
+      if (!r.ok) return { ok: false, error: r.error };
+    }
+    refreshDays();
+    return { ok: true };
+  } catch {
+    return { ok: false, error: BOOKING_WORDS.press.unqueued };
+  }
 }
 
 /** Put a move back: the change the move answered with, read again as it stands. */

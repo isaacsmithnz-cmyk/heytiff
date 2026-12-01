@@ -1,0 +1,11 @@
+{
+  "id": "example-booking",
+  "why": "A booking named by its street and client, with no job number",
+  "said": ["Book me into 40 Lorem St, Sampleton, for Rivers Building at 11 for 30 minutes"],
+  "at": "2026-12-02T09:58:00+11:00",
+  "expect": [
+    { "actions": [{ "kind": "book", "job": "1234", "who": "Sam Rivers", "day": "2026-12-02", "start": "11:00", "minutes": 30 }] },
+    { "pick": ["1234"] }
+  ],
+  "never": ["reminder"]
+}

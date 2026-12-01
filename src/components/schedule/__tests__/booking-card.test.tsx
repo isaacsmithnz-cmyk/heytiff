@@ -5,6 +5,7 @@ import type { DayBlock } from "@/lib/schedule/board";
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }) }));
 jest.mock("@/app/actions/booking-sm8", () => ({ bookJobIn: jest.fn(), readBookInContext: jest.fn(), takeBackBooking: jest.fn() }));
 jest.mock("@/app/actions/schedule-panel", () => ({ loadSchedulePanel: jest.fn() }));
+jest.mock("@/app/actions/job-stars", () => ({ jobStarred: async () => false, starJob: jest.fn() }));
 jest.mock("@/components/making/regular-days-off-form", () => ({ RegularDaysOffForm: () => null }));
 jest.mock("@/app/actions/schedule-blocks", () => ({ makeScheduleBlock: jest.fn(), placeScheduleBlock: jest.fn(), unplaceScheduleBlock: jest.fn(), removeScheduleBlock: jest.fn() }));
 jest.mock("@/app/actions/schedule-move", () => ({ moveBookings: jest.fn(), undoMoveBookings: jest.fn() }));

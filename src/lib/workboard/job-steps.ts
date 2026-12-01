@@ -65,6 +65,11 @@ export type StepInput = {
   noDeposit?: boolean;
   /** a booking still on the job that it no longer needs (isLeftover) */
   leftover?: boolean;
+  /** HeyTiff's quote marked accepted (Manually accept) while ServiceM8
+      still has the job a Quote, before the work order goes (Isaac,
+      1 December 2026, on 3625: "On the job page it says waiting for an
+      answer, accepted is not selected") */
+  acceptedHere?: boolean;
 };
 
 const LABEL: Record<StepKey, string> = {
@@ -96,7 +101,7 @@ export function jobSteps(j: StepInput, moneyVisible: boolean): JobStep[] {
   const status = (j.status ?? "").trim().toLowerCase();
   const declined = status === "unsuccessful";
   const completed = status === "completed";
-  const accepted = !declined && (!!j.workOrderDate || status === "work order" || completed);
+  const accepted = !declined && (!!j.workOrderDate || status === "work order" || completed || !!j.acceptedHere);
   const quoted = !!j.quoteSentOn || accepted;
   const days = [...new Set(j.visitDays)].sort();
 

@@ -61,6 +61,20 @@ describe("where a job is up to", () => {
     ]);
   });
 
+  it("a quote marked accepted in HeyTiff is Accepted while ServiceM8 still has it a Quote", () => {
+    expect(line({ status: "Quote", quoteSentOn: "2026-08-27", acceptedHere: true }, false)).toEqual([
+      "enquiry:done:20 Aug",
+      "quoted:done:Sent 27 Aug",
+      "accepted:done",
+      "materials:skip:None listed",
+      "installation:now",
+    ]);
+  });
+
+  it("a declined quote stays declined though HeyTiff marked it accepted", () => {
+    expect(line({ status: "Unsuccessful", quoteSentOn: "2026-08-27", acceptedHere: true }, false)[2]).toBe("accepted:bad");
+  });
+
   it("an accepted job with its deposit invoiced shows the deposit as the warning", () => {
     const s = jobSteps({ ...base, status: "Work Order", quoteSentOn: "2026-08-27", workOrderDate: "2026-08-28", family: family([claim({}), claim({ index: 2, stage: "Final", state: "not_invoiced", raisedOn: null })]) }, true);
     expect(s.find((x) => x.key === "deposit")).toMatchObject({ state: "warn", fact: "Invoiced 28 Aug" });

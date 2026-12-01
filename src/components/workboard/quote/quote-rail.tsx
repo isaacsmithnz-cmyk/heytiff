@@ -198,12 +198,16 @@ export function OptionPick({ rows, onPick, pick }: { rows: { option: number; nam
 export function WhereUpTo({
   steps,
   onUndoAccepted,
+  declined,
   busy = false,
   children,
 }: {
   steps: QuoteStep[];
   /** Undo beside Customer accepted, where the yes is said */
   onUndoAccepted?: () => void;
+  /** declined in ServiceM8 (Manually decline): one row, Status · Declined,
+      in red, with the owner's Undo beside it, in place of the rest */
+  declined?: { onUndo?: () => void };
   busy?: boolean;
   /** what's to confirm, between what needs a look and what's next */
   children?: ReactNode;
@@ -230,6 +234,27 @@ export function WhereUpTo({
       )}
     </li>
   );
+  if (declined)
+    return (
+      <section className="qx-sec" aria-label="Where it's up to">
+        <h2 className="qx-head">Where it&rsquo;s up to</h2>
+        <div className="qx-card qx-rows">
+          {children}
+          <ol className="qx-steps" aria-label="Where the quote is">
+            <li className="qx-row qx-step bad">
+              <i className="qx-dot" aria-hidden="true" />
+              <b>Status</b>
+              <span className="qx-r">Declined</span>
+              {declined.onUndo && (
+                <Button kind="quiet" size={32} disabled={busy} onClick={declined.onUndo} aria-label="Undo declined">
+                  Undo
+                </Button>
+              )}
+            </li>
+          </ol>
+        </div>
+      </section>
+    );
   return (
     <section className="qx-sec" aria-label="Where it's up to">
       <h2 className="qx-head">Where it&rsquo;s up to</h2>

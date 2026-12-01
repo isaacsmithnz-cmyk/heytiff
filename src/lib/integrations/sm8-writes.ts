@@ -419,9 +419,10 @@ export type Sm8WriteToQueue = {
   /** A status change from a Quote: to a Work Order (Book in, Make it a Work
       Order), or to Unsuccessful (an owner's Mark Unsuccessful on Analytics);
       or from a Work Order to Completed (the office's Checked on Ready to
-      invoice), and nothing else. */
-  statusFrom?: "Quote" | "Work Order";
-  statusTo?: "Work Order" | "Unsuccessful" | "Completed";
+      invoice); or from Unsuccessful back to a Quote (Undo on a quote
+      declined by hand), and nothing else. */
+  statusFrom?: "Quote" | "Work Order" | "Unsuccessful";
+  statusTo?: "Work Order" | "Unsuccessful" | "Completed" | "Quote";
   /* LEAVE'S DETAILS (docs/migrations/sm8_leave_queue.sql) go in columns of
      their own, leave_staff_uuid, leave_start and leave_end, from staffUuid,
      start and end above: written only for kind "leave", so every other

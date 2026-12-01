@@ -419,13 +419,18 @@ async function sendBooking(
   /* A status row's target: a Work Order (Book in, Make it a Work Order), or
      Unsuccessful (an owner's Mark Unsuccessful on Analytics), both from a
      Quote and nothing else; or Completed (the office's Checked on a finished
-     job), from a Work Order and nothing else. */
+     job), from a Work Order and nothing else; or a Quote again (Undo on a
+     quote declined by hand), from Unsuccessful and nothing else. */
   const lost = row.job_status_to === "Unsuccessful";
   const completing = row.job_status_to === "Completed";
-  const target: "Work Order" | "Unsuccessful" | "Completed" = completing ? "Completed" : lost ? "Unsuccessful" : "Work Order";
-  const from: "Quote" | "Work Order" = completing ? "Work Order" : "Quote";
+  const reopening = row.job_status_to === "Quote";
+  const target: "Work Order" | "Unsuccessful" | "Completed" | "Quote" = completing ? "Completed" : lost ? "Unsuccessful" : reopening ? "Quote" : "Work Order";
+  const from: "Quote" | "Work Order" | "Unsuccessful" = completing ? "Work Order" : reopening ? "Unsuccessful" : "Quote";
   const notFromQuote = (status: string | null) =>
-    fillWords(completing ? BOOKING_WORDS.row.jobNotWorkOrder : lost ? BOOKING_WORDS.row.jobNotQuote : BOOKING_WORDS.row.jobNotBookable, { status: status ?? BOOKING_WORDS.fill.status });
+    fillWords(
+      completing ? BOOKING_WORDS.row.jobNotWorkOrder : lost ? BOOKING_WORDS.row.jobNotQuote : reopening ? BOOKING_WORDS.row.jobNotUnsuccessful : BOOKING_WORDS.row.jobNotBookable,
+      { status: status ?? BOOKING_WORDS.fill.status }
+    );
 
   /* ── 0. a status row that may have landed: read the job before anything
      can end it ── */
@@ -631,7 +636,10 @@ async function sendBooking(
     if (res.status === 404) return done("cancelled", BOOKING_WORDS.row.jobGone, { httpStatus: 404 });
     const said = verdictFor(res.outcome, attempts, ctx());
     /* a refusal says which change it refused */
-    const v = (lost || completing) && said.error === BOOKING_WORDS.row.statusRefused ? { ...said, error: completing ? BOOKING_WORDS.row.doneRefused : BOOKING_WORDS.row.lostRefused } : said;
+    const v =
+      (lost || completing || reopening) && said.error === BOOKING_WORDS.row.statusRefused
+        ? { ...said, error: completing ? BOOKING_WORDS.row.doneRefused : reopening ? BOOKING_WORDS.row.reopenRefused : BOOKING_WORDS.row.lostRefused }
+        : said;
     /* no answer, a 408 or a 5xx: it may have made the change */
     if (res.outcome.kind === "unavailable") return { ...fromVerdict(v, res.status), remote: res.remote, uploadLost: true };
     return { ...fromVerdict(v, res.status), remote: res.remote };

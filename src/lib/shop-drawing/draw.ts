@@ -538,7 +538,8 @@ export type Flat = {
   flanges: { a: V2; dir: V2 }[];
   shapes?: Shp[];
   light?: [V2, V2][];
-  radius?: { c: V2; p: V2; t: string; text: string } | null;
+  /** auto: it follows another size till it's given its own, so blank it's faint, not asked for. */
+  radius?: { c: V2; p: V2; t: string; text: string; auto?: boolean } | null;
   dashed?: ((s: number) => V2[]) | null;
   /** Room the view needs round it at a dimension spacing of 15, when more than the default. */
   margin?: [number, number, number, number] | null;
@@ -736,7 +737,7 @@ function formViews(pc: FormPiece): Flat[] {
   const spig = pc.shape === "round-spigot";
   /* a damper: its blade across the round, dashed */
   const shapes: Shp[] = spig && !pc.plain ? [{ pts: [[p.E * 0.15, -p.E * 0.15], [p.E * 0.85, -p.E * 0.85]], t: "", open: true, dash: true, col: GREYQ }] : [];
-  const side: Flat = { name: spig ? "End" : "Side", pts: S.concat(rd ? [rd.c] : []), segs, dims, flanges: fl, labels: lab, shapes, radius: rd ? { ...rd, text: txt(pc, rd.t) } : null, margin: [46, 58, 46, 58] };
+  const side: Flat = { name: spig ? "End" : "Side", pts: S.concat(rd ? [rd.c] : []), segs, dims, flanges: fl, labels: lab, shapes, radius: rd ? { ...rd, text: txt(pc, rd.t), auto: !pc.unset.includes(rd.t) } : null, margin: [46, 58, 46, 58] };
   const D = val(pc, def.depth);
   let top: V2[] = [[0, 0], [X, 0], [X, D], [0, D]];
   let topDims: Dim[] = [{ a: [X, 0], b: [X, D], off: [1, 0], t: def.depth, text: txt(pc, def.depth) }];
@@ -933,9 +934,9 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
     const r = spec.radius;
     const c = f(r.c), p = f(r.p);
     const blank = !r.text;
-    const col = blank && !isSel(r.t, o) ? ORANGE : textCol(r.t, o);
+    const col = blank && r.auto && !isSel(r.t, o) ? FAINT : blank && !isSel(r.t, o) ? ORANGE : textCol(r.t, o);
     const M: V2 = [c[0] + (p[0] - c[0]) * 0.5, c[1] + (p[1] - c[1]) * 0.5];
-    marks.push({ k: "path", d: `M${P2(c)}L${P2(p)}`, stroke: col === INK ? "rgba(5,5,5,.55)" : col, width: blank ? 2 : 1, round: blank });
+    marks.push({ k: "path", d: `M${P2(c)}L${P2(p)}`, stroke: col === INK ? "rgba(5,5,5,.55)" : col, width: blank && !r.auto ? 2 : 1, round: blank });
     marks.push({ k: "dot", x: c[0], y: c[1], r: 1.6, fill: GREYQ });
     if (!blank) marks.push({ k: "text", x: M[0] + 4, y: M[1] + fs * 0.2, text: r.text, size: fs, weight: 700, fill: col, anchor: "start", halo: true });
     if (o.hit) hits.push({ k: "hit", d: `M${P2(c)}L${P2(p)}`, tag: r.t, width: 20 });

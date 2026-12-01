@@ -386,17 +386,21 @@ describe("the job's sections are the card's faces", () => {
     draw("scope", { studio: true });
     await ready();
     expect(tabWords()).toEqual(["Overview", "Scope", "Price", "On site", "Files"]);
-    expect(screen.getByRole("region", { name: "Design" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Designs" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Plans" })).toBeInTheDocument();
-    expect(await screen.findByText("No design on this job")).toBeInTheDocument();
+    /* a tile each, saying how many, the card a pop-up (1 December 2026) */
+    expect(screen.getByRole("button", { name: /^Plans/ })).toHaveTextContent("Plans0 plans");
+    await userEvent.click(screen.getByRole("button", { name: /^Designs/ }));
+    const pop = within(screen.getByRole("dialog", { name: "Designs" }));
+    expect(pop.getByRole("region", { name: "Design" })).toBeVisible();
+    expect(await pop.findByText("No design on this job")).toBeInTheDocument();
   });
 
   it("has Plans but no Designs on Scope without the Studio, and neither in Files", async () => {
     draw("scope");
     await ready();
-    expect(screen.queryByRole("region", { name: "Design" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Plans" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Designs/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^Plans/ }));
+    expect(within(screen.getByRole("dialog", { name: "Plans" })).getByRole("region", { name: "Plans" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close Plans" }));
     cleanup();
     draw("files", { studio: true });
     await ready();

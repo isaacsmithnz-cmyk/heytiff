@@ -47,6 +47,8 @@ export type ScopeTile = {
   /** How many, in big figures, and its word: 4 questions. */
   count: number;
   word: string;
+  /** Said in place of the count while it's on the move: "Reading the new note". */
+  doing?: string;
   card: ReactNode;
   /** The pop-up's width: the plans want room for their pages. */
   width?: DialogWidth;
@@ -136,7 +138,7 @@ export function JobScopeTab({
       ? [{ key: "since", name: "Since the quote", icon: "plus", hue: "orange" as const, count: since, word: many(since, "change"), card: <JobScope scope={scope} part="since" onLeave={onLeave} onUpdate={onUpdate} /> }]
       : []),
     ...(scope.updates.length > 0 || reading
-      ? [{ key: "updates", name: "Latest updates", icon: "clock", hue: "purple" as const, count: scope.updates.length, word: many(scope.updates.length, "update"), card: <JobScope scope={scope} part="updates" reading={reading} onUndo={onUndo} /> }]
+      ? [{ key: "updates", name: "Latest updates", icon: "clock", hue: "purple" as const, count: scope.updates.length, word: many(scope.updates.length, "update"), doing: reading ? "Reading the new note" : undefined, card: <JobScope scope={scope} part="updates" reading={reading} onUndo={onUndo} /> }]
       : []),
   ]);
   return (
@@ -168,9 +170,15 @@ function ScopeTiles({ tiles }: { tiles: readonly ScopeTile[] }) {
               <Icon name="chevR" size={16} />
             </span>
           </span>
-          <span className="jst-tilecount">
-            <b>{t.count}</b> {t.word}
-          </span>
+          {t.doing ? (
+            <span className="jst-tilecount" role="status">
+              {t.doing}
+            </span>
+          ) : (
+            <span className="jst-tilecount">
+              <b>{t.count}</b> {t.word}
+            </span>
+          )}
         </button>
       ))}
       {shown && (

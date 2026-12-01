@@ -820,7 +820,9 @@ describe("the summary refresh", () => {
     release();
     expect(await screen.findByText("Now with exhaust fans.")).toBeInTheDocument();
     expect(screen.queryByText("Reading the new note")).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    /* Latest updates is a tile on Scope; Undo is in its pop-up */
+    await userEvent.click(screen.getByRole("button", { name: /^Latest updates/ }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Latest updates" })).getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("Four systems.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(scopeAsks()).toHaveLength(2);

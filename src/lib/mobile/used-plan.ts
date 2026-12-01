@@ -7,7 +7,10 @@
    keeps the first figure, orange until someone settles it. Every line keeps
    who said what. Pure: used.ts reads and writes. */
 
-export type Choice = { supplierKey: string; code: string; name: string; hint: string };
+import { rollMetresOf } from "@/lib/quotes/components";
+
+/** One of the book's items a thing could be; `unit` is how that item is counted ('m', or null for a count). */
+export type Choice = { supplierKey: string; code: string; name: string; hint: string; unit?: string | null };
 
 /** One thing said, found in the price book or not, ready to go on the list. */
 export type Found = {
@@ -202,6 +205,47 @@ export function rankCandidates(items: readonly Candidate[], most = 15): Candidat
   return [...byCode.values()].sort(better).slice(0, most);
 }
 
+/* HOW A BOOK ITEM IS COUNTED WHEN IT'S USED (Alex, 1 December 2026, bugs 169
+   and 170: "Can't add values in feet and pipe"; Isaac, 2 December: "maybe she
+   should just show you the item from price book, and it knows quantity
+   there", and "need this to be bulletproof across orgs"). The item decides,
+   from the business's own book, never a guess at the words: by the metre when
+   its Sold by says so (M, MTR, LM...), or its name does ("per metre",
+   "(MTR)"), or it's a coil whose name gives its length ("X20M"), cut from as
+   it's used; anything else is counted. A length in a name that isn't a coil's
+   is the item's size ("CONDENSER FEET SET 2 1M PVC" is a set), and a roll is
+   counted (a roll of tape). The costing takes the same answer: a metre of a
+   coil is its price over its length (bookPrice). */
+const BY_THE_METRE = new Set(["M", "MT", "MTR", "MTRS", "LM", "LMTR", "METRE", "METRES", "METER", "METERS", "PERM", "PERMETRE", "PERMETER"]);
+const PER_METRE_NAME = /per\s*met(er|re)|\/\s*m\b|per\s*m\b|\((?:mtr|mtrs|m|lm)\)/i;
+export function unitOfItem(item: { name: string; uom: string | null }): "m" | null {
+  const uom = (item.uom ?? "").toUpperCase().replace(/[^A-Z]/g, "");
+  if (BY_THE_METRE.has(uom)) return "m";
+  if (PER_METRE_NAME.test(item.name)) return "m";
+  const coil = uom === "COIL" || uom === "COILS" || uom === "CL" || /\bcoils?\b/i.test(item.name);
+  return coil && (rollMetresOf(item.name) ?? 0) > 0 ? "m" : null;
+}
+
+/* WHAT THE TRADE SAYS FOR WHAT A CATALOGUE SELLS (Isaac, 2 December 2026:
+   "what happens if alex says off cut of pipe"): a split system's pipe is sold
+   as pair coil, and no supplier names it pipe, so "pipe" found a pipe cutter
+   and drain pipe and never the coil. A said word here is looked for as the
+   catalogue's word too, alongside the search as said. Trade words, the same
+   in every business's book. */
+const CATALOGUE_WORDS: Record<string, string> = { pipe: "coil", pipes: "coil", piping: "coil", copper: "coil", lineset: "coil" };
+/** The thing's search again in the catalogue's words, where it said a trade word: "pipe 1/4" is also "coil 1/4". */
+export function catalogueSearches(t: Pick<Thing, "search" | "name">): string[] {
+  const out = new Set<string>();
+  for (const words of [t.search, t.name.toLowerCase().split(/\s+/)]) {
+    const said = words.map((w) => w.toLowerCase().trim()).filter(Boolean);
+    if (!said.some((w) => CATALOGUE_WORDS[w])) continue;
+    const swapped = said.map((w) => CATALOGUE_WORDS[w] ?? w).filter((w) => !/^(off|off-?cuts?|cuts?|of|an?|the|some)$/.test(w));
+    out.add([...new Set(swapped)].join(" "));
+    out.add([...new Set(said.filter((w) => CATALOGUE_WORDS[w]).map((w) => CATALOGUE_WORDS[w]!))].join(" "));
+  }
+  return [...out].filter(Boolean);
+}
+
 /** One thing said, read: its words, a plain name, the count (0 when none was said), the unit, and what to look for. */
 export type Thing = { said: string; name: string; qty: number; unit: string; search: string[] };
 /** The model's answer for one thing: the candidate it is, or the ones it could be. */
@@ -209,17 +253,25 @@ export type BookPick = { pick: number; choices: { index: number; hint: string }[
 
 /** A thing said, as the list takes it, from what the book had and what was picked. */
 export function foundOf(t: Thing, candidates: readonly Candidate[], p: BookPick | undefined): Found {
-  const base = { said: t.said.trim(), qty: qtyOf(t.qty), unit: unitOf(t.unit) };
+  const said = unitOf(t.unit);
+  const base = { said: t.said.trim(), qty: qtyOf(t.qty), unit: said };
+  /* the item's own count; an amount said is kept only where it was said the same way (metres for metres, a count
+     for a count): "2 coils" of an item cut by the metre asks How long? rather than taking 2 m */
+  const as = (c: Candidate) => {
+    const unit = unitOfItem(c);
+    return { unit, qty: (said === "m") === (unit === "m") ? base.qty : null };
+  };
   const hit = p && p.pick >= 0 ? candidates[p.pick] : undefined;
-  if (hit) return { ...base, name: hit.name, supplierKey: hit.supplierKey, code: hit.code, choices: null };
+  if (hit) return { ...base, ...as(hit), name: hit.name, supplierKey: hit.supplierKey, code: hit.code, choices: null };
   const choices = (p?.choices ?? [])
     .map((c) => ({ c: candidates[c.index], hint: typeof c.hint === "string" ? c.hint.trim().slice(0, 60) : "" }))
     .filter((x): x is { c: Candidate; hint: string } => !!x.c)
     .filter((x, i, all) => all.findIndex((y) => y.c.code === x.c.code) === i)
     .slice(0, 4)
-    .map(({ c, hint }) => ({ supplierKey: c.supplierKey, code: c.code, name: c.name, hint }));
+    .map(({ c, hint }) => ({ supplierKey: c.supplierKey, code: c.code, name: c.name, hint, unit: unitOfItem(c) }));
   /* one choice is the pick */
-  if (choices.length === 1) return { ...base, name: choices[0]!.name, supplierKey: choices[0]!.supplierKey, code: choices[0]!.code, choices: null };
+  const only = choices.length === 1 ? candidates.find((c) => c.code === choices[0]!.code) : undefined;
+  if (only) return { ...base, ...as(only), name: only.name, supplierKey: only.supplierKey, code: only.code, choices: null };
   return { ...base, name: t.name.trim() || t.said.trim(), supplierKey: null, code: null, choices: choices.length ? choices : null };
 }
 

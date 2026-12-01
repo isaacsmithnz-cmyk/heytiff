@@ -1,7 +1,8 @@
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { ok, requireMobile } from "@/lib/mobile/auth";
 import { addUsed, dayFor, jobHeld, readUsed } from "@/lib/mobile/used";
-import { qtyOf, unitOf, type Choice, type Ready } from "@/lib/mobile/used-plan";
+import { qtyOf, unitOf, unitOfItem, type Choice, type Ready } from "@/lib/mobile/used-plan";
+import { currentItemsByCode } from "@/lib/quotes/price-book-server";
 
 /* WHAT WAS USED ON A JOB, ONE LIST A DAY (lib/mobile/used): GET reads the
    day's list, POST puts what someone said on it, each new thing a line and
@@ -68,6 +69,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
   }
   if (!lines.length) return no(400, "Nothing to add.");
+  /* a book item is counted as the book has it, by the metre or a count (unitOfItem), from a phone that asks How long?
+     for an item cut by the metre; an older phone asked How many? of everything, so what it sent stands */
+  const codes = [...new Set(lines.flatMap((l) => (l.code ? [l.code] : [])))];
+  if (codes.length && (input as { units?: unknown } | null)?.units === "book") {
+    const book = await currentItemsByCode(ctx.orgId, codes).catch(() => []);
+    for (const l of lines) {
+      if (!l.code) continue;
+      const item = book.find((i) => i.code === l.code && i.supplierKey === l.supplierKey) ?? book.find((i) => i.code === l.code);
+      l.unit = unitOfItem(item ? { name: item.name, uom: item.uom } : { name: l.name, uom: null });
+    }
+  }
   try {
     return ok(await addUsed(ctx, job, day, typeof input?.words === "string" ? input.words : "", lines));
   } catch (err) {

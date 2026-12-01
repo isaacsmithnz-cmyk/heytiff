@@ -136,31 +136,37 @@ async function ask<T>(system: string, schema: { [key: string]: unknown }, conten
   return JSON.parse(block.text) as T;
 }
 
-/** The book's items for one thing: its search words, then fewer of them, then its name's; and alongside, the same
+/** The book's items for one thing: its search words, then fewer of them, then its name's; and ahead of them, the same
     in the catalogue's words where a trade word was said ("pipe" is also looked for as "coil"). */
 async function candidatesFor(orgId: string, t: Thing, confirmed: [string, string][], preferred: Set<string>): Promise<Candidate[]> {
-  const tries = [t.search.join(" "), t.search.slice(0, 2).join(" "), t.search[0] ?? "", t.name].map((q) => searchWords(q)).filter((w) => w.length > 0);
-  const search = (words: string[]): Promise<BookItem[]> => matchingItems(orgId, words, confirmed, 200).catch(() => []);
-  const alongside = Promise.all(
-    catalogueSearches(t)
-      .map((q) => searchWords(q))
-      .filter((w) => w.length > 0)
-      .map(search),
-  );
-  let found: BookItem[] = [];
-  const seen = new Set<string>();
-  for (const words of tries) {
-    const key = words.join(" ");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    found = await search(words);
-    if (found.length) break;
-  }
-  /* both weighed together: what was said for a split's pipe is the coil, though a drain pipe holds the word */
-  const all = [...(await alongside).flat(), ...found];
-  return rankCandidates(
-    all.map((i) => ({ supplierKey: i.supplierKey, code: i.code, name: i.name, uom: i.uom, timesBought: i.timesBought, preferred: preferred.has(`${i.supplierKey}|${i.code}`) })),
-  );
+  const search = (words: string[], most: number): Promise<BookItem[]> => matchingItems(orgId, words, confirmed, most).catch(() => []);
+  /* the first of the tries that finds anything */
+  const first = async (queries: string[], most: number): Promise<BookItem[]> => {
+    const seen = new Set<string>();
+    for (const words of queries.map((q) => searchWords(q)).filter((w) => w.length > 0)) {
+      const key = words.join(" ");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const found = await search(words, most);
+      if (found.length) return found;
+    }
+    return [];
+  };
+  const asCandidates = (items: BookItem[], most?: number) =>
+    rankCandidates(
+      items.map((i) => ({ supplierKey: i.supplierKey, code: i.code, name: i.name, uom: i.uom, timesBought: i.timesBought, preferred: preferred.has(`${i.supplierKey}|${i.code}`) })),
+      most,
+    );
+  /* in the catalogue's words first, and looked for further (a book can hold hundreds of items with "coil" in the
+     name): what was said for a split's pipe is the coil, and a drain pipe or pipe cutter bought more often holds the
+     word said but isn't it (Isaac, 2 December 2026, on 2043: "off cut of pipe 1/4 3/8" found nothing) */
+  const [catalogue, said] = await Promise.all([
+    first(catalogueSearches(t), 1000),
+    first([t.search.join(" "), t.search.slice(0, 2).join(" "), t.search[0] ?? "", t.name], 200),
+  ]);
+  const ahead = asCandidates(catalogue, 8);
+  const codes = new Set(ahead.map((c) => c.code));
+  return [...ahead, ...asCandidates(said).filter((c) => !codes.has(c.code))].slice(0, 15);
 }
 
 /* WHAT THE JOB WAS QUOTED FOR, LOOKED AT FIRST (Isaac, 17 November 2026,

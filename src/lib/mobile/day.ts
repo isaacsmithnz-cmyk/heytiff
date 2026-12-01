@@ -16,7 +16,7 @@ import { streetLine } from "@/lib/studio/job-link";
 import { derivedDayHours, dowOf, expectedDay, expectsWork, normalHours, paidTimeOf, parseClock, type PaidTime, type WeekCtx } from "@/components/timepay/logic";
 import { saveDay } from "@/app/actions/timepay";
 import { endCheckIn, jobOf, openCheckIn, startCheckIn, type CheckIn } from "@/lib/workboard/check-in-rules";
-import { jobsOf, sendTime, sendTimeAgain, staffUuidOf, wallMinute, type ClockJob } from "./clock";
+import { AHEAD_MS, jobsOf, sendTime, sendTimeAgain, staffUuidOf, wallMinute, type ClockJob } from "./clock";
 import { actAsPhoneUser, type MobileCtx } from "./auth";
 import { readCheckInFixes, withFix } from "@/lib/workboard/check-in-fixes";
 import { joinDay, type Away } from "./day-join";
@@ -501,12 +501,13 @@ export async function readDay(ctx: MobileCtx, now: number = Date.now(), until?: 
   };
 }
 
-/** The time a press is for: the phone's, not before `floor`, never after now. */
-function timeOf(at: unknown, now: number, floor?: string): string | { error: string } {
+
+/** The time a press is for: the phone's, not before `floor`, never after now; a phone a little ahead is now (AHEAD_MS). */
+export function timeOf(at: unknown, now: number, floor?: string): string | { error: string } {
   if (at === undefined || at === null) return new Date(now).toISOString();
   const t = typeof at === "string" ? Date.parse(at) : NaN;
   if (Number.isNaN(t)) return { error: DAY_WORDS.noTime };
-  if (t > now + 60_000) return { error: DAY_WORDS.future };
+  if (t > now + AHEAD_MS) return { error: DAY_WORDS.future };
   const iso = new Date(Math.min(t, now)).toISOString();
   if (floor && iso < floor) return { error: DAY_WORDS.beforeOn };
   return iso;

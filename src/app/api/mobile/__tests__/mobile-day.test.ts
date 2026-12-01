@@ -38,7 +38,7 @@ jest.mock("@/app/actions/sm8-booking-queue", () => ({}));
 jest.mock("@/lib/integrations/sm8-drain", () => ({}));
 jest.mock("@auth0/nextjs-auth0/server", () => ({ Auth0Client: class {} }));
 
-import { AWAY_KEPT_MS, arrivedOf, clockOnPlan, cutOffice, finishedLately, overlapsAny, hasLife, joinDay, mayCarryOn, QUICK_BACK_ON_MS, mayUndo, mergeJobs, normalStartOn, paidFromOf, recentWindow, reopenOffice, rosteredDays, sheetCall, stintTimes, summarise, toQuarter, type DayJob } from "@/lib/mobile/day";
+import { AWAY_KEPT_MS, arrivedOf, clockOnPlan, cutOffice, finishedLately, overlapsAny, hasLife, joinDay, mayCarryOn, QUICK_BACK_ON_MS, mayUndo, mergeJobs, normalStartOn, paidFromOf, recentWindow, reopenOffice, rosteredDays, sheetCall, stintTimes, summarise, timeOf, toQuarter, type DayJob } from "@/lib/mobile/day";
 import type { MobileCtx } from "@/lib/mobile/auth";
 
 /* 27 October 2026 is daylight time in Sydney: +11:00 */
@@ -406,5 +406,18 @@ describe("when pay begins", () => {
   it("finds the normal start on the day, in the zone", () => {
     expect(normalStartOn("2026-10-27", "7:00 AM", "Australia/Sydney")).toBe(seven);
     expect(normalStartOn("2026-10-27", "nonsense", "Australia/Sydney")).toBeNull();
+  });
+});
+
+describe("a phone whose clock runs ahead (bug 159)", () => {
+  const now = Date.parse("2026-11-30T04:12:18Z");
+  it("takes a Clock off a few minutes ahead as now", () => {
+    expect(timeOf("2026-11-30T04:15:00Z", now)).toBe(new Date(now).toISOString());
+  });
+  it("still refuses one more than a quarter hour ahead", () => {
+    expect(timeOf("2026-11-30T04:30:00Z", now)).toEqual({ error: "That time hasn't come yet." });
+  });
+  it("keeps a time already gone", () => {
+    expect(timeOf("2026-11-30T04:00:00Z", now)).toBe("2026-11-30T04:00:00.000Z");
   });
 });

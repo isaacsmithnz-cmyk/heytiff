@@ -203,7 +203,8 @@ test("never before you clocked on, never after now, and always a time", async ()
   await press("auth0|sam", { do: "on", jobUuid: JOB });
   openOf("auth0|sam").checked_in_at = ago(2);
   expect((await press("auth0|sam", { do: "off", at: ago(3) })).status).toBe(400);
-  expect((await press("auth0|sam", { do: "off", at: new Date(Date.now() + 5 * 60_000).toISOString() })).body).toEqual({ error: CLOCK_WORDS.future });
+  /* a phone a few minutes fast is now (bug 159); past a quarter hour ahead is refused */
+  expect((await press("auth0|sam", { do: "off", at: new Date(Date.now() + 20 * 60_000).toISOString() })).body).toEqual({ error: CLOCK_WORDS.future });
   expect((await press("auth0|sam", { do: "off", at: "3pm" })).body).toEqual({ error: CLOCK_WORDS.noTime });
   expect((await press("auth0|sam", { do: "nap" })).status).toBe(400);
   expect(openOf("auth0|sam")).toBeTruthy();

@@ -249,7 +249,7 @@ export function WhereUpTo({
     return (
       <section className="qx-sec" aria-label="Where it's up to">
         <h2 className="qx-head">Where it&rsquo;s up to</h2>
-        <div className="qc-dl">
+        <div className="qx-card qx-rows">
           {children}
           <ol className="qx-steps" aria-label="Where the quote is">
             <li className="qx-row qx-step bad">
@@ -269,7 +269,7 @@ export function WhereUpTo({
   return (
     <section className="qx-sec" aria-label="Where it's up to">
       <h2 className="qx-head">Where it&rsquo;s up to</h2>
-      <div className="qc-dl">
+      <div className="qx-card qx-rows">
         {((last >= 0 && (!waiting || kept.length > 0)) || due.length > 0 || (said && kept.length > 0)) && (
           <ol className="qx-steps" aria-label="Where the quote is">
             {kept.map((s) => row(s, "done"))}

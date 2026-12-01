@@ -3559,7 +3559,7 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 .pt-dialog .qc-desc h3 { margin:0 0 4px; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
 .pt-dialog .qc-desc b { margin-top:4px; font-weight:600; }
 .pt-dialog .qc-desc p { margin:0; }
-.pt-dialog .qc-desc ul { margin:0; padding-left:16px; }
+.pt-dialog .qc-desc ul { margin:0; padding-left:16px; list-style:disc; }
 /* the line items, the left's other view: its own scroll, the option, where
    it buys from and the Add buttons over the table, the column heads pinned
    at its top, the history at its foot; the paper fills the left */

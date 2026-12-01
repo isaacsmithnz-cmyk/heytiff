@@ -7,6 +7,8 @@ export type Kind = "elbow" | "box" | "own";
 export type End = "TDF" | "Raw" | "Turnout" | "Turn-in" | "Slide" | "Swage" | "Closed";
 /** An own piece's sides are e0, e1, … in the order they were drawn, side n from corner n to the next. */
 export type Side = `e${number}`;
+/** How far across (x) or up (y) an angled side goes: what's given for it, never its own length. */
+export type SideWay = `e${number}x` | `e${number}y`;
 export type EndKey = "bottom" | "side" | "front" | "back" | "left" | "right" | "top" | Side;
 export type Face = "back" | "front" | "top" | "left" | "right";
 
@@ -23,12 +25,16 @@ export type Vanes = "Single blade" | "Double blade" | "None";
     taper is what the straights leave (Isaac, 1 December 2026: "Yes, build it" to the transition mock). */
 export type BoxSizes = { W: number; D0: number; D1: number; H0: number; H1: number; Y?: number; Z?: number; C0?: number; C1?: number };
 /** A piece drawn by hand: the corners of its side as you look at it, mm, x to the right and y up, round the outside
-    in the order they were tapped; D how deep it is, front to back. The last side, from the last corner back to the
-    first, is what the others leave: it closes the shape (Isaac, 1 December 2026: "have ability to draw custom shape"). */
-export type OwnSizes = { D: number; pts: [number, number][] };
+    in the order they were tapped; D how deep it is, front to back. k says what each side is, a letter a side: "h"
+    across and "v" up, each given by its length; "a" angled, given by how far across and how far up it goes, never by
+    its own length; and what those leave, worked out: "c" the angled side that closes the shape, or, with no angled
+    side, "H" and "V", the last across and the last up (Isaac, 1 December 2026: "have ability to draw custom shape";
+    "it shouldn't be giving me the length of the angled piece. It should be giving me the height at which point that
+    meets the width. I don't know the length of the angled pieces"). */
+export type OwnSizes = { D: number; pts: [number, number][]; k?: string };
 /** S, E and F are worked out: the straight after the heel, the bottom end's opening, the side end's. On a transition
     T, YU and ZU are: the taper, the gap above the right end and in front of it. */
-export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1" | "C0" | "C1" | "T" | "Y" | "YU" | "Z" | "ZU" | "D" | Side;
+export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1" | "C0" | "C1" | "T" | "Y" | "YU" | "Z" | "ZU" | "D" | Side | SideWay;
 
 export type Spigot = {
   face: Face;

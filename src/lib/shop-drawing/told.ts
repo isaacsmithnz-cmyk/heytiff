@@ -139,10 +139,10 @@ export function told(input: Piece[], text: string, current: number): Told {
   } else if (!nm && !note) {
     if (pc.kind === "own") {
       set("D", num(/(\d{2,4})\s*(?:mm)?\s*deep|(?:deep|depth)\D{0,12}(\d{2,4})/));
-      /* "side 2 450": a side by its number; the last closes the shape and isn't given */
-      for (const m of t.matchAll(/side\s*(\d{1,2})\D{0,8}?(\d{2,4})\b(?!\s*(?:deep|high))/g)) {
+      /* "side 2 450", and for an angled side "side 3 across 300", "side 3 up 200"; one worked out isn't given */
+      for (const m of t.matchAll(/side\s*(\d{1,2})\s*(across|up)?\D{0,8}?(\d{2,4})\b(?!\s*(?:deep|high))/g)) {
         const i = Number(m[1]) - 1;
-        if (i >= 0 && i < pc.p.pts.length) set(sideTag(i), Number(m[2]));
+        if (i >= 0 && i < pc.p.pts.length) set((m[2] ? `e${i}${m[2] === "across" ? "x" : "y"}` : sideTag(i)) as Tag, Number(m[3]));
       }
     } else if (pc.kind === "elbow") {
       if (pc.vanes) {

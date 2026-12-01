@@ -1,7 +1,7 @@
 /* The rules a piece keeps: what each line is called, what moves when one changes,
    how a spigot fits its face, and the words for ends and insulation.
    Framework free: the same file is copied into the phone app. */
-import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, OwnPiece, OwnSizes, Piece, Side, Spigot, Tag, Vanes } from "./types";
+import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, OwnPiece, OwnSizes, Piece, Side, SideWay, Spigot, Tag, Vanes } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
   elbow: {
@@ -93,13 +93,44 @@ export const VANES: Vanes[] = ["Single blade", "Double blade", "None"];
 export const vanesTxt = (v: Vanes | undefined) => (v === "None" || !v ? "No turning vanes" : `${v} turning vanes`);
 
 /* ---------- a piece drawn by hand (Isaac, 1 December 2026: "have ability to draw custom shape", then "Build these
-   pieces out carefully"): its side's corners in the order they were tapped, each side a line of its own, the last
-   one closing the shape, and how deep it is ---------- */
+   pieces out carefully"): its side's corners in the order they were tapped, and how deep it is. What's given is what's
+   known on site: each side across or up by its length, an angled side by how far across and up it goes. The angled
+   side that closes the shape is worked out from those, never asked ("I don't know the length of the angled pieces") ---------- */
 export const sideTag = (i: number) => `e${i}` as Side;
 export const isSide = (t: string): t is Side => /^e\d{1,2}$/.test(t);
 export const sideNo = (t: Side) => Number(t.slice(1));
-/** The side that closes the shape: from the last corner back to the first. */
-export const lastSide = (p: OwnSizes) => sideTag(p.pts.length - 1);
+/** A side's tag in parts: which side, and for an angled one's across or up, which way. */
+export function sidePart(t: string): { i: number; way: "x" | "y" | null } | null {
+  const m = /^e(\d{1,2})([xy])?$/.exec(t);
+  return m ? { i: Number(m[1]), way: (m[2] as "x" | "y" | undefined) ?? null } : null;
+}
+const wayTag = (i: number, way: "x" | "y") => `e${i}${way}` as SideWay;
+/** What each side is, from the corners as drawn: across, up or angled; then what's worked out, the last angled side,
+    or with none the last across and the last up. */
+export function sideKinds(pts: [number, number][]): string {
+  const n = pts.length;
+  const k: string[] = pts.map((a, i) => {
+    const b = pts[(i + 1) % n];
+    return Math.abs(b[1] - a[1]) < 0.5 ? "h" : Math.abs(b[0] - a[0]) < 0.5 ? "v" : "a";
+  });
+  const c = k.lastIndexOf("a");
+  if (c >= 0) k[c] = "c";
+  else {
+    k[k.lastIndexOf("h")] = "H";
+    k[k.lastIndexOf("v")] = "V";
+  }
+  return k.join("");
+}
+export const kindsOf = (p: OwnSizes) => (p.k && p.k.length === p.pts.length ? p.k : sideKinds(p.pts));
+/** A side worked out from the others. */
+export const freeKind = (k: string) => k === "c" || k === "H" || k === "V";
+export const freeSides = (p: OwnSizes) => [...kindsOf(p)].flatMap((k, i) => (freeKind(k) ? [i] : []));
+/** The sizes given for a side: its length when it runs across or up, how far across and up when it's angled, none
+    when it's worked out. */
+export function sideTags(p: OwnSizes, i: number): Tag[] {
+  const k = kindsOf(p)[i];
+  return k === "h" || k === "v" ? [sideTag(i)] : k === "a" ? [wayTag(i, "x"), wayTag(i, "y")] : [];
+}
 export function sideLen(p: OwnSizes, i: number): number {
   const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
   return Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -150,9 +181,11 @@ export const MAX_SIDES = 24;
 export function lineName(pc: Piece, t: Tag): [string, string] {
   const own = pc.names?.[t];
   if (own) return own;
-  if (pc.kind === "own" && isSide(t)) {
-    const i = sideNo(t), n = pc.p.pts.length;
-    return i === n - 1 ? [`Side ${i + 1}`, "Closes the shape"] : [`Side ${i + 1}`, `Corner ${i + 1} to ${i + 2}`];
+  const sp = pc.kind === "own" ? sidePart(t) : null;
+  if (pc.kind === "own" && sp) {
+    const k = kindsOf(pc.p)[sp.i];
+    if (sp.way) return sp.way === "x" ? [`Side ${sp.i + 1} across`, "How far across it goes"] : [`Side ${sp.i + 1} up`, "How far up it goes"];
+    return [`Side ${sp.i + 1}`, freeKind(k) ? "Worked out from the others" : k === "h" ? "Across" : k === "v" ? "Up" : "Its length, worked out"];
   }
   if (isTr(pc) && t === "W") return ["Length", "End to end"];
   if (throat(pc) && t === "L") return ["Length, overall", "Heel to the side end"];
@@ -163,7 +196,13 @@ export function lineName(pc: Piece, t: Tag): [string, string] {
 }
 
 export function val(pc: Piece, t: Tag): number {
-  if (pc.kind === "own") return t === "D" ? pc.p.D : isSide(t) && sideNo(t) < pc.p.pts.length ? Math.round(sideLen(pc.p, sideNo(t))) : 0;
+  if (pc.kind === "own") {
+    if (t === "D") return pc.p.D;
+    const sp = sidePart(t), n = pc.p.pts.length;
+    if (!sp || sp.i >= n) return 0;
+    const a = pc.p.pts[sp.i], b = pc.p.pts[(sp.i + 1) % n];
+    return Math.round(sp.way === "x" ? Math.abs(b[0] - a[0]) : sp.way === "y" ? Math.abs(b[1] - a[1]) : sideLen(pc.p, sp.i));
+  }
   if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : t === "E" ? bEnd(pc.p) : t === "F" ? sEnd(pc.p) : (pc.p as Record<string, number>)[t];
   if (t === "T") return tT(pc.p);
   if (t === "YU") return tYU(pc.p);
@@ -175,8 +214,15 @@ export function val(pc: Piece, t: Tag): number {
 const DEP: Partial<Record<Tag, Tag[]>> = { S: ["L", "R"], E: ["L"], F: ["H"], T: ["W", "C0", "C1"], YU: ["H0", "H1"], ZU: ["D0", "D1"] };
 export function blankOf(pc: Piece, t: Tag): boolean {
   const u = pc.unset;
-  /* the last side is what the others leave: blank till they're all given */
-  if (pc.kind === "own") return u.includes(t) || (t === lastSide(pc.p) && u.some(isSide));
+  /* a side worked out from the others is blank till they're all given; an angled side's own length till its across
+     and up are */
+  if (pc.kind === "own") {
+    const sp = sidePart(t);
+    if (!sp || sp.way) return u.includes(t);
+    const k = kindsOf(pc.p)[sp.i];
+    if (freeKind(k)) return u.some((x) => x !== "D");
+    return k === "a" ? sideTags(pc.p, sp.i).some((x) => u.includes(x)) : u.includes(t);
+  }
   if (u.includes(t) || DEP[t]?.some((x) => u.includes(x))) return true;
   if (isTr(pc)) {
     if ((t === "Y" || t === "YU") && (u.includes("H0") || u.includes("H1"))) return true;
@@ -191,9 +237,13 @@ export function blankOf(pc: Piece, t: Tag): boolean {
 export const txt = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "" : t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : GAP_TAGS.includes(t) && pc.kind === "box" ? gapDim(pc.p, t) : String(val(pc, t)));
 /** A size in words: a dash when not given. */
 export const fig = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "—" : String(val(pc, t)));
-/** A line that can be pressed to give its size: the last side of a piece drawn by hand is worked out, not given. */
+/** A line that can be pressed to give its size: on a piece drawn by hand, a side across or up, and an angled side's
+    across and up; never a side worked out, nor an angled side's own length. */
 export function canPress(pc: Piece, t: string): t is Tag {
-  if (pc.kind === "own") return t === "D" || (isSide(t) && sideNo(t) < pc.p.pts.length - 1);
+  if (pc.kind === "own") {
+    const sp = sidePart(t);
+    return t === "D" || (!!sp && sp.i < pc.p.pts.length && sideTags(pc.p, sp.i).includes(t as Tag));
+  }
   if (isSq(pc) && (t === "R" || t === "S")) return false;
   return !!(LINES[pc.kind] as Record<string, unknown>)[t];
 }
@@ -364,8 +414,8 @@ export function faceList(pc: Piece): FaceDef[] {
     const n = pc.p.pts.length;
     const sides = Array.from({ length: n }, (_, i) => sideTag(i));
     return [
-      ...sides.map((id, i): FaceDef => ({ id, name: `Side ${i + 1}`, tags: i === n - 1 ? ["D"] : [id, "D"], end: id, cam: camFor(...sideOut(pc.p, i)) })),
-      { id: "front", name: "Front", tags: sides.slice(0, -1), end: "front", cam: { yaw: 18, pitch: 14 } },
+      ...sides.map((id, i): FaceDef => ({ id, name: `Side ${i + 1}`, tags: [...sideTags(pc.p, i), "D"], end: id, cam: camFor(...sideOut(pc.p, i)) })),
+      { id: "front", name: "Front", tags: sides.flatMap((_, i) => sideTags(pc.p, i)), end: "front", cam: { yaw: 18, pitch: 14 } },
       { id: "back", name: "Back", tags: ["D"], end: "back", cam: { yaw: 198, pitch: 14 } },
     ];
   }
@@ -461,7 +511,7 @@ export function summary(pc: Piece): string {
   const g = (t: Tag) => fig(pc, t);
   if (pc.kind === "own") {
     const xs = pc.p.pts.map((q) => q[0]), ys = pc.p.pts.map((q) => q[1]);
-    const all = pc.unset.some(isSide) ? "" : `, ${Math.round(Math.max(...xs) - Math.min(...xs))} × ${Math.round(Math.max(...ys) - Math.min(...ys))} overall`;
+    const all = pc.unset.some((t) => t !== "D") ? "" : `, ${Math.round(Math.max(...xs) - Math.min(...xs))} × ${Math.round(Math.max(...ys) - Math.min(...ys))} overall`;
     return `${pc.p.pts.length} sides, ${g("D")} deep${all}`;
   }
   if (pc.kind === "elbow")
@@ -546,9 +596,10 @@ function refit(pc: BoxPiece, follow: Follow[]): void {
       });
   }
 }
-/* A piece drawn by hand. A side given its size keeps its way and moves the corners after it, the sides after it
-   keeping theirs; the last side closes the shape, so it's what moves. Refused where that leaves no last side, or
-   makes the shape cross itself. */
+/* A piece drawn by hand. A side across or up given its length keeps its way; an angled side is given how far across
+   and how far up it goes. What's worked out takes up the difference: the angled side that closes the shape, or with
+   no angled side the last across and the last up. Refused where that leaves one of those no room, or makes the
+   sides cross. */
 function changeOwn(pc: OwnPiece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
   if (!Number.isFinite(v) || v <= 0) return { err: "Give it a size in mm." };
   if (v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
@@ -559,23 +610,47 @@ function changeOwn(pc: OwnPiece, t: Tag, v: number): { err: string } | { follow:
     pc.unset = pc.unset.filter((x) => x !== t);
     return { follow: [] };
   }
-  if (!isSide(t) || sideNo(t) >= n) return { err: "That isn't a line on this piece." };
-  const i = sideNo(t);
-  if (i === n - 1) return { err: "The last side closes the shape. Give the others and it follows." };
-  const a = p.pts[i], b = p.pts[i + 1];
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-  const dx = ((b[0] - a[0]) / l) * (v - l), dy = ((b[1] - a[1]) / l) * (v - l);
-  const np = p.pts.map((q, j): [number, number] => (j > i ? [q[0] + dx, q[1] + dy] : [q[0], q[1]]));
-  const close = Math.hypot(np[n - 1][0] - np[0][0], np[n - 1][1] - np[0][1]);
-  if (close < 10) return { err: "That leaves no last side to close the shape. Try another size." };
-  if (close > MAX_MM) return { err: `That makes the last side longer than a sheet. ${MAX_MM} at most.` };
-  if (crosses(np) || Math.abs(shoelace(np)) < 1) return { err: "The sides would cross. Try another size, or draw it again." };
-  const last = lastSide(p);
-  const was = blankOf(pc, last) ? null : val(pc, last);
+  const sp = sidePart(t);
+  if (!sp || sp.i >= n) return { err: "That isn't a line on this piece." };
+  const K = kindsOf(p);
+  const k = K[sp.i];
+  if (freeKind(k)) return { err: `Side ${sp.i + 1} is worked out from the others. Give those and it follows.` };
+  if (k === "a" && !sp.way) return { err: `Side ${sp.i + 1} is angled: give how far across and how far up it goes.` };
+  if (k !== "a" && sp.way) return { err: "That isn't a line on this piece." };
+  const vec = p.pts.map((a, j): [number, number] => { const b = p.pts[(j + 1) % n]; return [b[0] - a[0], b[1] - a[1]]; });
+  const was0 = vec.map((q): [number, number] => [q[0], q[1]]);
+  const sg = (x: number) => (x < 0 ? -1 : 1);
+  const me = vec[sp.i];
+  if (sp.way === "x") me[0] = sg(me[0]) * v;
+  else if (sp.way === "y") me[1] = sg(me[1]) * v;
+  else if (k === "h") me[0] = sg(me[0]) * v;
+  else me[1] = sg(me[1]) * v;
+  /* what's worked out closes it */
+  const free = freeSides(p);
+  const sum = (axis: 0 | 1, but: number) => vec.reduce((a, q, j) => (j === but ? a : a + q[axis]), 0);
+  for (const j of free) {
+    if (K[j] === "c") vec[j] = [-sum(0, j), -sum(1, j)];
+    if (K[j] === "H") vec[j] = [-sum(0, j), 0];
+    if (K[j] === "V") vec[j] = [0, -sum(1, j)];
+  }
+  for (const j of free) {
+    const l = Math.hypot(vec[j][0], vec[j][1]);
+    const turned = (K[j] === "H" && sg(vec[j][0]) !== sg(was0[j][0])) || (K[j] === "V" && sg(vec[j][1]) !== sg(was0[j][1]));
+    if (l < 10 || turned) return { err: `That leaves no room for side ${j + 1}. Try another size.` };
+    if (l > MAX_MM) return { err: `That makes side ${j + 1} longer than a sheet. ${MAX_MM} at most.` };
+  }
+  const np: [number, number][] = [[p.pts[0][0], p.pts[0][1]]];
+  for (let j = 0; j < n - 1; j++) np.push([np[j][0] + vec[j][0], np[j][1] + vec[j][1]]);
+  if (crosses(np) || Math.abs(shoelace(np)) < 1 || sg(shoelace(np)) !== sg(shoelace(p.pts))) return { err: "The sides would cross. Try another size, or draw it again." };
+  const was = free.map((j) => (blankOf(pc, sideTag(j)) ? null : val(pc, sideTag(j))));
   p.pts = settlePts(np);
+  p.k = K;
   pc.unset = pc.unset.filter((x) => x !== t);
-  const now = val(pc, last);
-  const follow: Follow[] = was !== null && was !== now ? [{ name: `Side ${n}`, from: String(was), to: String(now), why: "It closes the shape" }] : [];
+  const follow: Follow[] = [];
+  free.forEach((j, q) => {
+    const now = val(pc, sideTag(j));
+    if (was[q] !== null && was[q] !== now && !blankOf(pc, sideTag(j))) follow.push({ name: `Side ${j + 1}`, from: String(was[q]), to: String(now), why: K[j] === "c" ? "It closes the shape" : "Worked out from the others" });
+  });
   return { follow };
 }
 /* A transition's lines. The length keeps the straights and the taper takes the difference; a straight takes from the
@@ -829,8 +904,9 @@ export function newPiece(name: string, n: number): Piece | null {
     return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1, Y: k.p.Y ?? 0, Z: k.p.Z ?? 0, C0: k.p.C0, C1: k.p.C1 ?? 0 }, unset: ["W", "C0", "C1", "D0", "H0", "D1", "H1"] };
   return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
 }
-/** A piece drawn by hand from the corners tapped: every side but the last blank till given, and how deep; every face
-    closed till it's said how it joins. Null when the corners make no shape. */
+/** A piece drawn by hand from the corners tapped: each side across or up blank till its length is given, an angled
+    side till its across and up are, and how deep; the side that closes it is worked out. Every face closed till it's
+    said how it joins. Null when the corners make no shape. */
 export function newOwn(corners: [number, number][], n: number): OwnPiece | null {
   const pts = ownCorners(corners);
   if (!pts) return null;
@@ -838,7 +914,7 @@ export function newOwn(corners: [number, number][], n: number): OwnPiece | null 
     n,
     name: OWN_NAME,
     kind: "own",
-    p: { D: 300, pts },
+    p: { D: 300, pts, k: sideKinds(pts) },
     ends: {},
     turn: {},
     ins: { mm: 0, type: null, at: "none" },
@@ -847,7 +923,7 @@ export function newOwn(corners: [number, number][], n: number): OwnPiece | null 
     note: "",
     spig: [],
     checks: {},
-    unset: [...pts.slice(0, -1).map((_, i) => sideTag(i)), "D"],
+    unset: [...pts.flatMap((_, i) => sideTags({ D: 0, pts }, i)), "D"],
   };
 }
 export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));

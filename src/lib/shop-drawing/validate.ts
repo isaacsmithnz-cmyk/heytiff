@@ -1,6 +1,6 @@
 /* What a saved drawing may hold. The phone sends the whole list of pieces on each save;
    anything outside these bounds is refused rather than stored. Framework free (copied to the phone). */
-import { crosses, MAX_SIDES } from "./rules";
+import { crosses, MAX_SIDES, sideKinds } from "./rules";
 import type { Piece } from "./types";
 
 export const MAX_PIECES = 60;
@@ -11,6 +11,8 @@ const TAGS = new Set(["W", "L", "H", "R", "S", "A", "B", "E", "F", "D0", "D1", "
 const VANES = new Set(["Single blade", "Double blade", "None"]);
 /** A side of a piece drawn by hand, e0 to e23. */
 const SIDE = /^e(\d{1,2})$/;
+/** A size given on one: its length, or an angled side's across or up. */
+const SIDE_TAG = /^e(\d{1,2})[xy]?$/;
 
 const size = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 4000;
 const str = (v: unknown, max: number) => typeof v === "string" && v.length <= max;
@@ -39,6 +41,16 @@ export function badPieces(v: unknown): string | null {
       const P = pts as [number, number][];
       if (P.some((q, i) => Math.hypot(P[(i + 1) % P.length][0] - q[0], P[(i + 1) % P.length][1] - q[1]) < 1)) return at + "every side needs a length.";
       if (crosses(P)) return at + "the sides cross.";
+      /* what each side is: as drawn when it isn't said; said, a side across is across and one up is up, and what's
+         worked out is one angled side, or one across and one up */
+      if (p.k !== undefined) {
+        const k = p.k;
+        if (typeof k !== "string" || k.length !== P.length || !/^[hvacHV]+$/.test(k)) return at + "what its sides are.";
+        const count = (c: string) => [...k].filter((x) => x === c).length;
+        if (!((count("c") === 1 && count("H") + count("V") === 0) || (count("c") === 0 && count("H") === 1 && count("V") === 1 && count("a") === 0))) return at + "what's worked out.";
+        const drawn = sideKinds(P);
+        if ([...k].some((x, j) => ("hH".includes(x) && !"hH".includes(drawn[j])) || ("vV".includes(x) && !"vV".includes(drawn[j])))) return at + "a side isn't as it's said.";
+      }
       if (pc.vanes !== undefined) return at + "only a square bend has vanes.";
     }
     if (pc.kind === "box" && pc.vanes !== undefined) return at + "only a square bend has vanes.";
@@ -79,7 +91,7 @@ export function badPieces(v: unknown): string | null {
       if (!(s.inch === null || (Number.isInteger(s.inch) && (s.inch as number) > 0 && (s.inch as number) <= 40))) return at + "a spigot's inches.";
       for (const k of ["x", "y"]) if (s[k] !== undefined && !(typeof s[k] === "number" && Number.isFinite(s[k]) && (s[k] as number) >= 0 && (s[k] as number) <= 4000)) return at + "where a spigot sits.";
     }
-    if (!Array.isArray(pc.unset) || !pc.unset.every((t) => TAGS.has(t as string) || (typeof t === "string" && SIDE.test(t) && Number(t.slice(1)) < sides))) return at + "unset sizes.";
+    if (!Array.isArray(pc.unset) || !pc.unset.every((t) => TAGS.has(t as string) || (typeof t === "string" && SIDE_TAG.test(t) && Number(SIDE_TAG.exec(t)![1]) < sides))) return at + "unset sizes.";
     if (!isObj(pc.checks) || Object.keys(pc.checks).length > 10) return at + "checks.";
     for (const c of Object.values(pc.checks)) {
       if (!isObj(c) || !str(c.row, 80) || !str(c.q, 400) || !(c.a === null || str(c.a, 20)) || !Array.isArray(c.opts) || c.opts.length > 5) return at + "a check.";

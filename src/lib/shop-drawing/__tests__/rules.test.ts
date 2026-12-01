@@ -526,35 +526,50 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     expect(ownCorners([[0, 0], [100, 100], [100, 0], [0, 100]])).toBeNull();
     expect(ownCorners([[0, 0], [100, 0], [200, 0]])).toBeNull();
   });
-  it("every side but the last is blank till given, and how deep; the last is what they leave", () => {
+  it("what's asked is what's known on site: the sides across and up; the angled side is worked out, never asked", () => {
     const pc = drawn();
-    expect(pc.unset).toEqual(["e0", "e1", "e2", "e3", "D"]);
-    expect([blankOf(pc, "e4"), txt(pc, "e4"), canPress(pc, "e4"), canPress(pc, "e3"), canPress(pc, "D")]).toEqual([true, "", false, true, true]);
-    expect(lineName(pc, "e4")).toEqual(["Side 5", "Closes the shape"]);
-    for (const [t, v] of [["e0", 600], ["e1", 250], ["e2", 361], ["e3", 300], ["D", 300]] as const) okFollow(change(pc, t, v));
-    expect([pc.unset, txt(pc, "e4"), summary(pc)]).toEqual([[], "450", "5 sides, 300 deep, 600 × 450 overall"]);
+    expect([pc.p.k, pc.unset]).toEqual(["hvchv", ["e0", "e1", "e3", "e4", "D"]]);
+    expect([blankOf(pc, "e2"), txt(pc, "e2"), canPress(pc, "e2"), canPress(pc, "e4"), canPress(pc, "D")]).toEqual([true, "", false, true, true]);
+    expect(lineName(pc, "e2")).toEqual(["Side 3", "Worked out from the others"]);
+    expect(change(pc, "e2", 500)).toEqual({ err: "Side 3 is worked out from the others. Give those and it follows." });
+    for (const [t, v] of [["e0", 1200], ["e1", 500], ["e3", 700], ["e4", 900], ["D", 300]] as const) okFollow(change(pc, t, v));
+    expect([pc.unset, txt(pc, "e2"), summary(pc)]).toEqual([[], "640", "5 sides, 300 deep, 1200 × 900 overall"]);
+    expect(pc.p.pts).toEqual([[0, 0], [1200, 0], [1200, 500], [700, 900], [0, 900]]);
   });
-  it("a side given keeps its way and moves the corners after it; the last side follows", () => {
+  it("a side given keeps its way; the angled side takes up the difference, and says so", () => {
     const pc = drawn();
     pc.unset = ["D"];
-    expect(moved(okFollow(change(pc, "e0", 800)))).toEqual(["Side 5 450→492"]);
-    expect(pc.p.pts[1]).toEqual([800, 0]);
-    expect(val(pc, "e1")).toBe(250);
-    expect(change(pc, "e4", 300)).toEqual({ err: "The last side closes the shape. Give the others and it follows." });
+    expect(moved(okFollow(change(pc, "e0", 800)))).toEqual(["Side 3 361→539"]);
+    expect([val(pc, "e1"), val(pc, "e3"), val(pc, "e4")]).toEqual([250, 300, 450]);
   });
-  it("refuses a side that leaves no last side, or crosses the shape", () => {
+  it("with no angled side, the last across and the last up are worked out", () => {
+    const l = newOwn([[0, 0], [600, 0], [600, 200], [200, 200], [200, 500], [0, 500]], 1)!;
+    expect([l.p.k, l.unset]).toEqual(["hvhvHV", ["e0", "e1", "e2", "e3", "D"]]);
+    for (const [t, v] of [["e0", 800], ["e1", 250], ["e2", 500], ["e3", 300]] as const) okFollow(change(l, t, v));
+    expect([txt(l, "e4"), txt(l, "e5")]).toEqual(["300", "550"]);
+    expect(change(l, "e2", 900)).toEqual({ err: "That leaves no room for side 5. Try another size." });
+    expect(change(l, "e5", 100)).toEqual({ err: "Side 6 is worked out from the others. Give those and it follows." });
+  });
+  it("a second angled side is given by how far across and up it goes, not its length", () => {
+    const hop = newOwn([[250, 0], [550, 0], [800, 400], [0, 400]], 1)!;
+    expect([hop.p.k, hop.unset]).toEqual(["hahc", ["e0", "e1x", "e1y", "e2", "D"]]);
+    expect(lineName(hop, "e1x")).toEqual(["Side 2 across", "How far across it goes"]);
+    expect(change(hop, "e1", 400)).toEqual({ err: "Side 2 is angled: give how far across and how far up it goes." });
+    for (const [t, v] of [["e0", 300], ["e1x", 200], ["e1y", 500], ["e2", 800]] as const) okFollow(change(hop, t, v));
+    expect([val(hop, "e1x"), val(hop, "e1y"), txt(hop, "e3")]).toEqual([200, 500, "583"]);
+  });
+  it("refuses a size that isn't one, and one that crosses the shape", () => {
     const tri = newOwn([[0, 0], [400, 0], [0, 300]], 1)!;
     expect(change(tri, "e0", 0)).toEqual({ err: "Give it a size in mm." });
-    const kite = newOwn([[0, 0], [400, 0], [400, 400], [10, 10]], 1)!;
-    expect(change(kite, "e2", 560)).toEqual({ err: "That leaves no last side to close the shape. Try another size." });
-    const l = newOwn([[0, 0], [600, 0], [600, 200], [200, 200], [200, 500], [0, 500]], 1)!;
-    expect(change(l, "e2", 900)).toEqual({ err: "The sides would cross. Try another size, or draw it again." });
-    expect(l.p.pts[3]).toEqual([200, 200]);
+    expect(tri.p.k).toBe("hcv");
+    const z = newOwn([[0, 0], [600, 0], [600, 200], [300, 200], [300, 400], [500, 600], [0, 600]], 1)!;
+    expect("err" in change(z, "e2", 2000)).toBe(true);
+    expect(z.p.pts[3]).toEqual([300, 200]);
   });
   it("its faces, each side's join on its row, and only its sides take a joined piece", () => {
     const pc = drawn();
     expect(faceList(pc).map((f) => f.id)).toEqual(["e0", "e1", "e2", "e3", "e4", "front", "back"]);
-    expect(faceList(pc)[4].tags).toEqual(["D"]);
+    expect([faceList(pc)[2].tags, faceList(pc)[4].tags]).toEqual([["D"], ["e4", "D"]]);
     pc.ends = { e0: "TDF", front: "Raw" };
     okFollow(change(pc, "e0", 600));
     okFollow(change(pc, "D", 300));
@@ -574,11 +589,15 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     pc.ends = { e0: "TDF" };
     const sc = iso(pc, 340, 240, viewOpts(pc, { hit: true }));
     expect(sc.marks.some((m) => m.k === "hit" && m.tag === "e0")).toBe(true);
-    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "e4")).toBe(false);
+    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "e2")).toBe(false);
     const v = views(pc);
     expect(v.map((x) => x.name)).toEqual(["Side", "From above"]);
     const side = flat(v[0], 340, 240, viewOpts(pc, { hit: true }));
-    expect(side.marks.filter((m) => m.k === "hit").map((m) => (m as { tag: string }).tag).sort()).toEqual(["e0", "e0", "e1", "e1", "e2", "e2", "e3", "e3"]);
+    expect(side.marks.filter((m) => m.k === "hit").map((m) => (m as { tag: string }).tag).sort()).toEqual(["e0", "e0", "e1", "e1", "e3", "e3", "e4", "e4"]);
+    /* an angled side that's given: its across and its up to press, never its own length */
+    const hop = newOwn([[250, 0], [550, 0], [800, 400], [0, 400]], 1)!;
+    const tags = flat(views(hop)[0], 340, 240, viewOpts(hop, { hit: true })).marks.filter((m) => m.k === "hit").map((m) => (m as { tag: string }).tag);
+    expect([tags.includes("e1x"), tags.includes("e1y"), tags.includes("e1"), tags.includes("e3")]).toEqual([true, true, false, false]);
   });
   it("is kept by the server as drawn, and nothing else", () => {
     const pc = drawn();
@@ -590,12 +609,16 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     expect(badPieces([{ ...pc, p: { D: 300, pts: [[0, 0], [100, 100], [100, 0], [0, 100]] } }])).toMatch(/cross/);
     expect(badPieces([{ ...pc, p: { D: 300, pts: [[0, 0], [100, 0]] } }])).toMatch(/corners/);
     expect(badPieces([{ ...pc, unset: ["e7"] }])).toMatch(/unset/);
+    expect(badPieces([{ ...pc, p: { ...pc.p, k: "hvaHV" } }])).toMatch(/worked out/);
+    expect(badPieces([{ ...pc, p: { ...pc.p, k: "vhchv" } }])).toMatch(/as it's said/);
     expect(badPieces([{ ...pc, spig: [{ face: "back", inch: 10, d: 250, len: 100 }] }])).toMatch(/spigots/);
   });
   it("is said by words: how deep, and a side by its number", () => {
     const r = told([drawn()], "300 deep, side 2 250", 0);
     const pc = r.pieces[0] as OwnPiece;
-    expect([pc.p.D, val(pc, "e1"), pc.unset]).toEqual([300, 250, ["e0", "e2", "e3"]]);
+    expect([pc.p.D, val(pc, "e1"), pc.unset]).toEqual([300, 250, ["e0", "e3", "e4"]]);
+    const hop = told([newOwn([[250, 0], [550, 0], [800, 400], [0, 400]], 1)!], "side 2 across 200, side 2 up 500", 0).pieces[0] as OwnPiece;
+    expect([val(hop, "e1x"), val(hop, "e1y")]).toEqual([200, 500]);
     expect(told([drawn()], "front raw", 0).pieces[0].ends.front).toBe("Raw");
     expect(told([drawn()], "left raw", 0).changed).toBe(false);
   });

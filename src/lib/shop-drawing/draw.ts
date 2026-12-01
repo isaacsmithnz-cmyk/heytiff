@@ -371,7 +371,8 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       const a2 = P(q), b2 = P(r);
       const on = !!t && t === o.sel;
       marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: strokeFor(o.faces ? null : t, o), width: on ? 2.6 : sw, round: true });
-      if (o.hit && t && !o.faces) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
+      /* a square bend's top is its length again, given at the bottom: no press */
+      if (o.hit && t && !o.faces && !(t === "S" && pc.kind === "elbow" && pc.vanes)) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
     });
     if (o.hit && o.faces && id) hits.push({ k: "hit", d: poly(fc.v.map(P)), tag: "face:" + id, width: 0, area: true });
   }
@@ -485,7 +486,7 @@ export function views(pc: Piece): Flat[] {
     const th = throat(pc);
     const { P, T } = elbowProfile(pc.p);
     const S = P.map((q) => [q[0], -q[1]] as V2);
-    const segs = S.map((a, i) => ({ a, b: S[(i + 1) % S.length], t: T[i] }));
+    const segs = S.map((a, i) => ({ a, b: S[(i + 1) % S.length], t: pc.vanes && T[i] === "S" ? null : T[i] }));
     /* with a throat: each opening, the throat's two sides, and the overall outside them */
     const dims: Dim[] = th
       ? [

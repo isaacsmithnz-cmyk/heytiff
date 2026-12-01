@@ -37,7 +37,8 @@ export type OwnSizes = { D: number; pts: [number, number][]; k?: string };
 export type Tag = "W" | "L" | "H" | "R" | "S" | "A" | "B" | "E" | "F" | "D0" | "D1" | "H0" | "H1" | "C0" | "C1" | "T" | "Y" | "YU" | "Z" | "ZU" | "D" | Side | SideWay;
 
 export type Spigot = {
-  face: Face;
+  /** A box's face, or a side of a piece drawn by hand. */
+  face: Face | Side;
   /** Inches when given in inches; null when given in mm. */
   inch: number | null;
   /** The round's diameter, mm. */

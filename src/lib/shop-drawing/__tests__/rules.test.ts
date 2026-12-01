@@ -1,4 +1,4 @@
-import { KINDS, addJoined, canJoin, canPress, endSize, newOwn, ownCorners, blankOf, centreTr, txt, trPlace, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
+import { KINDS, fitSpig, addJoined, canJoin, canPress, endSize, newOwn, ownCorners, blankOf, centreTr, txt, trPlace, addSpig, centreSpig, change, removePiece, syncJoins, faceList, faceOf, faceSub, isOpen, lineName, newPiece, nextFace, placeSpig, rows, spGaps, summary, val, shareState, spArea, spTooFlat, toCheck, totalToCheck } from "../rules";
 import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
@@ -17,6 +17,12 @@ const pyrl = (): ElbowPiece => {
   const pc = newPiece("Radius heel elbow", 1) as ElbowPiece;
   pc.p = { W: 915, L: 1090, H: 400, R: 400, A: 360, B: 70 };
   pc.unset = [];
+  return pc;
+};
+/** A bend with no straights past its ends: its openings are its overall. */
+const plainBend = (): ElbowPiece => {
+  const pc = newPiece("Square throat radius bend", 1) as ElbowPiece;
+  pc.p = { ...pc.p, L: 400, H: 400, A: 0, B: 0 };
   return pc;
 };
 const moved = (f: ReturnType<typeof okFollow>) => f.map((x) => `${x.name} ${x.from}→${x.to}`);
@@ -283,7 +289,7 @@ describe("drawing", () => {
 
 describe("a piece set by its faces (Isaac, 30 November 2026: \"pick a side from a 3d shape then adjust size\")", () => {
   it("an elbow's faces carry their own sizes, and Next goes to the first still to set", () => {
-    const pc = newPiece("Radius heel elbow", 1) as ElbowPiece;
+    const pc = plainBend();
     expect(faceList(pc).map((f) => f.id)).toEqual(["bottom", "side", "heel", "cheek"]);
     expect(nextFace(pc, "side")).toBe("bottom");
     okFollow(change(pc, "W", 915));
@@ -340,7 +346,7 @@ describe("a piece set by its faces (Isaac, 30 November 2026: \"pick a side from 
 
 describe("pieces joined end to end (Isaac, 30 November 2026: \"add a function to start new connecting piece\")", () => {
   const pyrlElbow = () => {
-    const el = newPiece("Radius heel elbow", 1) as ElbowPiece;
+    const el = plainBend();
     for (const [t, v] of [["W", 915], ["L", 730], ["H", 330], ["R", 330]] as const) okFollow(change(el, t, v));
     el.ins = { mm: 25, type: "Rubber", at: "in" };
     return el;
@@ -395,7 +401,7 @@ describe('a transition, and sizes blank till given (Isaac, 1 December 2026: "Yes
     for (const t of ["W", "C0", "T", "D0", "H1", "Y", "YU", "Z", "ZU"] as const) expect(txt(pc, t)).toBe("");
     expect(summary(pc)).toBe("— × — TDF to — × — TDF, — long");
     expect(trPlace(pc)).toBe("—");
-    const el = newPiece("Radius heel elbow", 1)!;
+    const el = plainBend();
     expect(txt(el, "S")).toBe("");
     expect(summary(el)).toBe("— × — tdf to — × — tdf");
     change(el, "L", 500);
@@ -486,7 +492,7 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     return pc;
   };
   it("only the standard pieces are on the list: the made-up ones are drawn by hand", () => {
-    expect(KINDS.map((k) => k.name)).toEqual(["Straight duct", "Plenum box", "Return box", "Radius heel elbow", "Square bend", "Transition", "Offset"]);
+    expect(KINDS.map((k) => k.name)).toEqual(["Straight duct", "Plenum box", "Return air box", "Square throat radius bend", "Square bend", "Mitred offset", "Transition", "Rectangular spigot", "Blank end", "Through boot", "Side boot", "End boot", "Right angle boot", "Slope box"]);
     expect(KINDS.some((k) => k.off)).toBe(false);
   });
   it("a square bend has a square heel and single blade vanes, its sizes blank till given", () => {
@@ -611,7 +617,8 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     expect(badPieces([{ ...pc, unset: ["e7"] }])).toMatch(/unset/);
     expect(badPieces([{ ...pc, p: { ...pc.p, k: "hvaHV" } }])).toMatch(/worked out/);
     expect(badPieces([{ ...pc, p: { ...pc.p, k: "vhchv" } }])).toMatch(/as it's said/);
-    expect(badPieces([{ ...pc, spig: [{ face: "back", inch: 10, d: 250, len: 100 }] }])).toMatch(/spigots/);
+    expect(badPieces([{ ...pc, spig: [{ face: "back", inch: 10, d: 250, len: 100 }] }])).toMatch(/a spigot/);
+    expect(badPieces([{ ...pc, spig: [{ face: "e1", inch: 6, d: 150, len: 100 }] }])).toBeNull();
   });
   it("is said by words: how deep, and a side by its number", () => {
     const r = told([drawn()], "300 deep, side 2 250", 0);
@@ -621,5 +628,80 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     expect([val(hop, "e1x"), val(hop, "e1y")]).toEqual([200, 500]);
     expect(told([drawn()], "front raw", 0).pieces[0].ends.front).toBe("Raw");
     expect(told([drawn()], "left raw", 0).changed).toBe(false);
+  });
+});
+
+describe('the standard pieces, by their trade names (Isaac, 1 December 2026: "bang on" to the standard pieces mock)', () => {
+  it("a piece's old name still adds it, under its trade name", () => {
+    expect([newPiece("Radius heel elbow", 1)!.name, newPiece("Offset", 1)!.name, newPiece("Return box", 1)!.name]).toEqual(["Square throat radius bend", "Mitred offset", "Return air box"]);
+    expect(told([], "add an offset", 0).said).toBe("Piece 1, Mitred offset, added.");
+    expect(told([], "add a through boot", 0).pieces[0].name).toBe("Through boot");
+    expect(addJoined([newPiece("Straight duct", 1)!], "Offset", 0, "right")![1].name).toBe("Mitred offset");
+  });
+  it("a bend comes with a 150 straight each end; its opening given, the overall is the two", () => {
+    const pc = newPiece("Square throat radius bend", 1) as ElbowPiece;
+    expect([pc.p.A, pc.p.B, pc.unset]).toEqual([150, 150, ["W", "L", "H", "R"]]);
+    expect([txt(pc, "E"), txt(pc, "L")]).toEqual(["", ""]);
+    okFollow(change(pc, "E", 500));
+    okFollow(change(pc, "H", 600));
+    expect([pc.p.L, pc.p.A, val(pc, "E"), pc.p.H, pc.p.B, val(pc, "F"), pc.unset]).toEqual([650, 150, 500, 600, 150, 450, ["W", "R"]]);
+    const sq = newPiece("Square bend", 1) as ElbowPiece;
+    expect(change(sq, "L", 100)).toEqual({ err: "The straight past the bottom end is 150. Make it longer than that." });
+    expect(badPieces([pc, sq])).toBeNull();
+  });
+  it("the boots are boxes open at the grille, each with its spigot where it's named for", () => {
+    const faces = ["Through boot", "Side boot", "End boot"].map((n) => {
+      const b = newPiece(n, 1) as BoxPiece;
+      return [b.ends.front, b.spig[0].face, b.spig[0].inch, b.spig[0].shape];
+    });
+    expect(faces).toEqual([["Raw", "back", 8, "oval"], ["Raw", "top", 8, "oval"], ["Raw", "right", 6, "round"]]);
+    const b = newPiece("Through boot", 1) as BoxPiece;
+    okFollow(change(b, "H0", 300));
+    expect(b.spig[0].shape).toBe("round");
+    expect(svgString(iso(b, 300, 200, viewOpts(b)))).toContain("<path");
+    expect(badPieces([b])).toBeNull();
+  });
+  it("a rectangular spigot is 100 deep with 25 turned in, a blank end a shallow tray: only across and high to give", () => {
+    const sp = newPiece("Rectangular spigot", 1) as BoxPiece;
+    expect([sp.p.D0, sp.ends, sp.turn, sp.unset]).toEqual([100, { front: "Turn-in", back: "Raw" }, { front: 25 }, ["W", "H0"]]);
+    expect((newPiece("Blank end", 1) as BoxPiece).unset).toEqual(["W", "H0"]);
+    expect(badPieces([sp, newPiece("Blank end", 2)!])).toBeNull();
+  });
+});
+
+describe('his own two pieces, kept (Isaac, 1 December 2026: "only keep slope box and right angle boot", "from my ones")', () => {
+  it("a right angle boot: its leg, out end, length and high are given, the two inside lines worked out", () => {
+    const pc = newPiece("Right angle boot", 1) as OwnPiece;
+    expect([pc.p.k, pc.unset, pc.ends]).toEqual(["hVHvhv", ["e0", "e3", "e4", "e5", "D"], { e3: "Raw" }]);
+    expect([lineName(pc, "e0")[0], lineName(pc, "e4")[0], lineName(pc, "e5")[0]]).toEqual(["Leg", "Length", "High"]);
+    for (const [t, v] of [["e0", 150], ["e3", 100], ["e4", 400], ["e5", 250], ["D", 300]] as const) okFollow(change(pc, t, v));
+    expect([txt(pc, "e1"), txt(pc, "e2"), pc.unset]).toEqual(["150", "250", []]);
+    expect(change(pc, "e0", 400)).toEqual({ err: "That leaves no room for side 3. Try another size." });
+    expect(badPieces([pc])).toBeNull();
+  });
+  it("its spigot is under the leg, stood up oval where the leg is narrow, and follows the leg", () => {
+    const pc = newPiece("Right angle boot", 1) as OwnPiece;
+    const sp = pc.spig[0];
+    expect([sp.face, sp.inch, sp.shape, sp.w, sp.h]).toEqual(["e0", 8, "oval", 100, 257]);
+    expect(rows(pc).find((r) => r.k === "spig:0")?.t).toBe("Spigot, side 1");
+    expect(moved(okFollow(change(pc, "e0", 250)))).toContain("Spigot, side 1 oval 100 × 257→8 in round");
+    const sc = iso(pc, 340, 240, viewOpts(pc, { hit: true }));
+    expect(sc.marks.some((m) => m.k === "hit" && m.tag === "SP0")).toBe(true);
+    expect(flat(views(pc)[0], 340, 240, viewOpts(pc, { hit: true })).marks.some((m) => m.k === "hit" && m.tag === "SP0")).toBe(true);
+    expect(faceSub(pc, faceOf(pc, "e0")!)).toBe("250 × —, closed, a 8 in spigot");
+  });
+  it("a slope box: its length and two ends are given, the slope worked out; a flange under, a spigot on the tall end", () => {
+    const pc = newPiece("Slope box", 1) as OwnPiece;
+    expect([pc.p.k, pc.unset, pc.ends, pc.turn, pc.spig[0].face, pc.spig[0].shape]).toEqual(["hvcv", ["e0", "e1", "e3", "D"], { e0: "Turn-in" }, { e0: 15 }, "e3", "round"]);
+    for (const [t, v] of [["e0", 800], ["e1", 20], ["e3", 400], ["D", 400]] as const) okFollow(change(pc, t, v));
+    expect(txt(pc, "e2")).toBe("886");
+    expect(badPieces([pc])).toBeNull();
+  });
+  it("on a box too, a spigot wider than a narrow face stands up", () => {
+    const b = newPiece("Plenum box", 1) as BoxPiece;
+    b.p = { W: 400, D0: 150, D1: 150, H0: 400, H1: 400 };
+    b.spig = [{ face: "left", inch: 8, d: 200, len: 100 }];
+    fitSpig(b, b.spig[0]);
+    expect([b.spig[0].shape, b.spig[0].w, b.spig[0].h]).toEqual(["oval", 100, 257]);
   });
 });

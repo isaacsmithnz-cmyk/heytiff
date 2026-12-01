@@ -85,9 +85,11 @@ export function badPieces(v: unknown): string | null {
     if (!(pc.gauge === null || (str(pc.gauge, 8) && /^\d(\.\d{1,2})?$/.test(pc.gauge as string)))) return at + "gauge.";
     if (!str(pc.note, 1000)) return at + "note too long.";
     if (!Array.isArray(pc.spig) || pc.spig.length > 12) return at + "spigots.";
-    if (pc.kind !== "box" && pc.spig.length) return at + "only a box has spigots.";
+    if (pc.kind === "elbow" && pc.spig.length) return at + "a bend has no spigots.";
+    /* a spigot sits on a box's face, or on a side of a piece drawn by hand */
+    const spigFace = (f: unknown) => typeof f === "string" && (pc.kind === "own" ? SIDE.test(f) && Number(f.slice(1)) < sides : FACES.has(f));
     for (const s of pc.spig) {
-      if (!isObj(s) || !FACES.has(s.face as string) || !size(s.d) || !size(s.len)) return at + "a spigot.";
+      if (!isObj(s) || !spigFace(s.face) || !size(s.d) || !size(s.len)) return at + "a spigot.";
       if (!(s.inch === null || (Number.isInteger(s.inch) && (s.inch as number) > 0 && (s.inch as number) <= 40))) return at + "a spigot's inches.";
       for (const k of ["x", "y"]) if (s[k] !== undefined && !(typeof s[k] === "number" && Number.isFinite(s[k]) && (s[k] as number) >= 0 && (s[k] as number) <= 4000)) return at + "where a spigot sits.";
     }

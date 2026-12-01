@@ -92,6 +92,8 @@ function normal(v: V3[]): V3 {
 }
 const cent = (v: V3[]): V3 => v.reduce<V3>((s, q) => [s[0] + q[0] / v.length, s[1] + q[1] / v.length, s[2] + q[2] / v.length], [0, 0, 0]);
 export function stad(w: number, h: number, n = 28): V2[] {
+  /* an oval stood up is the flat one turned */
+  if (h > w) return stad(h, w, n).map(([a, b]) => [b, a] as V2);
   const r = h / 2;
   const s = Math.max(0, w / 2 - r);
   return Array.from({ length: n }, (_, i) => {
@@ -286,7 +288,7 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
   const F = pc.kind === "elbow" ? solidElbow(pc.p) : pc.kind === "own" ? solidOwn(pc.p) : solidBox(pc.p);
   faceIds(pc, F);
-  const S = pc.kind === "box" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
+  const S = pc.kind !== "elbow" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
   const all = F.flatMap((f) => f.v);
   const bc = cent(all);
   const Lt = ((): V3 => { const l: V3 = [0.35, 1, 0.62]; const n = Math.hypot(...l); return [l[0] / n, l[1] / n, l[2] / n]; })();
@@ -395,7 +397,7 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       [at(q.x, 0), at(q.x, q.y - q.h / 2)],
       [at(q.x, q.y + q.h / 2), at(q.x, q.V)],
     ];
-    spGaps(pc as BoxPiece, s.sp).forEach(([, mm], k) => {
+    spGaps(pc as BoxPiece | OwnPiece, s.sp).forEach(([, mm], k) => {
       const [a2, b2] = G[k];
       marks.push({ k: "path", d: `M${P2(a2)}L${P2(b2)}`, stroke: INK, width: 1 });
       marks.push({ k: "dot", x: a2[0], y: a2[1], r: 1.8, fill: INK });
@@ -437,7 +439,22 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   return { w, h, marks: marks.concat(hits), label: `${pc.name} in 3D`, grips };
 }
 /** A spigot in 3D: its ring on the face where it sits, and the same ring its length out. */
-function spig3(pc: BoxPiece, sp: Spigot) {
+function spig3(pc: BoxPiece | OwnPiece, sp: Spigot) {
+  const ring3 = (F: { u: V3; v: V3; n: V3 }, O: V3) => {
+    const q = spPos(pc, sp);
+    const C = add3(O, add3(mul(F.u, q.x), mul(F.v, q.y)));
+    const ring = stad(sp.w ?? sp.d, sp.h ?? sp.d).map(([a, b]) => add3(C, add3(mul(F.u, a), mul(F.v, b))));
+    return { ring, out: ring.map((r) => add3(r, mul(F.n, sp.len))), n: F.n, O, u: F.u, v: F.v, q };
+  };
+  /* on a drawn piece's side: along the side from its first corner, then front to back */
+  if (pc.kind === "own") {
+    const n = pc.p.pts.length;
+    const i = Math.min(n - 1, Math.max(0, Number(String(sp.face).slice(1)) || 0));
+    const a = pc.p.pts[i], b = pc.p.pts[(i + 1) % n];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [ox, oy] = sideOut(pc.p, i);
+    return ring3({ u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l, 0], v: [0, 0, 1], n: [ox, oy, 0] }, [a[0], a[1], 0]);
+  }
   const { W, D0, D1, H0, H1 } = pc.p;
   const Hm = Math.min(H0, H1), Dm = (D0 + D1) / 2, Hc = (H0 + H1) / 2;
   const F = {
@@ -446,14 +463,10 @@ function spig3(pc: BoxPiece, sp: Spigot) {
     top: { c: [W / 2, Hc, Dm / 2] as V3, u: [1, 0, 0] as V3, v: [0, 0, 1] as V3, n: [0, 1, 0] as V3 },
     left: { c: [0, H0 / 2, D0 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [-1, 0, 0] as V3 },
     right: { c: [W, (pc.p.Y ?? 0) + H1 / 2, (pc.p.Z ?? 0) + D1 / 2] as V3, u: [0, 0, 1] as V3, v: [0, 1, 0] as V3, n: [1, 0, 0] as V3 },
-  }[sp.face];
+  }[sp.face as "front" | "back" | "top" | "left" | "right"];
   const q = spPos(pc, sp);
   /* the face's corner, and the spigot's centre where it's been put */
-  const O = add3(F.c, add3(mul(F.u, -q.U / 2), mul(F.v, -q.V / 2)));
-  const C = add3(O, add3(mul(F.u, q.x), mul(F.v, q.y)));
-  const ring = stad(sp.w ?? sp.d, sp.h ?? sp.d).map(([a, b]) => add3(C, add3(mul(F.u, a), mul(F.v, b))));
-  const out = ring.map((r) => add3(r, mul(F.n, sp.len)));
-  return { ring, out, n: F.n, O, u: F.u, v: F.v, q };
+  return ring3(F, add3(F.c, add3(mul(F.u, -q.U / 2), mul(F.v, -q.V / 2))));
 }
 
 /* ---------- flat views ---------- */
@@ -685,6 +698,19 @@ function ownViews(pc: OwnPiece): Flat[] {
     /* its join, just inside it */
     lab.push({ p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dx: -ox * 14, dy: oy * 14, fitW: l, text: endShort(pc, k) });
   });
+  /* a spigot on a side, seen from the side: where it sits along it, standing its length out */
+  const shapes: Shp[] = [];
+  pc.spig.forEach((sp, si) => {
+    const i = Number(String(sp.face).slice(1));
+    if (!(i >= 0 && i < n)) return;
+    const a = S[i], b = S[(i + 1) % n];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const u: V2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    const [ox, oy] = sideOut(p, i);
+    const q = spPos(pc, sp);
+    const at = (d: number, o: number): V2 => [a[0] + u[0] * d + ox * o, a[1] + u[1] * d - oy * o];
+    shapes.push({ pts: [at(q.x - q.w / 2, 0), at(q.x - q.w / 2, sp.len), at(q.x + q.w / 2, sp.len), at(q.x + q.w / 2, 0)], t: "SP" + si });
+  });
   const xs = p.pts.map((q) => q[0]);
   const X = Math.max(...xs) - Math.min(...xs);
   const c: V2 = [S.reduce((a, q) => a + q[0], 0) / n, S.reduce((a, q) => a + q[1], 0) / n];
@@ -694,7 +720,7 @@ function ownViews(pc: OwnPiece): Flat[] {
   const top: V2[] = [[0, 0], [X, 0], [X, p.D], [0, p.D]];
   const allSet = !pc.unset.some((t) => t !== "D");
   return [
-    { name: "Side", pts: S.concat(extra), segs, dims, light, flanges: fl, labels: lab, margin: [46, 58, 46, 58] },
+    { name: "Side", pts: S.concat(extra), segs, dims, light, shapes, flanges: fl, labels: lab, margin: [46, 58, 46, 58] },
     {
       name: "From above", pts: top,
       segs: [{ a: top[0], b: top[1], t: null }, { a: top[1], b: top[2], t: "D" }, { a: top[2], b: top[3], t: null }, { a: top[3], b: top[0], t: "D" }],

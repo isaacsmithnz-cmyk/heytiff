@@ -90,11 +90,16 @@ test("the phone's line: names in place of ids, yours marked, an open repeat said
   ]);
   const open = settle(coilRow, 8, "open", leo);
   const line = viewOf({ ...coilRow, ...open, qty: open.qty }, names, "auth0|leo");
-  expect(line).toMatchObject({ name: "Pair coil 3/8 x 5/8", qty: 6, unit: "m", matched: true, choices: null, open: { by: "Leonardo", mine: true, qty: 8 } });
+  expect(line).toMatchObject({ key: "reece|PC3858", name: "Pair coil 3/8 x 5/8", qty: 6, unit: "m", matched: true, choices: null, open: { by: "Leonardo", mine: true, qty: 8 } });
   expect(line.steps.map((s) => [s.by, s.mine, s.kind])).toEqual([
     ["Alex", false, "said"],
     ["Leonardo", true, "open"],
   ]);
+});
+
+test("a line carries the key the quote's parts are matched by, so a part said aloud leaves From the quote", () => {
+  expect(viewOf(row({ supplier_key: "reece", code: "PC3858", name: "Pair coil 3/8 x 5/8" }), new Map(), "").key).toBe(keyOf(COIL));
+  expect(viewOf(row({ name: "Indoor unit, Living MSZ-AP20VG" }), new Map(), "").key).toBe(keyOf({ supplierKey: null, code: "MSZ-AP20VG", name: "Indoor unit, Living MSZ-AP20VG" }));
 });
 
 const cand = (code: string, name: string, more: Partial<Candidate> = {}): Candidate => ({ supplierKey: "reece", code, name, uom: "EA", timesBought: null, preferred: false, ...more });

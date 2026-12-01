@@ -1,7 +1,11 @@
 /* A shop drawing: the pieces of sheetmetal drawn from a site sketch, kept on a job.
    Plain data, framework free: the same file is copied into the phone app. */
 
-export type Kind = "elbow" | "box" | "own";
+export type Kind = "elbow" | "box" | "own" | "form";
+/** The standard pieces that are a shape of their own (forms.ts). */
+export type FormShape = "radius-bend" | "mitre-bend" | "radius-offset" | "rect-round" | "radius-tee" | "square-tee" | "trouser" | "radius-branch" | "square-branch" | "shoe" | "round-spigot";
+/** A shape's sizes, each named by the shape: W is how deep it is on all but the round spigot; T is an angle. */
+export type FormSizes = { W: number; E?: number; F?: number; R?: number; L?: number; H?: number; A?: number; B?: number; T?: number; Y?: number; Z?: number };
 
 /** How an open end joins, in the terms page's words. */
 export type End = "TDF" | "Raw" | "Turnout" | "Turn-in" | "Slide" | "Swage" | "Closed";
@@ -85,7 +89,9 @@ export type Join = { end: EndKey; to: number; toEnd: EndKey };
 export type ElbowPiece = Common & { kind: "elbow"; p: ElbowSizes; vanes?: Vanes };
 export type BoxPiece = Common & { kind: "box"; p: BoxSizes };
 export type OwnPiece = Common & { kind: "own"; p: OwnSizes };
-export type Piece = ElbowPiece | BoxPiece | OwnPiece;
+/** A round spigot's damper is on unless it's said plain. */
+export type FormPiece = Common & { kind: "form"; shape: FormShape; p: FormSizes; plain?: boolean };
+export type Piece = ElbowPiece | BoxPiece | OwnPiece | FormPiece;
 
 export type Drawing = {
   pieces: Piece[];

@@ -1,5 +1,6 @@
 /* What a saved drawing may hold. The phone sends the whole list of pieces on each save;
    anything outside these bounds is refused rather than stored. Framework free (copied to the phone). */
+import { FORMS, formP } from "./forms";
 import { crosses, MAX_SIDES, sideKinds } from "./rules";
 import type { Piece } from "./types";
 
@@ -26,11 +27,20 @@ export function badPieces(v: unknown): string | null {
     const at = `Piece ${i + 1}: `;
     if (!isObj(raw)) return at + "not a piece.";
     const pc = raw as Record<string, unknown>;
-    if (pc.kind !== "elbow" && pc.kind !== "box" && pc.kind !== "own") return at + "unknown kind.";
+    if (pc.kind !== "elbow" && pc.kind !== "box" && pc.kind !== "own" && pc.kind !== "form") return at + "unknown kind.";
+    const def = pc.kind === "form" && typeof pc.shape === "string" ? (FORMS as Record<string, (typeof FORMS)[keyof typeof FORMS] | undefined>)[pc.shape] : undefined;
+    if (pc.kind === "form" && !def) return at + "unknown shape.";
     if (!str(pc.name, 80) || !(pc.name as string).trim()) return at + "needs a name.";
     if (!isObj(pc.p)) return at + "no sizes.";
     const p = pc.p as Record<string, unknown>;
-    const keys = pc.kind === "own" ? ["D"] : pc.kind === "elbow" ? ["W", "L", "H"] : ["W", "D0", "D1", "H0", "H1"];
+    /* a standard shape: only its own sizes, each a number, and a shape they can make */
+    if (def) {
+      for (const [k, x] of Object.entries(p)) if (!(k === "W" || def.lines[k as keyof typeof def.lines]) || !(typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 4000)) return at + `${k} isn't one of its sizes.`;
+      const why = def.bad(formP(pc.shape as keyof typeof FORMS, p as { W: number }));
+      if (why) return at + why;
+      if (pc.plain !== undefined && typeof pc.plain !== "boolean") return at + "its damper.";
+    }
+    const keys = pc.kind === "form" ? ["W"] : pc.kind === "own" ? ["D"] : pc.kind === "elbow" ? ["W", "L", "H"] : ["W", "D0", "D1", "H0", "H1"];
     for (const k of keys) if (!size(p[k])) return at + `${k} must be 1 to 4000 mm.`;
     /* a piece drawn by hand: 3 to 24 corners within a sheet, every side some length, none crossing another */
     const sides = pc.kind === "own" && Array.isArray(p.pts) ? p.pts.length : 0;
@@ -72,7 +82,7 @@ export function badPieces(v: unknown): string | null {
     }
     if (!isObj(pc.ends)) return at + "no ends.";
     /* an end is one of a piece's own: a side of a piece drawn by hand by its number, else none */
-    const endKey = (k: unknown) => typeof k === "string" && (pc.kind === "own" ? k === "front" || k === "back" || (SIDE.test(k) && Number(k.slice(1)) < sides) : END_KEYS.has(k));
+    const endKey = (k: unknown) => typeof k === "string" && (def ? k in def.ends : pc.kind === "own" ? k === "front" || k === "back" || (SIDE.test(k) && Number(k.slice(1)) < sides) : END_KEYS.has(k));
     for (const [k, e] of Object.entries(pc.ends)) if (!endKey(k) || !ENDS.has(e as string)) return at + "an end isn't one of the terms.";
     if (!isObj(pc.turn)) return at + "no turnouts.";
     for (const [k, t] of Object.entries(pc.turn)) if (!endKey(k) || !(typeof t === "number" && t > 0 && t <= 100)) return at + "a turnout must be 1 to 100 mm.";
@@ -85,7 +95,7 @@ export function badPieces(v: unknown): string | null {
     if (!(pc.gauge === null || (str(pc.gauge, 8) && /^\d(\.\d{1,2})?$/.test(pc.gauge as string)))) return at + "gauge.";
     if (!str(pc.note, 1000)) return at + "note too long.";
     if (!Array.isArray(pc.spig) || pc.spig.length > 12) return at + "spigots.";
-    if (pc.kind === "elbow" && pc.spig.length) return at + "a bend has no spigots.";
+    if (pc.kind !== "box" && pc.kind !== "own" && pc.spig.length) return at + "only a box or a drawn piece has spigots.";
     /* a spigot sits on a box's face, or on a side of a piece drawn by hand */
     const spigFace = (f: unknown) => typeof f === "string" && (pc.kind === "own" ? SIDE.test(f) && Number(f.slice(1)) < sides : FACES.has(f));
     for (const s of pc.spig) {

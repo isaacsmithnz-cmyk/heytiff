@@ -3,7 +3,7 @@ import { told, NOT_UNDERSTOOD } from "../told";
 import { badPieces } from "../validate";
 import { iso, flat, views, viewOpts, svgString, DEFCAM, dragCam, turned } from "../draw";
 import { SAMPLE } from "../sample";
-import type { BoxPiece, ElbowPiece, OwnPiece, Piece } from "../types";
+import type { BoxPiece, ElbowPiece, FormPiece, OwnPiece, Piece } from "../types";
 
 const fresh = (): Piece[] => JSON.parse(JSON.stringify(SAMPLE));
 const elbow = () => fresh()[0] as ElbowPiece;
@@ -492,7 +492,7 @@ describe('a square bend, and a piece drawn by hand (Isaac, 1 December 2026: "Bui
     return pc;
   };
   it("only the standard pieces are on the list: the made-up ones are drawn by hand", () => {
-    expect(KINDS.map((k) => k.name)).toEqual(["Straight duct", "Plenum box", "Return air box", "Square throat radius bend", "Square bend", "Mitred offset", "Transition", "Rectangular spigot", "Blank end", "Through boot", "Side boot", "End boot", "Right angle boot", "Slope box"]);
+    expect(KINDS.map((k) => k.name)).toEqual(["Straight duct", "Plenum box", "Return air box", "Radius bend", "Square throat radius bend", "Square bend", "Mitre bend", "Mitred offset", "Radius offset", "Transition", "Rectangular to round", "Radius tee", "Square tee", "Trouser", "Radius side branch", "Square side branch", "Shoe", "Rectangular spigot", "Blank end", "Round spigot with damper", "Through boot", "Side boot", "End boot", "Right angle boot", "Slope box"]);
     expect(KINDS.some((k) => k.off)).toBe(false);
   });
   it("a square bend has a square heel and single blade vanes, its sizes blank till given", () => {
@@ -703,5 +703,69 @@ describe('his own two pieces, kept (Isaac, 1 December 2026: "only keep slope box
     b.spig = [{ face: "left", inch: 8, d: 200, len: 100 }];
     fitSpig(b, b.spig[0]);
     expect([b.spig[0].shape, b.spig[0].w, b.spig[0].h]).toEqual(["oval", 100, 257]);
+  });
+});
+
+describe('the standard shapes of their own: bends, offsets, tees, branches (Isaac, 1 December 2026: "Yes, carry on")', () => {
+  const forms = () => KINDS.filter((k) => k.kind === "form").map((k) => newPiece(k.name, 1) as FormPiece);
+  it("all 23 standard pieces and his own two are on the list, by their groups", () => {
+    expect(KINDS.length).toBe(25);
+    expect([...new Set(KINDS.map((k) => k.g))]).toEqual(["Straights and boxes", "Bends", "Offsets and changes of size", "Branches", "Ends and spigots", "Boots", "Your own"]);
+    expect(forms().length).toBe(11);
+  });
+  it("each draws in 3D and flat with every size to give pressable, and the server keeps it", () => {
+    for (const pc of forms()) {
+      const o = viewOpts(pc, { hit: true });
+      const marks = [iso(pc, 340, 240, o), ...views(pc).map((v) => flat(v, 340, 240, o))].flatMap((x) => x.marks);
+      for (const m of marks) if (m.k === "path") expect(m.d).not.toMatch(/NaN/);
+      const tags = new Set(marks.flatMap((m) => (m.k === "hit" ? [m.tag] : [])));
+      for (const t of pc.unset) expect([pc.name, t, tags.has(t)]).toEqual([pc.name, t, true]);
+      for (const t of tags) if (!t.startsWith("face:")) expect([pc.name, t, canPress(pc, t)]).toEqual([pc.name, t, true]);
+      for (const f of faceList(pc)) for (const t of f.tags) expect(canPress(pc, t)).toBe(true);
+      expect(badPieces([pc])).toBeNull();
+      expect(summary(pc)).toContain("—");
+    }
+  });
+  it("a radius bend's inside radius is half its width, 150 at least, till it's given its own", () => {
+    const pc = newPiece("Radius bend", 1) as FormPiece;
+    expect([pc.unset, txt(pc, "R"), txt(pc, "T")]).toEqual([["E", "W"], "", "90°"]);
+    okFollow(change(pc, "E", 600));
+    expect([pc.p.R, txt(pc, "R")]).toEqual([300, "R300"]);
+    expect(moved(okFollow(change(pc, "E", 200)))).toEqual(["Inside radius R300→R150"]);
+    okFollow(change(pc, "R", 250));
+    okFollow(change(pc, "E", 800));
+    expect(pc.p.R).toBe(250);
+    expect(change(pc, "T", 150)).toEqual({ err: "A radius bend turns 15 to 135 degrees." });
+    okFollow(change(pc, "T", 45));
+    expect(rows(pc).find((r) => r.k === "line:T")?.s).toBe("45°");
+  });
+  it("a size no shape can take is refused in the shape's own words, and nothing moves", () => {
+    const off = newPiece("Radius offset", 1) as FormPiece;
+    expect(change(off, "L", 200)).toEqual({ err: "Too short for the offset. Make it longer." });
+    expect(off.p.L).toBe(900);
+    const br = newPiece("Radius side branch", 1) as FormPiece;
+    expect(change(br, "L", 400)).toEqual({ err: "The branch needs 650 of duct. Make it longer." });
+    const sh = newPiece("Shoe", 1) as FormPiece;
+    expect(change(sh, "A", 400)).toEqual({ err: "The splay is more than it is high." });
+    expect(change(sh, "E", 100)).toEqual({ err: "That isn't a line on this piece." });
+    expect(badPieces([{ ...sh, p: { ...sh.p, D0: 100 } }])).toMatch(/isn't one of its sizes/);
+    expect(badPieces([{ ...sh, shape: "wedge" }])).toMatch(/unknown shape/);
+    expect(badPieces([{ ...sh, ends: { left: "TDF" } }])).toMatch(/terms/);
+  });
+  it("its ends join other pieces by their own size, and a round end doesn't", () => {
+    const tee = newPiece("Square tee", 1) as FormPiece;
+    for (const [t, v] of [["E", 500], ["F", 300], ["W", 250]] as const) okFollow(change(tee, t, v));
+    expect([endSize(tee, "bottom"), endSize(tee, "left"), canJoin(tee, "right")]).toEqual([[250, 500], [250, 300], true]);
+    const out = addJoined([tee], "Straight duct", 0, "left")!;
+    expect(endSize(out[1], "left")).toEqual([250, 300]);
+    expect(addJoined([newPiece("Straight duct", 1)!], "Radius bend", 0, "right")![1].name).toBe("Radius bend");
+    const rr = newPiece("Rectangular to round", 1) as FormPiece;
+    expect([canJoin(rr, "right"), canJoin(newPiece("Round spigot with damper", 1)!, "front")]).toEqual([false, false]);
+  });
+  it("is said by words", () => {
+    const r = told([newPiece("Mitre bend", 1)!], "across 500, 300 deep, angle 60", 0);
+    const pc = r.pieces[0] as FormPiece;
+    expect([pc.p.E, pc.p.W, pc.p.T, pc.unset]).toEqual([500, 300, 60, []]);
+    expect(told([], "add a radius tee", 0).pieces[0].name).toBe("Radius tee");
   });
 });

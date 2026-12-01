@@ -1,6 +1,8 @@
 /* The rules a piece keeps: what each line is called, what moves when one changes,
    how a spigot fits its face, and the words for ends and insulation.
    Framework free: the same file is copied into the phone app. */
+import { FORMS, autoR, formP } from "./forms";
+import type { FormPiece, FormShape } from "./types";
 import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, OwnPiece, OwnSizes, Piece, Side, SideWay, Spigot, Tag, Vanes } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
@@ -33,6 +35,8 @@ export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>
   own: {
     D: ["How deep", "Front to back"],
   },
+  /* each shape names its own (forms.ts) */
+  form: {},
 };
 
 export const MAX_MM = 4000;
@@ -143,6 +147,18 @@ export function sideOut(p: OwnSizes, i: number): [number, number] {
   const sg = shoelace(p.pts) >= 0 ? 1 : -1;
   return [(sg * (b[1] - a[1])) / l, (-sg * (b[0] - a[0])) / l];
 }
+/** A standard shape's outline, with no line of no length. */
+export function formEdges(pc: FormPiece) {
+  const e = formOf(pc).outline(fp(pc));
+  return e.filter((q, i) => { const n = e[(i + 1) % e.length]; return Math.hypot(n.p[0] - q.p[0], n.p[1] - q.p[1]) > 0.5; });
+}
+/** A line's way out of an outline, x to the right and y up. */
+export function edgeOut(pts: [number, number][], i: number): [number, number] {
+  const a = pts[i], b = pts[(i + 1) % pts.length];
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const sg = shoelace(pts) >= 0 ? 1 : -1;
+  return [(sg * (b[1] - a[1])) / l, (-sg * (b[0] - a[0])) / l];
+}
 /** Two sides that aren't next to each other meet: the shape crosses itself. */
 export function crosses(pts: [number, number][]): boolean {
   const n = pts.length;
@@ -178,9 +194,15 @@ export function ownCorners(raw: [number, number][]): [number, number][] | null {
 }
 export const MAX_SIDES = 24;
 
+/** A standard shape's sizes, each as it draws from: its own given ones over the kind's. */
+export const fp = (pc: FormPiece) => formP(pc.shape, pc.p);
+export const formOf = (pc: FormPiece) => FORMS[pc.shape];
+/** A size in degrees, not mm: a bend's angle. */
+export const isDeg = (pc: Piece, t: string) => pc.kind === "form" && formOf(pc).deg === t;
 export function lineName(pc: Piece, t: Tag): [string, string] {
   const own = pc.names?.[t];
   if (own) return own;
+  if (pc.kind === "form") return formOf(pc).lines[t] ?? [t, ""];
   const sp = pc.kind === "own" ? sidePart(t) : null;
   if (pc.kind === "own" && sp) {
     const k = kindsOf(pc.p)[sp.i];
@@ -204,6 +226,7 @@ export function val(pc: Piece, t: Tag): number {
     return Math.round(sp.way === "x" ? Math.abs(b[0] - a[0]) : sp.way === "y" ? Math.abs(b[1] - a[1]) : sideLen(pc.p, sp.i));
   }
   if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : t === "E" ? bEnd(pc.p) : t === "F" ? sEnd(pc.p) : (pc.p as Record<string, number>)[t];
+  if (pc.kind === "form") return (fp(pc) as Record<string, number>)[t] ?? 0;
   if (t === "T") return tT(pc.p);
   if (t === "YU") return tYU(pc.p);
   if (t === "ZU") return tZU(pc.p);
@@ -214,6 +237,8 @@ export function val(pc: Piece, t: Tag): number {
 const DEP: Partial<Record<Tag, Tag[]>> = { S: ["L", "R"], E: ["L"], F: ["H"], T: ["W", "C0", "C1"], YU: ["H0", "H1"], ZU: ["D0", "D1"] };
 export function blankOf(pc: Piece, t: Tag): boolean {
   const u = pc.unset;
+  /* a radius that follows a width is blank till the width is given */
+  if (pc.kind === "form") return u.includes(t) || (t === "R" && !!formOf(pc).rOf && u.includes(formOf(pc).rOf!) && pc.p.R === autoR(val(pc, formOf(pc).rOf!)));
   /* a side worked out from the others is blank till they're all given; an angled side's own length till its across
      and up are */
   if (pc.kind === "own") {
@@ -234,7 +259,8 @@ export function blankOf(pc: Piece, t: Tag): boolean {
   return pc.kind === "box" && !!pr && u.includes(pr) && val(pc, t) === val(pc, pr);
 }
 /** A size as the drawing says it: blank when not given. */
-export const txt = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "" : t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : GAP_TAGS.includes(t) && pc.kind === "box" ? gapDim(pc.p, t) : String(val(pc, t)));
+export const txt = (pc: Piece, t: Tag) =>
+  blankOf(pc, t) ? "" : t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : pc.kind === "form" ? (isDeg(pc, t) ? val(pc, t) + "°" : t === "R" && formOf(pc).radius ? "R" + val(pc, t) : String(val(pc, t))) : GAP_TAGS.includes(t) && pc.kind === "box" ? gapDim(pc.p, t) : String(val(pc, t));
 /** A size in words: a dash when not given. */
 export const fig = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "—" : String(val(pc, t)));
 /** A line that can be pressed to give its size: on a piece drawn by hand, a side across or up, and an angled side's
@@ -244,6 +270,7 @@ export function canPress(pc: Piece, t: string): t is Tag {
     const sp = sidePart(t);
     return t === "D" || (!!sp && sp.i < pc.p.pts.length && sideTags(pc.p, sp.i).includes(t as Tag));
   }
+  if (pc.kind === "form") return !!formOf(pc).lines[t as Tag];
   if (isSq(pc) && (t === "R" || t === "S")) return false;
   return !!(LINES[pc.kind] as Record<string, unknown>)[t];
 }
@@ -427,6 +454,20 @@ function camFor(nx: number, ny: number): { yaw: number; pitch: number } {
   return { yaw: Math.round((Math.atan2(v[0], v[2]) * 180) / Math.PI), pitch: Math.max(-70, Math.min(70, Math.round((Math.asin(v[1]) * 180) / Math.PI))) };
 }
 export function faceList(pc: Piece): FaceDef[] {
+  if (pc.kind === "form") {
+    /* each open end, by its size and join, then the body with the rest of its sizes */
+    const def = formOf(pc);
+    const out = formEdges(pc);
+    const ends = (Object.keys(def.ends) as EndKey[]).map((k): FaceDef => {
+      const i = out.findIndex((e) => e.end === k);
+      const n = i < 0 ? ([0, 0] as [number, number]) : edgeOut(out.map((e) => e.p), i);
+      const t = def.across[k];
+      return { id: k as FaceId, name: endName(k), tags: [...(t ? [t] : []), ...(def.round && k === "right" ? [] : [def.depth])], end: k, cam: k === "front" ? { yaw: 18, pitch: 14 } : k === "back" ? { yaw: 198, pitch: 14 } : camFor(n[0], n[1]) };
+    });
+    const used = new Set(ends.flatMap((e) => e.tags));
+    const rest = (Object.keys(def.lines) as Tag[]).filter((t) => !used.has(t));
+    return def.ends.front ? ends : [...ends, { id: "front", name: "Body", tags: rest, cam: { yaw: 18, pitch: 14 } }];
+  }
   if (pc.kind === "own") {
     const n = pc.p.pts.length;
     const sides = Array.from({ length: n }, (_, i) => sideTag(i));
@@ -486,6 +527,12 @@ export function nextFace(pc: Piece, id: string | null): FaceId | null {
 export function faceSub(pc: Piece, f: FaceDef): string {
   const j = (k: EndKey) => (pc.ends[k] ? endTxt(pc, k) : "Closed");
   const g = (t: Tag) => fig(pc, t);
+  if (pc.kind === "form") {
+    if (!f.end) return summary(pc);
+    const t = formOf(pc).across[f.end];
+    const sz = formOf(pc).round && f.end === "right" ? `Ø${g("R")}` : `${t ? g(t) : "—"} × ${g(formOf(pc).depth)}`;
+    return `${sz}, ${isOpen(pc, f.end) ? (pc.ends[f.end] === "Raw" ? "open, raw edge" : endTxt(pc, f.end)) : "closed"}`;
+  }
   if (pc.kind === "own") {
     const o = (k: EndKey) => (isOpen(pc, k) ? (pc.ends[k] === "Raw" ? "open, raw edge" : endTxt(pc, k)) : "closed");
     if (isSide(f.id)) return [`${g(f.id)} × ${g("D")}`, o(f.id), ...pc.spig.filter((x) => x.face === f.id).map((x) => `a ${spSize(x)} spigot`)].join(", ");
@@ -531,6 +578,14 @@ export function summary(pc: Piece): string {
     const all = pc.unset.some((t) => t !== "D") ? "" : `, ${Math.round(Math.max(...xs) - Math.min(...xs))} × ${Math.round(Math.max(...ys) - Math.min(...ys))} overall`;
     return `${pc.p.pts.length} sides, ${g("D")} deep${all}`;
   }
+  if (pc.kind === "form") {
+    const def = formOf(pc);
+    if (pc.shape === "round-spigot") return `Ø${g("E")}, ${g("L")} long, ${pc.plain ? "plain" : "with a damper"}`;
+    if (def.round) return `${g("W")} × ${g("E")} to Ø${g("R")}, ${g("L")} long`;
+    const main = def.across[def.first ?? "bottom"] ?? "E";
+    const other = (["F", "E"] as Tag[]).find((t) => t !== main && def.lines[t]);
+    return [`${g(main)} × ${g(def.depth)}`, other ? `${g(other)} × ${g(def.depth)} out` : null, def.deg ? txt(pc, def.deg) || "—" : null, def.lines.L ? `${g("L")} long` : null, def.lines.Y ? `${g("Y")} offset` : null].filter(Boolean).join(", ");
+  }
   if (pc.kind === "elbow")
     return `${g("W")} × ${g("E")} ${endShort(pc, "bottom").toLowerCase()} to ${g("W")} × ${g("F")} ${endShort(pc, "side").toLowerCase()}${throat(pc) ? `, ${g("L")} × ${g("H")} overall` : ""}`;
   if (isTr(pc)) return `${g("D0")} × ${g("H0")} ${trEndW(pc, "left")} to ${g("D1")} × ${g("H1")} ${trEndW(pc, "right")}, ${g("W")} long`;
@@ -568,6 +623,7 @@ export function settle(pc: BoxPiece): void {
 export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
   const follow: Follow[] = [];
   if (pc.kind === "own") return changeOwn(pc, t, v);
+  if (pc.kind === "form") return changeForm(pc, t, v);
   if (pc.kind === "box" && isTr(pc)) return changeTr(pc, t, v);
   /* a throat of 0 is a size: the ends meet at the corner */
   if (!Number.isFinite(v) || v < 0 || (v === 0 && t !== "A" && t !== "B")) return { err: "Give it a size in mm." };
@@ -614,6 +670,30 @@ function refit(pc: SpigPiece, follow: Follow[]): void {
               : "The face is too small for it",
       });
   }
+}
+/* A standard shape. A size given is kept where the shape can take it, and said why in its own words where it
+   can't; an inside radius that was half its width follows the width till it's given its own. */
+function changeForm(pc: FormPiece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
+  const def = formOf(pc);
+  if (!def.lines[t]) return { err: "That isn't a line on this piece." };
+  const deg = def.deg === t;
+  if (!Number.isFinite(v) || v < 0) return { err: deg ? "Give it an angle in degrees." : "Give it a size in mm." };
+  if (!deg && v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
+  const was = { ...pc.p };
+  const follow: Follow[] = [];
+  const before = fp(pc);
+  (pc.p as Record<string, number>)[t] = v;
+  if (def.rOf === t && before.R === autoR((before as Record<string, number>)[t])) {
+    pc.p.R = autoR(v);
+    if (pc.p.R !== before.R && !pc.unset.includes(t)) follow.push({ name: "Inside radius", from: "R" + before.R, to: "R" + pc.p.R, why: "Half the width, 150 at least" });
+  }
+  const bad = def.bad(fp(pc));
+  if (bad) {
+    pc.p = was;
+    return { err: bad };
+  }
+  pc.unset = pc.unset.filter((x) => x !== t);
+  return { follow };
 }
 /* A piece drawn by hand. A side across or up given its length keeps its way; an angled side is given how far across
    and how far up it goes. What's worked out takes up the difference: the angled side that closes the shape, or with
@@ -824,11 +904,20 @@ export function rows(pc: Piece): Row[] {
   }
   for (const k of pc.kind === "own" ? [] : (Object.keys(pc.ends) as EndKey[])) {
     let sz: string;
-    if (pc.kind === "elbow") sz = k === "bottom" ? `${g("W")} × ${g("E")}` : `${g("W")} × ${g("F")}`;
+    if (pc.kind === "form") {
+      const t = formOf(pc).across[k];
+      sz = formOf(pc).round && k === "right" ? `Ø${g("R")}` : pc.shape === "round-spigot" ? `Ø${g("E")}` : t ? `${g(t)} × ${g(formOf(pc).depth)}` : "onto the duct";
+    } else if (pc.kind === "elbow") sz = k === "bottom" ? `${g("W")} × ${g("E")}` : `${g("W")} × ${g("F")}`;
     else sz = pc.kind === "box" ? (k === "right" ? `${g("D1")} × ${g("H1")}` : k === "left" ? `${g("D0")} × ${g("H0")}` : `${g("W")} × ${blankOf(pc, "H0") ? "—" : Math.min(pc.p.H0, pc.p.H1)}`) : "";
     const open = ck[endCheck(k)] && !ck[endCheck(k)].a;
     const j = joinOf(pc, k);
     R.push({ k: "end:" + k, t: endName(k), s: (pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`) + (j ? `, joins piece ${j.to}` : ""), w: open ? "To check" : null });
+  }
+  if (pc.kind === "form") {
+    const def = formOf(pc);
+    const shown = new Set<Tag>([def.depth, ...(Object.values(def.across) as Tag[])]);
+    for (const t of Object.keys(def.lines) as Tag[]) if (!shown.has(t)) R.push({ k: "line:" + t, t: def.lines[t]![0], s: blankOf(pc, t) ? "—" : txt(pc, t) });
+    if (pc.shape === "round-spigot") R.push({ k: "plain", t: "Damper", s: pc.plain ? "None, plain" : "Butterfly" });
   }
   if (pc.kind === "box" && isTr(pc)) {
     const p = pc.p;
@@ -893,6 +982,8 @@ export type KindDef = {
   unset?: Tag[];
   /** A drawn shape kept as a kind: its side's corners, what each side is, and how deep. */
   own?: { pts: [number, number][]; k: string; D: number };
+  /** A standard shape of its own (forms.ts). */
+  shape?: FormShape;
   off?: boolean;
 };
 /* The standard pieces, by their trade names in the Australian duct spec (BIM-MEPAUS 2020, plates 201 to 210) and the
@@ -900,16 +991,28 @@ export type KindDef = {
    https://claude.ai/artifact/GJJGQ47ePy7NWR6TpCcdvv; "through boot is uni boot"; "only keep slope box and right angle
    boot", "from my ones"). A bend has a 150 straight each end unless it's said. */
 const BOTH: Piece["ends"] = { left: "TDF", right: "TDF" };
+const form = (shape: FormShape): KindDef => ({ g: FORMS[shape].g, name: FORMS[shape].name, kind: "form", shape });
 export const KINDS: KindDef[] = [
   { g: "Straights and boxes", name: "Straight duct", kind: "box", p: { W: 1200, D0: 600, D1: 600, H0: 300, H1: 300 }, ends: BOTH, names: { W: ["Length", "End to end"] } },
   { g: "Straights and boxes", name: "Plenum box", kind: "box", p: { W: 1150, D0: 300, D1: 300, H0: 300, H1: 300 }, ends: { front: "Raw" } },
   { g: "Straights and boxes", name: "Return air box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
+  form("radius-bend"),
   { g: "Bends", name: "Square throat radius bend", kind: "elbow", p: { W: 600, L: 550, H: 550, R: 400, A: 150, B: 150 }, ends: { bottom: "TDF", side: "TDF" } },
   { g: "Bends", name: "Square bend", kind: "elbow", p: { W: 600, L: 550, H: 550, R: 0, A: 150, B: 150 }, ends: { bottom: "TDF", side: "TDF" }, vanes: "Single blade" },
+  form("mitre-bend"),
   { g: "Offsets and changes of size", name: "Mitred offset", kind: "box", p: { W: 600, D0: 400, H0: 300, D1: 400, H1: 300, Y: 150, Z: 0, C0: 50, C1: 50 }, ends: BOTH },
+  form("radius-offset"),
   { g: "Offsets and changes of size", name: "Transition", kind: "box", p: { W: 600, D0: 600, H0: 400, D1: 400, H1: 250, Y: 75, Z: 100, C0: 50, C1: 50 }, ends: BOTH },
+  form("rect-round"),
+  form("radius-tee"),
+  form("square-tee"),
+  form("trouser"),
+  form("radius-branch"),
+  form("square-branch"),
+  form("shoe"),
   { g: "Ends and spigots", name: "Rectangular spigot", kind: "box", p: { W: 600, D0: 100, D1: 100, H0: 300, H1: 300 }, ends: { front: "Turn-in", back: "Raw" }, turn: { front: 25 }, unset: ["W", "H0"] },
   { g: "Ends and spigots", name: "Blank end", kind: "box", p: { W: 600, D0: 25, D1: 25, H0: 300, H1: 300 }, ends: { front: "Raw" }, unset: ["W", "H0"] },
+  form("round-spigot"),
   { g: "Boots", name: "Through boot", kind: "box", p: { W: 600, D0: 150, D1: 150, H0: 150, H1: 150 }, ends: { front: "Raw" }, spig: [{ face: "back", inch: 8 }] },
   { g: "Boots", name: "Side boot", kind: "box", p: { W: 600, D0: 150, D1: 150, H0: 150, H1: 150 }, ends: { front: "Raw" }, spig: [{ face: "top", inch: 8 }] },
   { g: "Boots", name: "End boot", kind: "box", p: { W: 600, D0: 200, D1: 200, H0: 200, H1: 200 }, ends: { front: "Raw" }, spig: [{ face: "right", inch: 6 }] },
@@ -954,7 +1057,11 @@ export function newPiece(name: string, n: number): Piece | null {
     ...(k.names ? { names: k.names } : {}),
   };
   let pc: Piece;
-  if (k.kind === "own") {
+  if (k.kind === "form") {
+    if (!k.shape) return null;
+    const def = FORMS[k.shape];
+    pc = { ...common, kind: "form", shape: k.shape, p: { ...def.p }, ends: { ...def.ends }, unset: [...def.ask] };
+  } else if (k.kind === "own") {
     if (!k.own) return null;
     const p: OwnSizes = { D: k.own.D, pts: k.own.pts.map((q): [number, number] => [q[0], q[1]]), k: k.own.k };
     pc = { ...common, kind: "own", p, unset: [...p.pts.flatMap((_, i) => sideTags(p, i)), "D"] };
@@ -966,7 +1073,7 @@ export function newPiece(name: string, n: number): Piece | null {
   else if (k.p.C0 !== undefined)
     pc = { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1, Y: k.p.Y ?? 0, Z: k.p.Z ?? 0, C0: k.p.C0, C1: k.p.C1 ?? 0 }, unset: ["W", "C0", "C1", "D0", "H0", "D1", "H1"] };
   else pc = { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: k.unset ? [...k.unset] : ["W", "D0", "H0"] };
-  if (pc.kind !== "elbow") for (const sp of k.spig ?? []) addSpig(pc, sp.face, sp.inch);
+  if (pc.kind === "box" || pc.kind === "own") for (const sp of k.spig ?? []) addSpig(pc, sp.face, sp.inch);
   return pc;
 }
 /** A piece drawn by hand from the corners tapped: each side across or up blank till its length is given, an angled
@@ -998,6 +1105,7 @@ export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i
    change to one end moves the other ---------- */
 /** An end's opening: across, then up (or front to back on the top). */
 export function endSize(pc: Piece, k: EndKey): [number, number] {
+  if (pc.kind === "form") return [val(pc, formOf(pc).depth), val(pc, formOf(pc).across[k] ?? formOf(pc).depth)];
   if (pc.kind === "own") return isSide(k) ? [pc.p.D, val(pc, k)] : [pc.p.D, pc.p.D];
   if (pc.kind === "elbow") return k === "bottom" ? [pc.p.W, bEnd(pc.p)] : [pc.p.W, sEnd(pc.p)];
   const b = pc.p;
@@ -1006,14 +1114,15 @@ export function endSize(pc: Piece, k: EndKey): [number, number] {
 }
 /** The sizes that make an end's opening, in the same order. */
 export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
+  if (pc.kind === "form") return [formOf(pc).depth, formOf(pc).across[k] ?? formOf(pc).depth];
   if (pc.kind === "own") return ["D", isSide(k) ? k : "D"];
   if (pc.kind === "elbow") return k === "bottom" ? ["W", throat(pc) ? "E" : "L"] : ["W", throat(pc) ? "F" : "H"];
   return k === "left" ? ["D0", "H0"] : k === "right" ? ["D1", "H1"] : k === "top" ? ["W", "D0"] : ["W", "H0"];
 }
 /** The end each kind meets another piece with. */
-export const FIRST_END: Record<string, EndKey> = { Transition: "left", "Mitred offset": "left", "Straight duct": "left", "Square throat radius bend": "bottom", "Square bend": "bottom", "Plenum box": "front", "Return air box": "front" };
+export const FIRST_END: Record<string, EndKey> = { ...Object.fromEntries(Object.values(FORMS).flatMap((d) => (d.first && d.across[d.first] && !d.round ? [[d.name, d.first]] : []))), Transition: "left", "Mitred offset": "left", "Straight duct": "left", "Square throat radius bend": "bottom", "Square bend": "bottom", "Plenum box": "front", "Return air box": "front" };
 /** An open end another piece can start on: a side of a piece drawn by hand is a rectangle, its front and back aren't. */
-export const canJoin = (pc: Piece, k: EndKey) => isOpen(pc, k) && !(pc.kind === "own" && !isSide(k));
+export const canJoin = (pc: Piece, k: EndKey) => isOpen(pc, k) && !(pc.kind === "own" && !isSide(k)) && !(pc.kind === "form" && (!formOf(pc).across[k] || formOf(pc).round || pc.shape === "round-spigot"));
 export const joinOf = (pc: Piece, k: EndKey): Join | undefined => pc.joins?.find((j) => j.end === k);
 /** An end made the size of the one it meets: what moved with it, and its sizes no longer to set. */
 export function setEnd(pc: Piece, k: EndKey, [a, b]: [number, number]): Follow[] {

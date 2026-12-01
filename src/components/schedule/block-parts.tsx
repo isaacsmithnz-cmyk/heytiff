@@ -16,7 +16,7 @@ import { clockWord, lengthWord, type DayAway } from "@/lib/schedule/board";
    https://claude.ai/artifact/9BSz3k2q6MYZbb7Ua7PhUL, option B): time off
    drawn as a booking's card whose box holds a clock on the soft grey, in a
    grey hairline, three lines (what, where, "Blocked out" and when); the form
-   that makes one into Jobs (what, where, how long), in the inputs every
+   that makes one into Time blocks (what, where, how long), in the inputs every
    other form uses; and what a placed block offers when it's pressed. */
 
 const LENGTHS = BLOCK_LENGTHS_MIN.map((m) => ({ value: String(m), label: lengthWord(m) }));
@@ -129,8 +129,9 @@ export function PileCard({
   );
 }
 
-/** Block out time: what, where and how long, into Jobs. */
-export function BlockForm({ onClose, onMade }: { onClose: () => void; onMade: () => void }) {
+/** Block out time: what, where and how long, into Time blocks; or, made
+    from a press on the calendar (`at`, "Liam F, 2 pm"), put there. */
+export function BlockForm({ onClose, onMade, at }: { onClose: () => void; onMade: (block: PileBlock) => void; at?: string }) {
   const [what, setWhat] = useState("");
   const [where, setWhere] = useState("");
   const [minutes, setMinutes] = useState("120");
@@ -152,13 +153,13 @@ export function BlockForm({ onClose, onMade }: { onClose: () => void; onMade: ()
       setError(r.error);
       return;
     }
-    onMade();
+    onMade({ id: r.id, ...cleanWords(what, where), minutes: Number(minutes) });
     onClose();
   };
 
   return (
     <Dialog
-      heading="Block out time"
+      heading={at ? `Block out time, ${at}` : "Block out time"}
       onClose={onClose}
       foot={
         <>
@@ -166,7 +167,7 @@ export function BlockForm({ onClose, onMade }: { onClose: () => void; onMade: ()
             Cancel
           </Button>
           <Button kind="main" onClick={() => void save()} disabled={saving}>
-            {saving ? "Adding" : "Add to Jobs"}
+            {saving ? "Adding" : at ? "Add" : "Add to time blocks"}
           </Button>
         </>
       }
@@ -192,7 +193,7 @@ export function BlockForm({ onClose, onMade }: { onClose: () => void; onMade: ()
   );
 }
 
-/** A placed block, pressed: back to Jobs, or off altogether. */
+/** A placed block, pressed: back to Time blocks, or off altogether. */
 export function BlockDialog({
   away,
   who,
@@ -218,7 +219,7 @@ export function BlockDialog({
             Take it off
           </Button>
           <Button kind="main" onClick={onBack}>
-            Back to Jobs
+            Back to time blocks
           </Button>
         </>
       }

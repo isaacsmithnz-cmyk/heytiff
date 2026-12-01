@@ -8245,8 +8245,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
    hours down it; the Week a row per person, a column per day. Jobs is
    always there, down the right. A job or a booking picked up goes with the
    hand as its own card
-   (.sc-heldcard) and lights its hours in each free person's column
-   (.sc-fit); someone booked or away for them fades (.sc-dim). A booking
+   (.sc-heldcard) until it's over the board, where only the column or row
+   under the hand draws it as the booking it would make (.sc-land), ticked
+   where it's free, as ServiceM8 does. A booking
    wears its job's hue, as the Jobs list's dots do. ===== */
 /* THE PAGE IS THE SCREEN (Isaac, 20 October: "the whole page should be
    fixed to the size of the screen"): the board and the Jobs list scroll
@@ -8382,8 +8383,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-bkoff .sc-cb { justify-content:flex-start; padding:4px 8px; }
 .fg .sc-bkoff .sc-c3 { flex-direction:column; align-items:flex-start; gap:0; white-space:normal; }
 /* where a held job would go: a dashed slot in each free person's column, blue under the hand */
-.fg .sc-fit { position:absolute; left:4px; right:4px; z-index:1; box-sizing:border-box; border:2px dashed var(--edge); border-radius:var(--r-button); background:var(--paper); pointer-events:none; }
-.fg .sc-hot .sc-fit { z-index:2; border-color:var(--press); }
+/* where what's held would land: the booking it would make, a dashed edge in the press blue, ticked where it's free */
+.fg .sc-land { z-index:2; overflow:visible; outline:2px dashed var(--press); outline-offset:-1px; pointer-events:none; }
+.fg .sc-land > .sc-tick { position:absolute; top:-8px; right:-8px; }
 /* WHAT A BOOKING DOESN'T SAY, beside it when it's pressed: the one overlay
    shadow (rule 36), the job's number as its page's head draws it */
 .fg .sc-pop { position:absolute; z-index:3; width:320px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:16px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-overlay); cursor:default; }
@@ -8425,7 +8427,7 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-wloff .sc-cn { min-width:0; }
 .fg .sc-wloff .sc-cb { flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; padding:0 8px; overflow:hidden; white-space:nowrap; }
 .fg .sc-wloff .sc-c2, .fg .sc-wloff .sc-c3 b { display:none; }
-.fg .sc-wbar.sc-fit { position:relative; left:0; right:0; }
+.fg .sc-wbar.sc-land { display:flex; align-items:center; }
 /* the question when someone is away for some of the days */
 .fg .sc-ask { position:absolute; top:48px; right:16px; z-index:3; width:360px; display:flex; flex-direction:column; gap:12px; padding:16px; border-radius:var(--r-card); background:var(--white); box-shadow:var(--shadow-overlay); }
 .fg .sc-ask p { margin:0; font-size:14px; line-height:20px; color:var(--ink); }
@@ -8446,7 +8448,14 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-pbar > .pt-search { flex:1 1 100%; min-width:0; }
 .fg .sc-jobs { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; flex:1 1 auto; min-height:0; overflow-y:auto; }
 /* blocks out waiting, in their own group above the search, a hairline under them */
-.fg .sc-jobs.sc-offs { flex:none; overflow:visible; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.fg .sc-jobs.sc-offs { flex:none; overflow:visible; }
+/* Time blocks above Jobs, each under its own head: the head's word and, for Time blocks, Add */
+.fg .sc-psect { flex:none; display:flex; flex-direction:column; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.fg .sc-psh { flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; }
+.fg .sc-psh h3 { margin:0; font-size:16px; line-height:24px; font-weight:600; color:var(--ink); }
+/* a spot pressed on the calendar: beside the pointer, the jobs it finds scrolling inside it */
+.fg .sc-spot { z-index:var(--z-overlay); }
+.fg .sc-spotjobs { flex:none; max-height:336px; }
 .fg .sc-job.sc-card { display:flex; box-sizing:border-box; width:100%; min-height:52px; margin:0; font:inherit; text-align:left; cursor:grab; transition:background-color var(--t-fast) var(--ease); }
 .fg .sc-job.sc-card:hover { background:var(--hov); }
 .fg .sc-job.sc-card:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }

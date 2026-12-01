@@ -21,8 +21,9 @@ jest.mock("@/app/actions/schedule-panel", () => ({ loadSchedulePanel: () => load
 jest.mock("@/components/making/regular-days-off-form", () => ({ RegularDaysOffForm: () => null }));
 const placeScheduleBlock = jest.fn();
 const unplaceScheduleBlock = jest.fn();
+const makeScheduleBlock = jest.fn();
 jest.mock("@/app/actions/schedule-blocks", () => ({
-  makeScheduleBlock: jest.fn(),
+  makeScheduleBlock: (...a: unknown[]) => makeScheduleBlock(...a),
   placeScheduleBlock: (...a: unknown[]) => placeScheduleBlock(...a),
   unplaceScheduleBlock: (...a: unknown[]) => unplaceScheduleBlock(...a),
   removeScheduleBlock: jest.fn(),
@@ -53,7 +54,7 @@ const page = (over: Partial<SchedulePage> = {}): SchedulePage => ({
 const JOB: PanelJob = { uuid: "j-3450", number: "3450", client: "QRS Build", site: "Fakesford", kind: "Install", hue: "purple", state: "Waiting on a day", tone: "look", toBook: true, words: "3450 qrs build fakesford install", about: null };
 
 /** Jobs is always there, down the right of the Day and the Week. */
-const openJobs = async () => screen.getByRole("complementary", { name: "Jobs" });
+const openJobs = async () => screen.getByRole("complementary", { name: "Time blocks and jobs" });
 /** A column 660 high, the Day's ten hours from 7 am: 66 to the hour. */
 const tall = (el: HTMLElement) => {
   el.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 660, right: 100, bottom: 660, x: 0, y: 0, toJSON: () => ({}) });
@@ -144,21 +145,21 @@ describe("Jobs, to drag", () => {
      on right side vertical" */
   it("(F) are always there, down the right, nothing to open first; To book counts them; the wall's display leaves them off", async () => {
     render(<ScheduleBoard data={page()} />);
-    const jobs = screen.getByRole("complementary", { name: "Jobs" });
+    const jobs = screen.getByRole("complementary", { name: "Time blocks and jobs" });
     expect(await within(jobs).findByRole("radio", { name: "To book 1" })).toBeChecked();
     expect(screen.queryByRole("button", { name: /^To book/ })).toBeNull();
     expect(within(jobs).queryByRole("button", { name: "Close Jobs" })).toBeNull();
     /* beside the board, after it, not over it */
     expect(jobs.previousElementSibling).toHaveClass("sc-board");
     await userEvent.click(screen.getByRole("button", { name: "Open display" }));
-    expect(screen.queryByRole("complementary", { name: "Jobs" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Time blocks and jobs" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Close display" }));
-    expect(screen.getByRole("complementary", { name: "Jobs" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Time blocks and jobs" })).toBeInTheDocument();
   });
 
   it("(F) are not on 4 weeks or the month, where a day's panel takes their place", () => {
     render(<ScheduleBoard data={page({ view: "weeks", days: [DAY], payloads: [] })} />);
-    expect(screen.queryByRole("complementary", { name: "Jobs" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Time blocks and jobs" })).toBeNull();
   });
 
   it("(F) are the board's own cards: the number in a band of the job's colour, the client, the kind and the site", async () => {
@@ -188,7 +189,7 @@ describe("Jobs, to drag", () => {
      list's search does. */
   it("(F) finds a job by each word typed, in any order, on every tab", async () => {
     render(<ScheduleBoard data={page()} />);
-    const jobs = screen.getByRole("complementary", { name: "Jobs" });
+    const jobs = screen.getByRole("complementary", { name: "Time blocks and jobs" });
     await waitFor(() => within(jobs).getByRole("button", { name: /QRS Build/ }));
     await userEvent.click(within(jobs).getByRole("radio", { name: "All" }));
     await userEvent.type(within(jobs).getByRole("textbox", { name: "Find a job, client or site" }), "Fakesford qrs 3450");
@@ -205,22 +206,31 @@ describe("Block out time", () => {
   const LUKE = "3edd29df-0000-0000-0000-000000000001";
   const withLuke = (): SchedulePayload => ({ ...payload(DAY), staff: [{ uuid: LUKE, name: "Luke Ingold" }] as SchedulePayload["staff"] });
 
-  it("shows waiting blocks above the search, apart from the jobs, only to someone who runs the board", async () => {
+  /* Isaac, 1 December 2026: "time blocks get added to time block header instead of saying add to jobs" */
+  it("shows waiting blocks under their own head, Time blocks with its Add, above Jobs, only to someone who runs the board", async () => {
     loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB], blocks: [BLOCK] });
     render(<ScheduleBoard data={page({ canBlock: true })} />);
     await openJobs();
-    const group = await screen.findByRole("list", { name: "Blocked out" });
+    const section = screen.getByRole("region", { name: "Time blocks" });
+    expect(within(section).getByRole("heading", { name: "Time blocks" })).toBeInTheDocument();
+    const group = await within(section).findByRole("list", { name: "Time blocks" });
     expect(within(group).getByRole("button", { name: "Supplier meeting, Warehouse, 2 h" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Block out time" })).toBeInTheDocument();
-    /* the group comes before the search box */
+    /* its Add opens Block out time, which adds to Time blocks, not Jobs */
+    await userEvent.click(within(section).getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("button", { name: "Add to time blocks" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to Jobs" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    /* Time blocks comes before Jobs and its search */
+    const jobsHead = screen.getByRole("heading", { name: "Jobs" });
     const search = screen.getByLabelText("Find a job, client or site");
-    expect(group.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(jobsHead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Block out time" })).toBeNull();
     cleanup();
     render(<ScheduleBoard data={page({ canBlock: false })} />);
     await openJobs();
     await screen.findByRole("button", { name: "3450 QRS Build" });
-    expect(screen.queryByRole("list", { name: "Blocked out" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Block out time" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Time blocks" })).toBeNull();
   });
 
   it("puts a picked block on the person whose column is pressed, with Undo", async () => {
@@ -237,6 +247,46 @@ describe("Block out time", () => {
     expect(id).toBe("b-1");
     expect(place).toMatchObject({ staffUuid: LUKE, day: DAY });
   });
+
+  /* Isaac, 1 December 2026: "abilty to click on the calendar to create booking, pop up says time block or job" */
+  it("a press on an empty spot asks what goes there; Job finds one and books it there", async () => {
+    loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB], blocks: [] });
+    readBookInContext.mockResolvedValue({ ok: true, job: { editDate: null }, readAt: "now" });
+    bookJobIn.mockResolvedValue({ ok: true, rowIds: ["r-1"] });
+    render(<ScheduleBoard data={page({ canBlock: true, payloads: [withLuke()] })} />);
+    await screen.findByRole("button", { name: "3450 QRS Build" });
+    const track = document.querySelector(".sc-col") as HTMLElement;
+    track.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 660, right: 100, bottom: 660, x: 0, y: 0, toJSON: () => ({}) });
+    /* 2 pm is seven hours down */
+    fireEvent.click(track, { clientX: 5, clientY: 462 });
+    const pop = screen.getByRole("dialog", { name: /^What goes here/ });
+    expect(pop).toHaveTextContent("Luke I, 2 pm");
+    expect(pop).toHaveTextContent("What goes here?");
+    expect(track.querySelector(".sc-land")).toHaveTextContent("New booking");
+    await userEvent.click(within(pop).getByRole("button", { name: "Job" }));
+    await userEvent.click(within(pop).getByRole("button", { name: "3450 QRS Build" }));
+    await waitFor(() => expect(bookJobIn).toHaveBeenCalledTimes(1));
+    expect(bookJobIn.mock.calls[0][0].bookings).toEqual([{ staffUuid: LUKE, day: DAY, start: "14:00", minutes: 120 }]);
+    expect(screen.queryByRole("dialog", { name: /^What goes here/ })).toBeNull();
+  });
+
+  it("and Time block makes one there: what, where and how long, put on that person at that time", async () => {
+    loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB], blocks: [] });
+    makeScheduleBlock.mockResolvedValue({ ok: true, id: "b-9", note: null });
+    placeScheduleBlock.mockResolvedValue({ ok: true, id: "b-9", note: null });
+    render(<ScheduleBoard data={page({ canBlock: true, payloads: [withLuke()] })} />);
+    await screen.findByRole("button", { name: "3450 QRS Build" });
+    const track = document.querySelector(".sc-col") as HTMLElement;
+    track.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 660, right: 100, bottom: 660, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.click(track, { clientX: 5, clientY: 462 });
+    await userEvent.click(within(screen.getByRole("dialog", { name: /^What goes here/ })).getByRole("button", { name: "Time block" }));
+    const form = screen.getByRole("dialog", { name: "Block out time, Luke I, 2 pm" });
+    await userEvent.type(within(form).getByRole("textbox", { name: "What" }), "Toolbox talk");
+    await userEvent.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(placeScheduleBlock).toHaveBeenCalledWith("b-9", { staffUuid: LUKE, day: DAY, startMin: 14 * 60 }));
+    expect(makeScheduleBlock).toHaveBeenCalledWith({ what: "Toolbox talk", where: "", minutes: 120 });
+  });
+
 });
 
 describe("a weekend day", () => {
@@ -262,12 +312,12 @@ describe("a weekend day", () => {
     render(<ScheduleBoard data={page({ day: SAT, today: SAT, days: [SAT], payloads: [sat()], canBlock: true })} />);
     await openJobs();
     await userEvent.click(await screen.findByRole("button", { name: "Test, 30 min" }));
-    expect(document.querySelector(".sc-fit")).toBeNull();
+    expect(document.querySelector(".sc-land")).toBeNull();
     const track = document.querySelector(".sc-col") as HTMLElement;
     track.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 660, right: 100, bottom: 660, x: 0, y: 0, toJSON: () => ({}) });
     /* the pointer over the column, as a hand would be before it presses */
     fireEvent.mouseMove(track, { clientX: 50, clientY: 0 });
-    expect(document.querySelector(".sc-fit")).not.toBeNull();
+    expect(document.querySelector(".sc-land")).not.toBeNull();
     await userEvent.click(track);
     await waitFor(() => expect(placeScheduleBlock).toHaveBeenCalledWith("b-1", expect.objectContaining({ staffUuid: ISAAC, day: SAT })));
   });
@@ -338,10 +388,24 @@ describe("the Day as a calendar", () => {
     expect(jobs).toBeVisible();
     expect(jobs).not.toHaveAttribute("aria-hidden");
     const cols = document.querySelectorAll<HTMLElement>(".sc-col");
+    /* over a column, as ServiceM8 draws it (Isaac, 1 December 2026: "yes make
+       ours like sm8"): only that column draws the booking it would make, at
+       the time it would land, ticked where it's free; the card leaves the hand */
     fireEvent.mouseMove(cols[1], { clientX: 5, clientY: 0 });
-    expect(held).toHaveTextContent("Cal F, 7 to 9 am");
+    expect(document.querySelectorAll(".sc-land")).toHaveLength(1);
+    const land = cols[1].querySelector(".sc-land") as HTMLElement;
+    expect(land).toHaveTextContent("3450");
+    expect(land).toHaveTextContent("7 am");
+    expect(land).toHaveTextContent("QRS Build");
+    expect(land.querySelector(".sc-tick")).not.toBeNull();
+    expect(document.querySelector(".sc-heldcard")).toBeNull();
+    expect(document.querySelector(".sc-dim")).toBeNull();
     fireEvent.mouseMove(cols[0], { clientX: 5, clientY: 0 });
-    expect(held).toHaveTextContent("2 people");
+    expect(cols[0].querySelector(".sc-land")).not.toBeNull();
+    expect(cols[1].querySelector(".sc-land")).toBeNull();
+    /* off the board, it's on the hand again */
+    fireEvent.mouseLeave(document.querySelector(".sc-ccols")!);
+    expect(document.querySelector(".sc-heldcard")).not.toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Put it down" }));
     expect(document.querySelector(".sc-heldcard")).toBeNull();
   });
@@ -356,8 +420,9 @@ describe("the Day as a calendar", () => {
     const cols = document.querySelectorAll<HTMLElement>(".sc-col");
     fireEvent.dragOver(cols[1], { dataTransfer });
     fireEvent.dragEnd(job, { dataTransfer });
-    await waitFor(() => expect(document.querySelector(".sc-heldcard")).toBeNull());
-    expect(job).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(job).toHaveAttribute("aria-pressed", "false"));
+    expect(document.querySelector(".sc-heldcard")).toBeNull();
+    expect(document.querySelector(".sc-land")).toBeNull();
     expect(readBookInContext).not.toHaveBeenCalled();
     /* landed on the team: it waits on who it's for */
     fireEvent.dragStart(job, { dataTransfer });
@@ -423,6 +488,17 @@ describe("a booking, moved", () => {
   const dayOf = (activities: unknown[], over: Record<string, unknown> = {}): SchedulePayload => ({ ...payload(DAY), staff, jobs: [job()], activities, ...over }) as unknown as SchedulePayload;
   const moved = { ok: true, said: "Cal is on 3517 1:00 to 3:00 now", state: "sent", undo: { do: "shift", bookings: [{ activity: "new-1", to: ANN, start: `${DAY} 07:00:00`, end: `${DAY} 09:00:00` }] } };
   const card = () => screen.getByRole("button", { name: /^3517 Fake Homes/ });
+
+  it("a press on a booking opens the booking, not the question an empty spot asks", async () => {
+    render(<ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />);
+    await userEvent.click(card());
+    expect(screen.queryByRole("dialog", { name: /^What goes here/ })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "3517 Fake Homes" })).toBeInTheDocument();
+    /* the press that shuts it asks nothing either */
+    fireEvent.mouseDown(cols()[1]);
+    fireEvent.click(cols()[1], { clientX: 5, clientY: 100 });
+    expect(screen.queryByRole("dialog", { name: /^What goes here/ })).toBeNull();
+  });
   const cols = () => [...document.querySelectorAll<HTMLElement>(".sc-col")].map(tall);
   const transfer = () => ({ setData: jest.fn(), setDragImage: jest.fn(), effectAllowed: "" });
   /** a drag's event at a height on the column: jsdom's own carries no pointer */
@@ -447,10 +523,11 @@ describe("a booking, moved", () => {
     /* columns: Ann (booked), then Bob and Cal (free); 1 pm is six hours down */
     const [ann, , cal] = cols();
     fireEvent.mouseMove(cal, { clientX: 5, clientY: 396 });
-    expect(held).toHaveTextContent("Cal F, 1 to 3 pm");
+    expect(cal.querySelector(".sc-land")).toHaveTextContent("1 pm");
     /* its own column is free to it where it stands */
     fireEvent.mouseMove(ann, { clientX: 5, clientY: 33 });
-    expect(held).toHaveTextContent("Ann F, 7:30 to 9:30 am");
+    expect(ann.querySelector(".sc-land")).toHaveTextContent("7:30 am");
+    expect(ann.querySelector(".sc-land .sc-tick")).not.toBeNull();
     fireEvent.click(cal, { clientX: 5, clientY: 396 });
     await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
     expect(moveBookings.mock.calls[0][0]).toEqual({ bookings: [{ activity: `a-${ANN}`, to: CAL, start: `${DAY} 13:00:00`, end: `${DAY} 15:00:00` }] });
@@ -468,7 +545,7 @@ describe("a booking, moved", () => {
     await waitFor(() => expect(document.querySelector(".sc-heldcard")).not.toBeNull());
     const [ann] = cols();
     dragAt("dragOver", ann, 198, dataTransfer);
-    expect(document.querySelector(".sc-heldcard")).toHaveTextContent("Ann F, 10 to 12 pm");
+    expect(ann.querySelector(".sc-land")).toHaveTextContent("10 am");
     dragAt("drop", ann, 198, dataTransfer);
     await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
     /* the same person: no one is named to take it */
@@ -642,7 +719,10 @@ describe("the Week as rows", () => {
     /* entering a day says it's a place to drop, so a hand that crosses straight in and lets go still lands */
     const dataTransfer = { setData: jest.fn(), setDragImage: jest.fn(), effectAllowed: "" };
     expect(fireEvent.dragEnter(cell, { dataTransfer })).toBe(false);
-    expect(document.querySelector(".sc-heldcard")).toHaveTextContent("Bob F, Thursday");
+    /* only Bob's row draws it, on Thursday, at the hours it keeps */
+    const land = document.querySelectorAll<HTMLElement>(".sc-wrow")[1].querySelector(".sc-land");
+    expect(land).toHaveTextContent("9 am");
+    expect(document.querySelectorAll(".sc-land")).toHaveLength(1);
     fireEvent.drop(cell, { dataTransfer });
     await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
     expect(moveBookings.mock.calls[0][0]).toEqual({ bookings: [{ activity: "a-wed", to: BOB, start: `${WEEK[3]} 09:00:00`, end: `${WEEK[3]} 11:00:00` }] });

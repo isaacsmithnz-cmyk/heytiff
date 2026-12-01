@@ -363,9 +363,9 @@ export async function listJournal(
                ticked off, answered "Got it", given on, moved or reopened, a
                flag cleared, an issue counted again or resolved, a line
                bought or ticked, the job's notes edited since. Read in
-               `resolveOutcomes`, a batch per kind for the page. Nor may
-               it be queued for ServiceM8 (two-way phase 2): such a note
-               is taken back from the job's diary (`heldBySm8`, below).
+               `resolveOutcomes`, a batch per kind for the page. One that
+               went to ServiceM8 is Undo's to take out first, but only its
+               sender's (`heldBySm8`, below).
      undone    Undo took it back. The row stays in the diary, your words with
                Tiff's "1 task taken back." under them, and nothing else: what
                they made has gone, so nothing is looked up for it.
@@ -434,7 +434,8 @@ export async function listDiaryEntries(
     resolveOutcomes(orgId, staffId, filed, true),
     heldBySm8(
       orgId,
-      filed.filter((r) => appliedOf(r.applied).v === APPLIED_V).map((r) => r.id),
+      filed.filter((r) => appliedOf(r.applied).v === APPLIED_V).map((r) => ({ id: r.id, author: staffId })),
+      staffId,
     ),
     sentToSm8(orgId, rows.filter((r) => r.target_kind === "job").map((r) => r.id)),
     replyLinesOf(orgId, staffId, answers, viewer),
@@ -519,7 +520,8 @@ export async function listJobDiaryEntries(
     resolveOutcomes(orgId, staffId ?? "", filed, true),
     heldBySm8(
       orgId,
-      filed.filter((r) => appliedOf(r.applied).v === APPLIED_V).map((r) => r.id),
+      filed.filter((r) => appliedOf(r.applied).v === APPLIED_V).map((r) => ({ id: r.id, author: r.author_id ?? null })),
+      staffId ?? null,
     ),
   ]);
   return rows.flatMap((r): JobDiaryEntry[] => {
@@ -752,27 +754,33 @@ function secondsInZone(iso: string, tz: string | null): string | null {
   }
 }
 
-/* A NOTE QUEUED FOR SERVICEM8 is taken back from the job's diary, not by
-   Undo (two-way phase 2): undoNote refuses one while something of it can
-   still go or may be in ServiceM8, so the diary doesn't offer it, by the
-   same rule (sm8-note-plan's `undoHeldBySm8`). One read for the page, of
-   the records Undo reads; only where this deployment sends notes, so
-   production gains no read; and a read that fails holds every Undo, as it
-   holds the press. */
-async function heldBySm8(orgId: string, noteIds: readonly string[]): Promise<ReadonlySet<string> | "all"> {
-  if (noteIds.length === 0 || !sm8NotesAllowed()) return new Set();
+/* A NOTE QUEUED FOR SERVICEM8 (two-way phase 2): undoNote takes it out of
+   ServiceM8 first, as the diary's Remove does, then takes back the rest
+   (bugs 160, 161, Isaac, 1 December 2026: "Take it all back"). Only whoever
+   sent it can take it out (its create's presser, or with no create its
+   author), so for anyone else Undo is held, by the same rule as ever
+   (sm8-note-plan's `undoHeldBySm8`). One read for the page; only where this
+   deployment sends notes, so production gains no read; and a read that
+   fails holds every Undo, as it holds the press. */
+async function heldBySm8(orgId: string, notes: readonly { id: string; author: string | null }[], viewer: string | null): Promise<ReadonlySet<string> | "all"> {
+  if (notes.length === 0 || !sm8NotesAllowed()) return new Set();
   const { data, error } = await supabaseAdmin
     .from("sm8_writes")
-    .select(`note_id, ${UNDO_HOLD_COLUMNS}`)
+    .select(`note_id, requested_by, ${UNDO_HOLD_COLUMNS}`)
     .eq("org_id", orgId)
     .eq("kind", "note")
     .eq("op", "create")
-    .in("note_id", [...noteIds]);
+    .in("note_id", notes.map((n) => n.id));
   if (error) return "all";
   const now = Date.now();
+  const authorOf = new Map(notes.map((n) => [n.id, n.author]));
   const held = new Set<string>();
-  for (const c of (data ?? []) as unknown as (CreateRow & { note_id: string })[])
-    if (undoHeldBySm8(c, now)) held.add(String(c.note_id));
+  for (const c of (data ?? []) as unknown as (CreateRow & { note_id: string; requested_by: string | null })[]) {
+    if (!undoHeldBySm8(c, now)) continue;
+    const owner = c.requested_by ?? authorOf.get(String(c.note_id)) ?? null;
+    /* the sender's Undo takes it out of ServiceM8 itself */
+    if (!viewer || owner !== viewer) held.add(String(c.note_id));
+  }
   return held;
 }
 

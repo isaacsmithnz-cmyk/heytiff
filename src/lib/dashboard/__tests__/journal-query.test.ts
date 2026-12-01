@@ -692,12 +692,12 @@ describe("listDiaryEntries: Tiff's line, Undo, and what Undo took back", () => {
     const undos = (out: Awaited<ReturnType<typeof listDiaryEntries>>) =>
       Object.fromEntries(out.map((e) => [e.id, e.undo]));
 
-    it("offers no Undo while something of it can still go or may be there, in one read for the page", async () => {
+    it("offers its sender's Undo, which takes it out of ServiceM8 first (bugs 160, 161), in one read for the page", async () => {
       process.env.SM8_WRITES = "attachment,note";
       page();
       expect(undos(await listDiaryEntries("org-1", "s1", null))).toEqual({
-        queued: false,
-        sent: false,
+        queued: true,
+        sent: true,
         // cancelled before anything went, or taken back from the job's diary
         cancelled: true,
         "taken-back": true,
@@ -709,6 +709,13 @@ describe("listDiaryEntries: Tiff's line, Undo, and what Undo took back", () => {
       expect(read.eq).toEqual({ org_id: "org-1", kind: "note", op: "create" });
       // only the records Undo reads
       expect(read.in).toEqual(["note_id", ["queued", "sent", "cancelled", "taken-back", "never-sent"]]);
+    });
+
+    it("offers no Undo on one somebody else sent, while something of it can still go or may be there", async () => {
+      process.env.SM8_WRITES = "attachment,note";
+      page();
+      for (const w of rows.sm8_writes as Record<string, unknown>[]) w.requested_by = "s-other";
+      expect(undos(await listDiaryEntries("org-1", "s1", null))).toMatchObject({ queued: false, sent: false, cancelled: true, "taken-back": true });
     });
 
     it("holds every Undo when that read fails", async () => {

@@ -9,7 +9,7 @@
    boot) is named and left off, for the person to add by hand.
 
    Framework free and with no model in it: read-server.ts makes the call, this file is the part the tests hold. */
-import { END_NAMES, INCH, addSpig, endCheck, heelRoom, newPiece, renumber } from "./rules";
+import { END_NAMES, INCH, endName, addSpig, endCheck, heelRoom, newPiece, renumber } from "./rules";
 import { INSUL_OPTS } from "./sample";
 import { MAX_PIECES, badPieces } from "./validate";
 import type { BoxPiece, Check, End, EndKey, Face, Piece, Tag } from "./types";
@@ -175,7 +175,7 @@ function insulation(pc: Piece, raw: unknown): void {
 /** Her own question on what the rules already ask (insulation in or out, how an unsaid end joins) is let go:
     asked twice on the 30 November sketch from Pyrl Rd. */
 function unasked(pc: Piece): void {
-  const ends = (Object.keys(pc.checks).filter((k) => k.startsWith("end_")) as string[]).map((k) => END_NAMES[k.slice(4) as EndKey].toLowerCase());
+  const ends = (Object.keys(pc.checks).filter((k) => k.startsWith("end_")) as string[]).map((k) => endName(k.slice(4) as EndKey).toLowerCase());
   for (const [k, c] of Object.entries(pc.checks)) {
     if (!/^q\d+$/.test(k)) continue;
     const q = `${c.row} ${c.q}`.toLowerCase();

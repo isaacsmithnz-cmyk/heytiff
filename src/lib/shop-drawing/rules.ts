@@ -1,7 +1,7 @@
 /* The rules a piece keeps: what each line is called, what moves when one changes,
    how a spigot fits its face, and the words for ends and insulation.
    Framework free: the same file is copied into the phone app. */
-import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, Piece, Spigot, Tag } from "./types";
+import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, OwnPiece, OwnSizes, Piece, Side, Spigot, Tag, Vanes } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
   elbow: {
@@ -28,6 +28,10 @@ export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>
     YU: ["Above", "Over the right end, to the left end’s top"],
     Z: ["Behind", "Behind the right end, from the left end’s back"],
     ZU: ["In front", "In front of the right end, to the left end’s front"],
+  },
+  /* its sides are named by their number (lineName) */
+  own: {
+    D: ["How deep", "Front to back"],
   },
 };
 
@@ -83,10 +87,73 @@ export const bEnd = (p: ElbowSizes) => p.L - p.A;
 export const sEnd = (p: ElbowSizes) => p.H - p.B;
 /** The biggest heel the throat leaves room for: past both openings it would cut into the corner. */
 export const heelRoom = (p: ElbowSizes) => Math.min(p.H, p.L, Math.max(bEnd(p), sEnd(p)));
+/** A square bend: an elbow with no heel radius, its turning vanes said. */
+export const isSq = (pc: Piece): boolean => pc.kind === "elbow" && pc.vanes !== undefined;
+export const VANES: Vanes[] = ["Single blade", "Double blade", "None"];
+export const vanesTxt = (v: Vanes | undefined) => (v === "None" || !v ? "No turning vanes" : `${v} turning vanes`);
+
+/* ---------- a piece drawn by hand (Isaac, 1 December 2026: "have ability to draw custom shape", then "Build these
+   pieces out carefully"): its side's corners in the order they were tapped, each side a line of its own, the last
+   one closing the shape, and how deep it is ---------- */
+export const sideTag = (i: number) => `e${i}` as Side;
+export const isSide = (t: string): t is Side => /^e\d{1,2}$/.test(t);
+export const sideNo = (t: Side) => Number(t.slice(1));
+/** The side that closes the shape: from the last corner back to the first. */
+export const lastSide = (p: OwnSizes) => sideTag(p.pts.length - 1);
+export function sideLen(p: OwnSizes, i: number): number {
+  const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+const shoelace = (pts: [number, number][]) => pts.reduce((s, a, i) => { const b = pts[(i + 1) % pts.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+/** Each side's way out of the shape, x to the right and y up. */
+export function sideOut(p: OwnSizes, i: number): [number, number] {
+  const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const sg = shoelace(p.pts) >= 0 ? 1 : -1;
+  return [(sg * (b[1] - a[1])) / l, (-sg * (b[0] - a[0])) / l];
+}
+/** Two sides that aren't next to each other meet: the shape crosses itself. */
+export function crosses(pts: [number, number][]): boolean {
+  const n = pts.length;
+  const cr = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const on = (a: number[], b: number[], q: number[]) => Math.min(a[0], b[0]) - 1e-6 <= q[0] && q[0] <= Math.max(a[0], b[0]) + 1e-6 && Math.min(a[1], b[1]) - 1e-6 <= q[1] && q[1] <= Math.max(a[1], b[1]) + 1e-6;
+  const meet = (a: number[], b: number[], c: number[], d: number[]) => {
+    const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d);
+    if (((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9))) return true;
+    return (Math.abs(d1) <= 1e-9 && on(c, d, a)) || (Math.abs(d2) <= 1e-9 && on(c, d, b)) || (Math.abs(d3) <= 1e-9 && on(a, b, c)) || (Math.abs(d4) <= 1e-9 && on(a, b, d));
+  };
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++) {
+      if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+      if (meet(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n])) return true;
+    }
+  return false;
+}
+/** The corners moved so the shape starts at 0 both ways, to the hundredth of a mm. */
+const settlePts = (pts: [number, number][]): [number, number][] => {
+  const mx = Math.min(...pts.map((q) => q[0])), my = Math.min(...pts.map((q) => q[1]));
+  return pts.map(([x, y]) => [Math.round((x - mx) * 100) / 100, Math.round((y - my) * 100) / 100]);
+};
+/** Corners tapped as a shape: none twice running, at least three, no side crossing another; null when they aren't. */
+export function ownCorners(raw: [number, number][]): [number, number][] | null {
+  const pts: [number, number][] = [];
+  for (const q of raw) {
+    const l = pts[pts.length - 1];
+    if (!l || Math.hypot(q[0] - l[0], q[1] - l[1]) >= 1) pts.push([q[0], q[1]]);
+  }
+  while (pts.length > 1 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1) pts.pop();
+  if (pts.length < 3 || pts.length > MAX_SIDES || Math.abs(shoelace(pts)) < 1 || crosses(pts)) return null;
+  return settlePts(pts);
+}
+export const MAX_SIDES = 24;
 
 export function lineName(pc: Piece, t: Tag): [string, string] {
   const own = pc.names?.[t];
   if (own) return own;
+  if (pc.kind === "own" && isSide(t)) {
+    const i = sideNo(t), n = pc.p.pts.length;
+    return i === n - 1 ? [`Side ${i + 1}`, "Closes the shape"] : [`Side ${i + 1}`, `Corner ${i + 1} to ${i + 2}`];
+  }
   if (isTr(pc) && t === "W") return ["Length", "End to end"];
   if (throat(pc) && t === "L") return ["Length, overall", "Heel to the side end"];
   if (throat(pc) && t === "H") return ["Height, overall", "Bottom to the top"];
@@ -96,6 +163,7 @@ export function lineName(pc: Piece, t: Tag): [string, string] {
 }
 
 export function val(pc: Piece, t: Tag): number {
+  if (pc.kind === "own") return t === "D" ? pc.p.D : isSide(t) && sideNo(t) < pc.p.pts.length ? Math.round(sideLen(pc.p, sideNo(t))) : 0;
   if (pc.kind === "elbow") return t === "S" ? pc.p.L - pc.p.R : t === "E" ? bEnd(pc.p) : t === "F" ? sEnd(pc.p) : (pc.p as Record<string, number>)[t];
   if (t === "T") return tT(pc.p);
   if (t === "YU") return tYU(pc.p);
@@ -107,6 +175,8 @@ export function val(pc: Piece, t: Tag): number {
 const DEP: Partial<Record<Tag, Tag[]>> = { S: ["L", "R"], E: ["L"], F: ["H"], T: ["W", "C0", "C1"], YU: ["H0", "H1"], ZU: ["D0", "D1"] };
 export function blankOf(pc: Piece, t: Tag): boolean {
   const u = pc.unset;
+  /* the last side is what the others leave: blank till they're all given */
+  if (pc.kind === "own") return u.includes(t) || (t === lastSide(pc.p) && u.some(isSide));
   if (u.includes(t) || DEP[t]?.some((x) => u.includes(x))) return true;
   if (isTr(pc)) {
     if ((t === "Y" || t === "YU") && (u.includes("H0") || u.includes("H1"))) return true;
@@ -121,6 +191,12 @@ export function blankOf(pc: Piece, t: Tag): boolean {
 export const txt = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "" : t === "R" && pc.kind === "elbow" ? "R" + pc.p.R : GAP_TAGS.includes(t) && pc.kind === "box" ? gapDim(pc.p, t) : String(val(pc, t)));
 /** A size in words: a dash when not given. */
 export const fig = (pc: Piece, t: Tag) => (blankOf(pc, t) ? "—" : String(val(pc, t)));
+/** A line that can be pressed to give its size: the last side of a piece drawn by hand is worked out, not given. */
+export function canPress(pc: Piece, t: string): t is Tag {
+  if (pc.kind === "own") return t === "D" || (isSide(t) && sideNo(t) < pc.p.pts.length - 1);
+  if (isSq(pc) && (t === "R" || t === "S")) return false;
+  return !!(LINES[pc.kind] as Record<string, unknown>)[t];
+}
 /** Any size on the piece still blank. */
 export const anyBlank = (pc: Piece) => pc.unset.length > 0;
 
@@ -134,7 +210,7 @@ export const ENDS: [End, string, string][] = [
   ["Swage", "Swage", "Slides into the next piece"],
   ["Closed", "Closed", "No opening"],
 ];
-export const END_NAMES: Record<EndKey, string> = {
+export const END_NAMES: Record<Exclude<EndKey, Side>, string> = {
   bottom: "Bottom end",
   side: "Side end",
   front: "Front",
@@ -143,6 +219,8 @@ export const END_NAMES: Record<EndKey, string> = {
   right: "Right end",
   top: "Top",
 };
+/** An end or a face by its name: a piece drawn by hand has its sides by number. */
+export const endName = (k: EndKey): string => (isSide(k) ? `Side ${sideNo(k) + 1}` : END_NAMES[k]);
 export function endTxt(pc: Piece, k: EndKey): string {
   const e = pc.ends[k];
   const t = pc.turn?.[k];
@@ -273,15 +351,30 @@ export function centreSpig(sp: Spigot): void {
 
 /* ---------- a piece's faces (Isaac, 30 November 2026: "pick a side from a 3d shape then adjust size"): each with its
    own sizes, how it joins, the spigots it carries, and where the 3D looks from to show it ---------- */
-export type FaceId = "bottom" | "side" | "heel" | "cheek" | "throat" | "front" | "back" | "top" | "left" | "right";
+export type FaceId = "bottom" | "side" | "heel" | "cheek" | "throat" | "front" | "back" | "top" | "left" | "right" | Side;
 export type FaceDef = { id: FaceId; name: string; tags: Tag[]; end?: EndKey; spig?: Face; cam: { yaw: number; pitch: number } };
+/** Where the 3D looks from to see a face whose way out is n: a little from the front. */
+function camFor(nx: number, ny: number): { yaw: number; pitch: number } {
+  const l = Math.hypot(nx, ny, 0.75);
+  const v = [nx / l, ny / l, 0.75 / l];
+  return { yaw: Math.round((Math.atan2(v[0], v[2]) * 180) / Math.PI), pitch: Math.max(-70, Math.min(70, Math.round((Math.asin(v[1]) * 180) / Math.PI))) };
+}
 export function faceList(pc: Piece): FaceDef[] {
+  if (pc.kind === "own") {
+    const n = pc.p.pts.length;
+    const sides = Array.from({ length: n }, (_, i) => sideTag(i));
+    return [
+      ...sides.map((id, i): FaceDef => ({ id, name: `Side ${i + 1}`, tags: i === n - 1 ? ["D"] : [id, "D"], end: id, cam: camFor(...sideOut(pc.p, i)) })),
+      { id: "front", name: "Front", tags: sides.slice(0, -1), end: "front", cam: { yaw: 18, pitch: 14 } },
+      { id: "back", name: "Back", tags: ["D"], end: "back", cam: { yaw: 198, pitch: 14 } },
+    ];
+  }
   if (pc.kind === "elbow") {
     const th = throat(pc);
     return [
       { id: "bottom", name: "Bottom end", tags: ["W", th ? "E" : "L"], end: "bottom", cam: { yaw: 28, pitch: -38 } },
       { id: "side", name: "Side end", tags: ["W", th ? "F" : "H"], end: "side", cam: { yaw: 72, pitch: 14 } },
-      { id: "heel", name: "Heel", tags: ["R", "S"], cam: { yaw: -38, pitch: 30 } },
+      { id: "heel", name: "Heel", tags: isSq(pc) ? [] : ["R", "S"], cam: { yaw: -38, pitch: 30 } },
       { id: "cheek", name: "Cheek", tags: ["L", "H", "A", "B"], cam: { yaw: 18, pitch: 16 } },
       ...(th ? [{ id: "throat" as const, name: "Throat", tags: ["A", "B"] as Tag[], cam: { yaw: 62, pitch: -30 } }] : []),
     ];
@@ -326,11 +419,16 @@ export function nextFace(pc: Piece, id: string | null): FaceId | null {
 export function faceSub(pc: Piece, f: FaceDef): string {
   const j = (k: EndKey) => (pc.ends[k] ? endTxt(pc, k) : "Closed");
   const g = (t: Tag) => fig(pc, t);
+  if (pc.kind === "own") {
+    const o = (k: EndKey) => (isOpen(pc, k) ? (pc.ends[k] === "Raw" ? "open, raw edge" : endTxt(pc, k)) : "closed");
+    if (isSide(f.id)) return `${g(f.id)} × ${g("D")}, ${o(f.id)}`;
+    return `${pc.p.pts.length} sides, ${o(f.id as EndKey)}`;
+  }
   if (pc.kind === "elbow") {
     const p = pc.p;
     if (f.id === "bottom") return `${g("W")} × ${g("E")}, ${j("bottom")}`;
     if (f.id === "side") return `${g("W")} × ${g("F")}, ${j("side")}`;
-    if (f.id === "heel") return `R${g("R")}, then ${g("S")} straight`;
+    if (f.id === "heel") return pc.vanes ? `Square, ${vanesTxt(pc.vanes).toLowerCase()}` : `R${g("R")}, then ${g("S")} straight`;
     if (f.id === "throat") return `Square, ${p.A} across, ${p.B} up`;
     return `${g("L")} long, ${g("H")} high${throat(pc) ? `, a throat ${p.A} × ${p.B}` : ""}`;
   }
@@ -361,6 +459,11 @@ export const totalToCheck = (pieces: Piece[]) => pieces.reduce((a, pc) => a + to
 
 export function summary(pc: Piece): string {
   const g = (t: Tag) => fig(pc, t);
+  if (pc.kind === "own") {
+    const xs = pc.p.pts.map((q) => q[0]), ys = pc.p.pts.map((q) => q[1]);
+    const all = pc.unset.some(isSide) ? "" : `, ${Math.round(Math.max(...xs) - Math.min(...xs))} × ${Math.round(Math.max(...ys) - Math.min(...ys))} overall`;
+    return `${pc.p.pts.length} sides, ${g("D")} deep${all}`;
+  }
   if (pc.kind === "elbow")
     return `${g("W")} × ${g("E")} ${endShort(pc, "bottom").toLowerCase()} to ${g("W")} × ${g("F")} ${endShort(pc, "side").toLowerCase()}${throat(pc) ? `, ${g("L")} × ${g("H")} overall` : ""}`;
   if (isTr(pc)) return `${g("D0")} × ${g("H0")} ${trEndW(pc, "left")} to ${g("D1")} × ${g("H1")} ${trEndW(pc, "right")}, ${g("W")} long`;
@@ -397,6 +500,7 @@ export function settle(pc: BoxPiece): void {
    Returns an error in words when no shape can take the size; otherwise the lines that moved with it. */
 export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
   const follow: Follow[] = [];
+  if (pc.kind === "own") return changeOwn(pc, t, v);
   if (pc.kind === "box" && isTr(pc)) return changeTr(pc, t, v);
   /* a throat of 0 is a size: the ends meet at the corner */
   if (!Number.isFinite(v) || v < 0 || (v === 0 && t !== "A" && t !== "B")) return { err: "Give it a size in mm." };
@@ -441,6 +545,38 @@ function refit(pc: BoxPiece, follow: Follow[]): void {
               : "The face is too small for it",
       });
   }
+}
+/* A piece drawn by hand. A side given its size keeps its way and moves the corners after it, the sides after it
+   keeping theirs; the last side closes the shape, so it's what moves. Refused where that leaves no last side, or
+   makes the shape cross itself. */
+function changeOwn(pc: OwnPiece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
+  if (!Number.isFinite(v) || v <= 0) return { err: "Give it a size in mm." };
+  if (v > MAX_MM) return { err: `That is longer than a sheet. ${MAX_MM} at most.` };
+  const p = pc.p;
+  const n = p.pts.length;
+  if (t === "D") {
+    p.D = v;
+    pc.unset = pc.unset.filter((x) => x !== t);
+    return { follow: [] };
+  }
+  if (!isSide(t) || sideNo(t) >= n) return { err: "That isn't a line on this piece." };
+  const i = sideNo(t);
+  if (i === n - 1) return { err: "The last side closes the shape. Give the others and it follows." };
+  const a = p.pts[i], b = p.pts[i + 1];
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const dx = ((b[0] - a[0]) / l) * (v - l), dy = ((b[1] - a[1]) / l) * (v - l);
+  const np = p.pts.map((q, j): [number, number] => (j > i ? [q[0] + dx, q[1] + dy] : [q[0], q[1]]));
+  const close = Math.hypot(np[n - 1][0] - np[0][0], np[n - 1][1] - np[0][1]);
+  if (close < 10) return { err: "That leaves no last side to close the shape. Try another size." };
+  if (close > MAX_MM) return { err: `That makes the last side longer than a sheet. ${MAX_MM} at most.` };
+  if (crosses(np) || Math.abs(shoelace(np)) < 1) return { err: "The sides would cross. Try another size, or draw it again." };
+  const last = lastSide(p);
+  const was = blankOf(pc, last) ? null : val(pc, last);
+  p.pts = settlePts(np);
+  pc.unset = pc.unset.filter((x) => x !== t);
+  const now = val(pc, last);
+  const follow: Follow[] = was !== null && was !== now ? [{ name: `Side ${n}`, from: String(was), to: String(now), why: "It closes the shape" }] : [];
+  return { follow };
 }
 /* A transition's lines. The length keeps the straights and the taper takes the difference; a straight takes from the
    taper, never all of it. An end's size keeps the right end centred where it was centred; where it wasn't, the right
@@ -511,6 +647,7 @@ function changeElbow(pc: ElbowPiece, t: Tag, v: number): { err: string } | { fol
   const was = { ...p };
   const E0 = bEnd(p), F0 = sEnd(p), S0 = p.L - p.R;
   const long = `That is longer than a sheet. ${MAX_MM} at most.`;
+  if (isSq(pc) && (t === "R" || t === "S")) return { err: "A square bend has a square heel, no radius." };
   const keepA = () => { if (was.A > 0) p.A = Math.max(0, p.L - E0); };
   const keepB = () => { if (was.B > 0) p.B = Math.max(0, p.H - F0); };
   if (t === "W") p.W = v;
@@ -576,16 +713,23 @@ export function rows(pc: Piece): Row[] {
   const ck = pc.checks;
   const g = (t: Tag) => fig(pc, t);
   R.push({ k: "name", t: "Piece", s: pc.name });
-  for (const k of Object.keys(pc.ends) as EndKey[]) {
+  if (pc.kind === "own") {
+    /* every face, how it joins: a side by its size */
+    const fs: EndKey[] = [...pc.p.pts.map((_, i) => sideTag(i)), "front", "back"];
+    for (const k of fs) {
+      const j = joinOf(pc, k);
+      const sz = isSide(k) ? `, ${g(k)} × ${g("D")}` : "";
+      R.push({ k: "end:" + k, t: endName(k), s: (isOpen(pc, k) ? endTxt(pc, k) : "Closed") + sz + (j ? `, joins piece ${j.to}` : "") });
+    }
+    R.push({ k: "line:D", t: "How deep", s: g("D") });
+  }
+  for (const k of pc.kind === "own" ? [] : (Object.keys(pc.ends) as EndKey[])) {
     let sz: string;
     if (pc.kind === "elbow") sz = k === "bottom" ? `${g("W")} × ${g("E")}` : `${g("W")} × ${g("F")}`;
-    else {
-      const p = pc.p;
-      sz = k === "right" ? `${g("D1")} × ${g("H1")}` : k === "left" ? `${g("D0")} × ${g("H0")}` : `${g("W")} × ${blankOf(pc, "H0") ? "—" : Math.min(p.H0, p.H1)}`;
-    }
+    else sz = pc.kind === "box" ? (k === "right" ? `${g("D1")} × ${g("H1")}` : k === "left" ? `${g("D0")} × ${g("H0")}` : `${g("W")} × ${blankOf(pc, "H0") ? "—" : Math.min(pc.p.H0, pc.p.H1)}`) : "";
     const open = ck[endCheck(k)] && !ck[endCheck(k)].a;
     const j = joinOf(pc, k);
-    R.push({ k: "end:" + k, t: END_NAMES[k], s: (pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`) + (j ? `, joins piece ${j.to}` : ""), w: open ? "To check" : null });
+    R.push({ k: "end:" + k, t: endName(k), s: (pc.ends[k] === "Closed" ? "Closed" : `${endTxt(pc, k)}, ${sz}`) + (j ? `, joins piece ${j.to}` : ""), w: open ? "To check" : null });
   }
   if (pc.kind === "box" && isTr(pc)) {
     const p = pc.p;
@@ -596,7 +740,8 @@ export function rows(pc: Piece): Row[] {
     R.push({ k: "line:A", t: "Throat", s: `Square, ${pc.p.A} across, ${pc.p.B} up` });
     R.push({ k: "line:L", t: "Overall", s: `${g("L")} long, ${g("H")} high` });
   }
-  if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${g("R")}, then ${g("S")} straight` });
+  if (pc.kind === "elbow" && isSq(pc)) R.push({ k: "vanes", t: "Turning vanes", s: pc.vanes ?? "None" });
+  else if (pc.kind === "elbow") R.push({ k: "line:R", t: "Heel", s: `R${g("R")}, then ${g("S")} straight` });
   if (ck.shape) R.push({ k: "check:shape", t: "Shape", s: summary(pc), w: ck.shape.a ? null : "To check" });
   if (ck.step)
     R.push({
@@ -642,6 +787,7 @@ export type KindDef = {
   ends?: Piece["ends"];
   turn?: Piece["turn"];
   names?: Piece["names"];
+  vanes?: Vanes;
   off?: boolean;
 };
 export const KINDS: KindDef[] = [
@@ -649,19 +795,19 @@ export const KINDS: KindDef[] = [
   { g: "Boxes", name: "Plenum box", kind: "box", p: { W: 1150, D0: 300, D1: 300, H0: 300, H1: 300 }, ends: { front: "Raw" } },
   { g: "Boxes", name: "Return box", kind: "box", p: { W: 1058, D0: 200, D1: 200, H0: 210, H1: 210 }, ends: { front: "Turnout" }, turn: { front: 20 } },
   { g: "Elbows", name: "Radius heel elbow", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 300, A: 0, B: 0 }, ends: { bottom: "TDF", side: "TDF" } },
-  { g: "Elbows", name: "Square bend", off: true },
+  { g: "Elbows", name: "Square bend", kind: "elbow", p: { W: 600, L: 400, H: 400, R: 0, A: 0, B: 0 }, ends: { bottom: "TDF", side: "TDF" }, vanes: "Single blade" },
   { g: "Changes of size", name: "Transition", kind: "box", p: { W: 600, D0: 600, H0: 400, D1: 400, H1: 250, Y: 75, Z: 100, C0: 50, C1: 50 }, ends: { left: "TDF", right: "TDF" } },
   { g: "Changes of size", name: "Offset", kind: "box", p: { W: 600, D0: 400, H0: 300, D1: 400, H1: 300, Y: 150, Z: 0, C0: 50, C1: 50 }, ends: { left: "TDF", right: "TDF" } },
-  { g: "Round", name: "Boot", off: true },
-  { g: "Own pieces", name: "Roof sleeve", off: true },
-  { g: "Own pieces", name: "Slope box", off: true },
-  { g: "Own pieces", name: "Canvas connection", off: true },
 ];
+/* A boot, a roof sleeve, a slope box, a canvas connection: one-offs, drawn by hand, not kinds of their own (Isaac,
+   1 December 2026: "Alot of those pieces are just ones I made up in drawing, we should be able to make them but they
+   definitely aren't standard pieces"). */
+export const OWN_NAME = "Own piece";
 
 /** A new piece from the list; its sizes start unset (orange) until each is set. */
 export function newPiece(name: string, n: number): Piece | null {
   const k = KINDS.find((x) => x.name.toLowerCase() === name.toLowerCase() && !x.off);
-  if (!k || !k.kind || !k.p) return null;
+  if (!k || !k.kind || k.kind === "own" || !k.p) return null;
   const common = {
     n,
     name: k.name,
@@ -676,10 +822,33 @@ export function newPiece(name: string, n: number): Piece | null {
     ...(k.names ? { names: k.names } : {}),
   };
   if (k.kind === "elbow")
-    return { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R, A: 0, B: 0 }, unset: ["W", "L", "H", "R"] };
+    return k.vanes
+      ? { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: 0, A: 0, B: 0 }, vanes: k.vanes, unset: ["W", "L", "H"] }
+      : { ...common, kind: "elbow", p: { W: k.p.W, L: k.p.L, H: k.p.H, R: k.p.R, A: 0, B: 0 }, unset: ["W", "L", "H", "R"] };
   if (k.p.C0 !== undefined)
     return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1, Y: k.p.Y ?? 0, Z: k.p.Z ?? 0, C0: k.p.C0, C1: k.p.C1 ?? 0 }, unset: ["W", "C0", "C1", "D0", "H0", "D1", "H1"] };
   return { ...common, kind: "box", p: { W: k.p.W, D0: k.p.D0, D1: k.p.D1, H0: k.p.H0, H1: k.p.H1 }, unset: ["W", "D0", "H0"] };
+}
+/** A piece drawn by hand from the corners tapped: every side but the last blank till given, and how deep; every face
+    closed till it's said how it joins. Null when the corners make no shape. */
+export function newOwn(corners: [number, number][], n: number): OwnPiece | null {
+  const pts = ownCorners(corners);
+  if (!pts) return null;
+  return {
+    n,
+    name: OWN_NAME,
+    kind: "own",
+    p: { D: 300, pts },
+    ends: {},
+    turn: {},
+    ins: { mm: 0, type: null, at: "none" },
+    qty: 1,
+    gauge: null,
+    note: "",
+    spig: [],
+    checks: {},
+    unset: [...pts.slice(0, -1).map((_, i) => sideTag(i)), "D"],
+  };
 }
 export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i + 1));
 
@@ -688,6 +857,7 @@ export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i
    change to one end moves the other ---------- */
 /** An end's opening: across, then up (or front to back on the top). */
 export function endSize(pc: Piece, k: EndKey): [number, number] {
+  if (pc.kind === "own") return isSide(k) ? [pc.p.D, val(pc, k)] : [pc.p.D, pc.p.D];
   if (pc.kind === "elbow") return k === "bottom" ? [pc.p.W, bEnd(pc.p)] : [pc.p.W, sEnd(pc.p)];
   const b = pc.p;
   const Hm = Math.min(b.H0, b.H1), Dm = Math.min(b.D0, b.D1);
@@ -695,11 +865,14 @@ export function endSize(pc: Piece, k: EndKey): [number, number] {
 }
 /** The sizes that make an end's opening, in the same order. */
 export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
+  if (pc.kind === "own") return ["D", isSide(k) ? k : "D"];
   if (pc.kind === "elbow") return k === "bottom" ? ["W", throat(pc) ? "E" : "L"] : ["W", throat(pc) ? "F" : "H"];
   return k === "left" ? ["D0", "H0"] : k === "right" ? ["D1", "H1"] : k === "top" ? ["W", "D0"] : ["W", "H0"];
 }
 /** The end each kind meets another piece with. */
-export const FIRST_END: Record<string, EndKey> = { Transition: "left", Offset: "left", "Straight duct": "left", "Radius heel elbow": "bottom", "Plenum box": "front", "Return box": "front" };
+export const FIRST_END: Record<string, EndKey> = { Transition: "left", Offset: "left", "Straight duct": "left", "Radius heel elbow": "bottom", "Square bend": "bottom", "Plenum box": "front", "Return box": "front" };
+/** An open end another piece can start on: a side of a piece drawn by hand is a rectangle, its front and back aren't. */
+export const canJoin = (pc: Piece, k: EndKey) => isOpen(pc, k) && !(pc.kind === "own" && !isSide(k));
 export const joinOf = (pc: Piece, k: EndKey): Join | undefined => pc.joins?.find((j) => j.end === k);
 /** An end made the size of the one it meets: what moved with it, and its sizes no longer to set. */
 export function setEnd(pc: Piece, k: EndKey, [a, b]: [number, number]): Follow[] {
@@ -729,7 +902,7 @@ export function syncJoins(pieces: Piece[], at: number): { pieces: Piece[]; follo
     const other = JSON.parse(JSON.stringify(out[oi])) as Piece;
     setEnd(other, j.toEnd, want);
     out[oi] = other;
-    follow.push({ name: `Piece ${other.n}, ${END_NAMES[j.toEnd].toLowerCase()}`, from: `${had[0]} × ${had[1]}`, to: `${want[0]} × ${want[1]}`, why: `Joined to this ${END_NAMES[j.end].toLowerCase()}` });
+    follow.push({ name: `Piece ${other.n}, ${endName(j.toEnd).toLowerCase()}`, from: `${had[0]} × ${had[1]}`, to: `${want[0]} × ${want[1]}`, why: `Joined to this ${endName(j.end).toLowerCase()}` });
   }
   return { pieces: out, follow };
 }
@@ -739,7 +912,7 @@ export function addJoined(pieces: Piece[], name: string, at: number, end: EndKey
   const src = pieces[at];
   const k = FIRST_END[name];
   const made = newPiece(name, pieces.length + 1);
-  if (!src || !k || !made || !isOpen(src, end)) return null;
+  if (!src || !k || !made || !canJoin(src, end)) return null;
   made.ends = { ...made.ends, [k]: src.ends[end]! };
   made.turn = { ...made.turn };
   if (src.turn[end]) made.turn[k] = src.turn[end];

@@ -2,8 +2,8 @@
    Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
    elements, with every sized line carrying a tag so a press on it opens that size.
    Framework free: the same file is copied into the phone app. */
-import { endShort, faceList, faceWants, isTr, linkedD, linkedH, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
-import type { BoxPiece, ElbowSizes, Piece, Spigot, Tag } from "./types";
+import { endShort, faceList, faceWants, isOpen, isTr, lastSide, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
+import type { BoxPiece, ElbowPiece, ElbowSizes, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
 
 export const INK = "#050505";
 export const GREYQ = "#5F6A79";
@@ -148,7 +148,8 @@ function textCol(tag: string | null | undefined, o: ViewOpts) {
 }
 
 /* ---------- solids ---------- */
-type Face3 = { v: V3[]; t: (string | null)[]; id?: string };
+/** A face of the solid: its corners, each edge's line, which face it is, and its way out when it's known. */
+type Face3 = { v: V3[]; t: (string | null)[]; id?: string; n?: V3 };
 /** Round from the heel's foot: the bottom end, the throat (up, then across), the side end, the straight, the heel.
     A line of no length is left out. */
 export function elbowProfile(p: ElbowSizes) {
@@ -168,6 +169,11 @@ export function elbowProfile(p: ElbowSizes) {
   to([L, B], "A");
   to([L, H], th ? "F" : "H");
   to([R, H], "S");
+  /* a square bend's heel is a corner, no curve */
+  if (R < 0.5) {
+    T.push("H");
+    return { P, T };
+  }
   const n = 14;
   for (let i = 1; i <= n; i++) {
     const a = Math.PI / 2 + ((Math.PI / 2) * i) / n;
@@ -197,9 +203,26 @@ function solidElbow(p: ElbowSizes): Face3[] {
   }
   return F;
 }
+/** A piece drawn by hand: its side, as drawn, at the back and the front, and a flat face along each of its sides, each
+    knowing its way out (a side going in can face the middle). The last side's lines are worked out: no press. */
+function solidOwn(p: OwnSizes): Face3[] {
+  const n = p.pts.length;
+  const D = p.D;
+  const tag = (i: number) => (i === n - 1 ? null : sideTag(i));
+  const F: Face3[] = [
+    { id: "back", v: p.pts.map(([x, y]) => [x, y, 0] as V3), t: p.pts.map((_, i) => tag(i)), n: [0, 0, -1] },
+    { id: "front", v: p.pts.map(([x, y]) => [x, y, D] as V3), t: p.pts.map((_, i) => tag(i)), n: [0, 0, 1] },
+  ];
+  for (let i = 0; i < n; i++) {
+    const a = p.pts[i], b = p.pts[(i + 1) % n];
+    const [ox, oy] = sideOut(p, i);
+    F.push({ id: sideTag(i), v: [[a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], D], [a[0], a[1], D]], t: [tag(i), "D", tag(i), "D"], n: [ox, oy, 0] });
+  }
+  return F;
+}
 /** Which of the piece's faces each polygon is: an elbow's by the line its profile runs along, a box's in order. */
 function faceIds(pc: Piece, F: Face3[]): void {
-  if (pc.kind === "box") return;
+  if (pc.kind !== "elbow") return;
   const L = pc.p.L;
   F[0].id = F[1].id = "cheek";
   for (let k = 2; k < F.length; k++) {
@@ -211,16 +234,15 @@ function faceIds(pc: Piece, F: Face3[]): void {
 }
 const area2 = (P: V2[]) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
 /** The face's outline moved d out (or in) in its own plane: a frame round an opening, or the lining inside it. */
-function band(v: V3[], n: V3, d: number, out: boolean): V3[] {
-  const c = cent(v);
+function band(v: V3[], _n: V3, d: number, out: boolean): V3[] {
   const N = v.length;
+  /* each edge's way out of the face, from the way its corners run round it: right where the face goes in too */
+  const w = normal(v);
   const en = v.map((a, i) => {
     const e = sub(v[(i + 1) % N], a);
-    let m: V3 = [e[1] * n[2] - e[2] * n[1], e[2] * n[0] - e[0] * n[2], e[0] * n[1] - e[1] * n[0]];
+    const m: V3 = [e[1] * w[2] - e[2] * w[1], e[2] * w[0] - e[0] * w[2], e[0] * w[1] - e[1] * w[0]];
     const l = Math.hypot(...m) || 1;
-    m = [m[0] / l, m[1] / l, m[2] / l];
-    const mid = add3(a, mul(e, 0.5));
-    return dot(m, sub(mid, c)) < 0 ? (mul(m, -1) as V3) : m;
+    return [m[0] / l, m[1] / l, m[2] / l] as V3;
   });
   return v.map((q, i) => {
     const a = en[(i - 1 + N) % N], b = en[i];
@@ -260,7 +282,7 @@ function solidBox(p: BoxPiece["p"]): Face3[] {
 export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   const CV = camVecs(o.cam ?? DEFCAM);
   const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
-  const F = pc.kind === "elbow" ? solidElbow(pc.p) : solidBox(pc.p);
+  const F = pc.kind === "elbow" ? solidElbow(pc.p) : pc.kind === "own" ? solidOwn(pc.p) : solidBox(pc.p);
   faceIds(pc, F);
   const S = pc.kind === "box" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
   const all = F.flatMap((f) => f.v);
@@ -290,8 +312,8 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   const shown: { fc: Face3; n: V3 }[] = [];
   const inside: { fc: Face3; n: V3 }[] = [];
   for (const fc of F) {
-    let n = normal(fc.v);
-    if (dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
+    let n = fc.n ?? normal(fc.v);
+    if (!fc.n && dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
     if (dot(n, CV.v) > 1e-6) shown.push({ fc, n });
     else if (!open.has(fc.id ?? "")) inside.push({ fc, n });
   }
@@ -433,9 +455,11 @@ function spig3(pc: BoxPiece, sp: Spigot) {
 
 /* ---------- flat views ---------- */
 type Seg = { a: V2; b: V2; t: string | null };
-type Dim = { a: V2; b: V2; off: V2; t: string; text: string };
+/** auto: worked out, not given: grey, and no press. */
+type Dim = { a: V2; b: V2; off: V2; t: string; text: string; auto?: boolean };
 type Lab = { p: V2; text: string; dx?: number; dy?: number; anchor?: "start" | "middle" | "end"; fitW?: number; col?: string };
-type Shp = { pts: V2[]; t: string; dash?: boolean };
+/** A shape on the view: a spigot to press (t), or a line drawn in for what it shows (no t), open when it doesn't close. */
+type Shp = { pts: V2[]; t: string; dash?: boolean; open?: boolean; col?: string };
 export type Flat = {
   name: string;
   pts: V2[];
@@ -476,7 +500,7 @@ export function views(pc: Piece): Flat[] {
         ];
     if (B > 0) dims.push({ a: [E, 0], b: [E, -B], off: [1, 0], t: "B", text: txt(pc, "B") });
     if (A > 0) dims.push({ a: [E, 0], b: [L, 0], off: [0, 1], t: "A", text: txt(pc, "A") });
-    if (L - R > 1) dims.push({ a: [R, -H], b: [L, -H], off: [0, -1], t: "S", text: txt(pc, "S") });
+    if (L - R > 1 && R > 0.5) dims.push({ a: [R, -H], b: [L, -H], off: [0, -1], t: "S", text: txt(pc, "S") });
     const ang = Math.PI * 0.75;
     const ins = pc.ins.at === "none" ? 0 : pc.ins.mm;
     const fl: Flat["flanges"] = [];
@@ -486,7 +510,7 @@ export function views(pc: Piece): Flat[] {
     if (pc.ends.bottom !== "Closed") lab.push({ p: [E, 0], dx: -8, dy: -9, anchor: "end", text: endShort(pc, "bottom") });
     if (pc.ends.side !== "Closed") lab.push({ p: [L, -(B + (H - B) * 0.55)], dx: -6, anchor: "end", text: endShort(pc, "side") });
     V.push({
-      name: "Side", pts: th ? S.concat([[L, 0]]) : S, segs, dims, flanges: fl, labels: lab,
+      name: "Side", pts: th ? S.concat([[L, 0]]) : S, segs, dims, flanges: fl, labels: lab, shapes: vaneLines(pc),
       /* the corner the throat leaves, faint, so the overall reads to it */
       light: th ? [[[E, 0], [L, 0]], [[L, 0], [L, -B]]] : [],
       margin: th ? [34, 64, 58, 34] : null,
@@ -509,7 +533,7 @@ export function views(pc: Piece): Flat[] {
     V.push({
       name: "From above", pts: top,
       segs: [{ a: top[0], b: top[1], t: "L" }, { a: top[1], b: top[2], t: "W" }, { a: top[2], b: top[3], t: "L" }, { a: top[3], b: top[0], t: "W" }],
-      light: A > 0 ? [[[R, 0], [R, W]], [[E, 0], [E, W]]] : [[[R, 0], [R, W]]],
+      light: ([[[R, 0], [R, W]], [[E, 0], [E, W]]] as [V2, V2][]).filter((l, i) => (i === 0 ? R > 0.5 : A > 0)),
       dims: [
         { a: [0, W], b: [L, W], off: [0, 1], t: "L", text: txt(pc, "L") },
         { a: [L, 0], b: [L, W], off: [1, 0], t: "W", text: txt(pc, "W") },
@@ -520,6 +544,7 @@ export function views(pc: Piece): Flat[] {
     });
     return V;
   }
+  if (pc.kind === "own") return ownViews(pc);
   if (isTr(pc)) return trViews(pc);
   const { W, D0, D1, H0, H1 } = pc.p;
   const fr: V2[] = [[0, 0], [W, 0], [W, -H1], [0, -H0]];
@@ -586,6 +611,78 @@ export function views(pc: Piece): Flat[] {
     labels: tlab, flanges: fl,
   });
   return V;
+}
+
+/* A square bend's turning vanes, dashed as they're inside: blades along its corner from the throat to the heel, each a
+   quarter turn from up to across; a double blade drawn twice. */
+function vaneLines(pc: ElbowPiece): Shp[] {
+  if (!pc.vanes || pc.vanes === "None") return [];
+  const { L, H, A, B } = pc.p;
+  const E = L - A, F = H - B;
+  const r = Math.min(E, F) * 0.2;
+  const out: Shp[] = [];
+  const arc = (cx: number, cy: number, rr: number): V2[] =>
+    Array.from({ length: 11 }, (_, i) => {
+      const a = Math.PI - (Math.PI / 2) * (i / 10);
+      return [cx + rr * Math.cos(a), -(cy + rr * Math.sin(a))] as V2;
+    });
+  for (let i = 0; i < 3; i++) {
+    const t = (i + 1) / 4;
+    /* a point on the line from the throat's corner to the heel's, the blade's middle on it */
+    const px = E * (1 - t), py = B * (1 - t) + H * t;
+    const cx = px + r / Math.SQRT2, cy = py - r / Math.SQRT2;
+    out.push({ pts: arc(cx, cy, r), t: "", open: true, dash: true, col: GREYQ });
+    if (pc.vanes === "Double blade") out.push({ pts: arc(cx, cy, r * 0.8), t: "", open: true, dash: true, col: GREYQ });
+  }
+  return out;
+}
+
+/* A piece drawn by hand, flat: its side as drawn, every side sized along its outside, the last one grey as it's
+   what the others leave; and from above, how deep it is across the whole of it. */
+function ownViews(pc: OwnPiece): Flat[] {
+  const p = pc.p;
+  const n = p.pts.length;
+  const S = p.pts.map(([x, y]) => [x, -y] as V2);
+  const last = lastSide(p);
+  const segs: Seg[] = S.map((a, i) => ({ a, b: S[(i + 1) % n], t: i === n - 1 ? null : sideTag(i) }));
+  const dims: Dim[] = S.map((a, i) => {
+    const [ox, oy] = sideOut(p, i);
+    const t = sideTag(i);
+    return { a, b: S[(i + 1) % n], off: [ox, -oy] as V2, t, text: txt(pc, t), auto: t === last };
+  });
+  const fl: Flat["flanges"] = [];
+  const lab: Lab[] = [];
+  S.forEach((a, i) => {
+    const k = sideTag(i);
+    if (!isOpen(pc, k)) return;
+    const b = S[(i + 1) % n];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const u: V2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    if (pc.ends[k] === "TDF") fl.push({ a, dir: [-u[0], -u[1]] }, { a: b, dir: u });
+    const [ox, oy] = sideOut(p, i);
+    /* its join, just inside it */
+    lab.push({ p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dx: -ox * 14, dy: oy * 14, fitW: l, text: endShort(pc, k) });
+  });
+  const xs = p.pts.map((q) => q[0]);
+  const X = Math.max(...xs) - Math.min(...xs);
+  const c: V2 = [S.reduce((a, q) => a + q[0], 0) / n, S.reduce((a, q) => a + q[1], 0) / n];
+  const face = (k: "front" | "back") => (isOpen(pc, k) ? `${k === "front" ? "Front" : "Back"} open, ${endShort(pc, k).toLowerCase()}` : null);
+  const fb = [face("front"), face("back")].filter((x): x is string => !!x).join("; ");
+  if (fb) lab.push({ p: c, fitW: X, text: fb });
+  const top: V2[] = [[0, 0], [X, 0], [X, p.D], [0, p.D]];
+  const allSet = !pc.unset.some((t) => t !== "D");
+  return [
+    { name: "Side", pts: S, segs, dims, flanges: fl, labels: lab, margin: [46, 58, 46, 58] },
+    {
+      name: "From above", pts: top,
+      segs: [{ a: top[0], b: top[1], t: null }, { a: top[1], b: top[2], t: "D" }, { a: top[2], b: top[3], t: null }, { a: top[3], b: top[0], t: "D" }],
+      dims: [
+        { a: [0, p.D], b: [X, p.D], off: [0, 1], t: "X", text: allSet ? String(Math.round(X)) : "", auto: true },
+        { a: [X, 0], b: [X, p.D], off: [1, 0], t: "D", text: txt(pc, "D") },
+      ],
+      labels: [], flanges: [],
+    },
+  ];
 }
 
 /* A transition, flat: its outline with the bends dashed, the left end's edges carried on to the right end, the run
@@ -657,8 +754,8 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
   }
   for (const x of spec.shapes ?? []) {
     const pts = x.pts.map(f);
-    marks.push({ k: "path", d: poly(pts), stroke: strokeFor(x.t, o), width: x.t === o.sel ? 2.6 : 1.4, dash: x.dash ? "4 3" : undefined });
-    if (o.hit) hits.push({ k: "hit", d: poly(pts), tag: x.t, width: 14, area: true });
+    marks.push({ k: "path", d: poly(pts, !x.open), stroke: x.col ?? strokeFor(x.t, o), width: x.t && x.t === o.sel ? 2.6 : x.col ? 1.1 : 1.4, dash: x.dash ? "4 3" : undefined });
+    if (o.hit && x.t) hits.push({ k: "hit", d: poly(pts), tag: x.t, width: 14, area: true });
   }
   for (const fl of spec.flanges) {
     const a = f(fl.a);
@@ -671,16 +768,17 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
     /* a size not given yet: its line orange and no number, till it's pressed (Isaac, 1 December 2026: "just have
        orange line") */
     const blank = !dm.text;
-    const c = blank && !isSel(dm.t, o) ? ORANGE : textCol(dm.t, o);
+    /* what's worked out from the rest: grey, a faint line till the rest are given */
+    const c = dm.auto ? GREYQ : blank && !isSel(dm.t, o) ? ORANGE : textCol(dm.t, o);
     const ux = B[0] - A[0], uy = B[1] - A[1], ul = Math.hypot(ux, uy) || 1;
     const u: V2 = [ux / ul, uy / ul];
     const tk: V2 = [(u[0] + off[0]) * 3.2, (u[1] + off[1]) * 3.2];
     marks.push({ k: "path", d: `M${P2([a[0] + off[0] * 3, a[1] + off[1] * 3])}L${P2([A[0] + off[0] * 4, A[1] + off[1] * 4])}M${P2([b[0] + off[0] * 3, b[1] + off[1] * 3])}L${P2([B[0] + off[0] * 4, B[1] + off[1] * 4])}`, stroke: FAINT, width: 1 });
-    marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: c === INK ? "rgba(5,5,5,.55)" : c, width: blank || isSel(dm.t, o) ? 2 : 1, round: blank });
+    marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: dm.auto ? FAINT : c === INK ? "rgba(5,5,5,.55)" : c, width: !dm.auto && (blank || isSel(dm.t, o)) ? 2 : 1, round: blank });
     const M: V2 = [(A[0] + B[0]) / 2 + off[0] * (fs * 0.75), (A[1] + B[1]) / 2 + off[1] * (fs * 0.75)];
     const vert = Math.abs(off[0]) > 0.5;
     if (!blank) marks.push({ k: "text", x: M[0], y: M[1], text: dm.text, size: fs, weight: isSel(dm.t, o) ? 800 : 700, fill: c, anchor: "middle", rotate: vert ? -90 : undefined, halo: true });
-    if (o.hit) hits.push({ k: "hit", d: `M${P2(A)}L${P2(B)}`, tag: dm.t, width: 22 });
+    if (o.hit && !dm.auto) hits.push({ k: "hit", d: `M${P2(A)}L${P2(B)}`, tag: dm.t, width: 22 });
   }
   if (spec.radius) {
     const r = spec.radius;

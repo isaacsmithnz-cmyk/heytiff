@@ -148,6 +148,7 @@ import { startNoteVariation, variationRoute } from "@/lib/workboard/note-variati
 import { VARIATION_KEPT, dropVariation, readByHand, variationDraft } from "@/lib/quotes/lines-job-server";
 import { UNDO_HOLD_COLUMNS, undoHeldBySm8, type CreateRow } from "@/lib/integrations/sm8-note-plan";
 import { sm8PressFromSession } from "@/lib/integrations/sm8-press";
+import { queueNoteTakeBack } from "./sm8-note-queue";
 import { sendNoteOnToSm8 } from "@/lib/integrations/sm8-note-send-on";
 import { sm8Roster, staffDisplayNames } from "@/lib/workboard/job-notes-query";
 import { jobNoteWords } from "@/lib/workboard/note-tidy";
@@ -2784,7 +2785,7 @@ const UNDO = {
   text: "That job's notes have changed since, so nothing was taken back.",
   acted: "Someone has already acted on one of those, so nothing was taken back.",
   ticked: (first: string) => `${first} has already ticked off one of those, so nothing was taken back.`,
-  sm8: "That note was queued for ServiceM8, so nothing was taken back. Remove it from the job's diary first.",
+  sm8: "That note went to ServiceM8 and couldn't be taken out of it, so nothing was taken back. Remove it from the job's diary first.",
   gone: "Those have all been deleted since, so nothing was taken back.",
 };
 
@@ -2947,7 +2948,7 @@ export async function undoNote(noteId: string): Promise<UndoResult> {
      words kept) is taken back as it always was: "Taken back." */
   const left = stillThere(a, found);
   if (takesBack(a) && !takesBack(left)) return { ok: false, error: UNDO.gone };
-  if (await heldBySm8(ctx.orgId, note)) return { ok: false, error: UNDO.sm8 };
+  const held = await heldBySm8(ctx.orgId, note);
 
   /* ITS COSTS' CLAIMS, CHECKED BEFORE ANYTHING GOES: a claim somebody has
      approved or declined since is theirs now, and stops the Undo as a
@@ -2975,6 +2976,19 @@ export async function undoNote(noteId: string): Promise<UndoResult> {
     const d = await variationDraft(ctx.orgId, v.jobUuid!, v.option!);
     if (d.state === "touched") return { ok: false, error: VARIATION_KEPT.touched };
     if (d.state === "empty") drafts.push(v);
+  }
+
+  /* A NOTE GONE TO SERVICEM8 COMES OUT OF IT FIRST (bugs 160, 161, Isaac, 30 November 2026: "She didn't undo a task
+     after she said she did"; then "Take it all back" on 1 December). Tiff's reminder on 2863 had filed a note that went
+     on to ServiceM8, and Undo refused the lot, "Remove it from the job's diary first", so the reminder stayed. Every
+     check above has passed, so nothing else can stop it now: the note is taken out the way the diary's Remove takes
+     it out (sm8-note-queue's queueNoteTakeBack: its create stopped, the row a tombstone, ServiceM8's copy deleted),
+     then everything else goes as ever. Only if that can't be done (someone else's send, or the queue unreadable) is
+     nothing taken back. */
+  if (held) {
+    const press = await sm8PressFromSession();
+    const out = press ? await queueNoteTakeBack(press, { noteId: note.id }) : null;
+    if (!out || (!out.ok && !out.removed) || (await heldBySm8(ctx.orgId, note))) return { ok: false, error: UNDO.sm8 };
   }
 
   /* ITS MOVES PUT BACK FIRST (note-move), each through the Schedule's own

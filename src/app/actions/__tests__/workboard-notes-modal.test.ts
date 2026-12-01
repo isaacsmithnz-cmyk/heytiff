@@ -182,6 +182,17 @@ let caps = new Set<string>();
 jest.mock("@/lib/permissions-server", () => ({ can: async (c: string) => caps.has(c) }));
 let me: string | null = "s-me";
 jest.mock("@/lib/workboard/projects-query", () => ({ staffIdFor: async () => me }));
+/* Undo takes a note that went to ServiceM8 out of it first, as the diary's Remove does (bugs 160, 161): a stand-in that
+   closes the note's create the way the real one does, or refuses as `takeOut` says */
+let takeOut: { ok: true; plan: "deleting"; removed: true } | { ok: false; refusal: string; removed: false } = { ok: true, plan: "deleting", removed: true };
+const tookOut: string[] = [];
+jest.mock("@/app/actions/sm8-note-queue", () => ({
+  queueNoteTakeBack: jest.fn(async (_press: unknown, input: { noteId: string }) => {
+    tookOut.push(input.noteId);
+    if (takeOut.ok) for (const w of rowsOf("sm8_writes")) if (w.note_id === input.noteId && w.op === "create") w.taken_back_at = "2026-12-01T00:00:00Z";
+    return takeOut;
+  }),
+}));
 /* A hold on the next clock read: `applyConfirmed` reads it after fileNote
    has claimed the note, so a test can act while a note is mid-filing. */
 let tzHold: Promise<void> | null = null;
@@ -1525,10 +1536,12 @@ describe("undoNote", () => {
      takes it back; once that has closed the create, Undo goes as ever. */
   describe("a note queued for ServiceM8", () => {
     const QUEUED =
-      "That note was queued for ServiceM8, so nothing was taken back. Remove it from the job's diary first.";
+      "That note went to ServiceM8 and couldn't be taken out of it, so nothing was taken back. Remove it from the job's diary first.";
     const had = process.env.SM8_WRITES;
     beforeEach(() => {
       process.env.SM8_WRITES = "attachment,note";
+      takeOut = { ok: true, plan: "deleting", removed: true };
+      tookOut.length = 0;
     });
     afterEach(() => {
       if (had === undefined) delete process.env.SM8_WRITES;
@@ -1568,12 +1581,27 @@ describe("undoNote", () => {
       ["sent", { status: "sent" }],
       ["failed, which its author can send again", { status: "failed" }],
       ["cancelled after it may have landed", { status: "cancelled", maybe_landed: true }],
-    ])("refuses one %s, and writes nothing", async (_label, create) => {
+    ])("takes one %s out of ServiceM8 first, then takes back the rest", async (_label, create) => {
       filedOnJob(create);
-      const before = structuredClone(db);
+      expect((await undoNote("n-1")).ok).toBe(true);
+      expect(tookOut).toEqual(["n-1"]);
+      expect(noteRow().status).toBe("undone");
+      expect(rowsOf("tasks")).toEqual([]);
+    });
+
+    it("takes nothing back when the note can't be taken out of ServiceM8 (someone else's send)", async () => {
+      filedOnJob({ status: "sent" });
+      takeOut = { ok: false, refusal: "not_yours", removed: false };
       expect(await undoNote("n-1")).toEqual({ ok: false, error: QUEUED });
-      expect(db).toEqual(before);
-      expect(writes).toEqual([]);
+      expect(noteRow().status).toBe("applied");
+      expect(rowsOf("tasks")).toHaveLength(1);
+    });
+
+    it("checks everything before taking a note out of ServiceM8: a ticked task stops it with ServiceM8 untouched", async () => {
+      filedOnJob({ status: "sent" });
+      rowsOf("tasks")[0]!.status = "done";
+      expect((await undoNote("n-1")).ok).toBe(false);
+      expect(tookOut).toEqual([]);
     });
 
     it.each([

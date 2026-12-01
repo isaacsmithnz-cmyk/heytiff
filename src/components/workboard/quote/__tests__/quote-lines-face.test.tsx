@@ -491,7 +491,9 @@ it("lists what to confirm: what isn't known yet; the profit is the head's to say
   face();
   expect(await screen.findByText("Core hole 200 mm: not known yet")).toBeInTheDocument();
   /* inside Where it's up to, between what needs a look and what's next */
-  expect(within(screen.getByRole("region", { name: "Where it's up to" })).getByRole("list", { name: "To confirm" })).toBeInTheDocument();
+  const confirmList = within(screen.getByRole("region", { name: "Where it's up to" })).getByRole("list", { name: "To confirm" });
+  /* on its white card (#1868 took the card off by mistake) */
+  expect(confirmList.closest(".qx-card")).not.toBeNull();
   expect(screen.queryByText("Profit 20%, target 20%")).toBeNull();
 });
 

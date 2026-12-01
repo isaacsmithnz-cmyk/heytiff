@@ -501,7 +501,7 @@ it("marks the option accepted from the rail once it's approved, says its parts w
     <QuoteLinesFace job="job-3377" price={price} onPriced={jest.fn()} onToast={onToast} send={<p>To ServiceM8</p>} />
   );
   expect(screen.queryByText("To ServiceM8")).not.toBeInTheDocument();
-  const mark = await screen.findByRole("button", { name: "Customer accepted" });
+  const mark = await screen.findByRole("button", { name: "Manually accept" });
   await act(async () => {
     fireEvent.click(mark);
   });
@@ -888,7 +888,7 @@ describe("the proposal (7.1)", () => {
     expect(screen.queryByRole("button", { name: /Approve|Mark ready to send/ })).toBeNull();
     /* the client can say yes now, and the quote can change */
     const group = within(await screen.findByRole("group", { name: "The next step" }));
-    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer accepted"]);
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Manually accept"]);
     await waitFor(() => expect(headActs(onStage)).toEqual([{ key: "update", label: "Update quote" }]));
   });
 
@@ -926,9 +926,12 @@ describe("the proposal (7.1)", () => {
     trial.unmount();
     sent = { at: "2026-10-21T04:00:00Z", by: "u-isaac", trial: false };
     render(<QuoteLinesFace job="job-3377" price={pricedWhole} onPriced={jest.fn()} sendQuote={sendQuote} />);
-    /* gone for real: Where it's up to says Sent, and the foot moves on to the customer's yes */
-    expect((await within(screen.getByRole("region", { name: "Where it's up to" })).findByText("Sent")).closest("li")).toHaveClass("done");
-    expect(within(await screen.findByRole("group", { name: "The next step" })).getByRole("button", { name: "Customer accepted" })).toBeInTheDocument();
+    /* gone for real: Where it's up to says Status · Sent to ServiceM8, once, and the foot moves on to the customer's yes */
+    const where = within(screen.getByRole("region", { name: "Where it's up to" }));
+    expect((await where.findByText("Sent to ServiceM8")).closest("li")).toHaveTextContent("StatusSent to ServiceM8");
+    expect(where.queryByText("Sent")).toBeNull();
+    expect(where.queryByText("Customer accepted")).toBeNull();
+    expect(within(await screen.findByRole("group", { name: "The next step" })).getByRole("button", { name: "Manually accept" })).toBeInTheDocument();
     /* and the job in ServiceM8 says this quote went, and what it came to */
     const card = within(screen.getByRole("region", { name: "In ServiceM8" }));
     expect(card.getByText("This quote, sent Wed 21 Oct")).toBeInTheDocument();
@@ -1299,7 +1302,7 @@ describe("version 2 before it's accepted", () => {
     expect(paper.getByText("$1,467.82")).toBeInTheDocument();
     /* nothing to approve or accept on a kept version */
     expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Customer accepted" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Manually accept" })).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Breakdown" }));
     expect(screen.queryByRole("article", { name: "Version 1" })).not.toBeInTheDocument();
   });
@@ -1411,7 +1414,7 @@ it("shows a tech the work without its money: no price head, no cost or sell, no 
   expect(screen.queryByLabelText("Search your book for a line to add")).toBeNull();
   expect(screen.queryByRole("tab", { name: "Proposal" })).toBeNull();
   expect(screen.queryByRole("group", { name: "The next step" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /Customer accepted/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Manually accept/ })).toBeNull();
   /* the work is still theirs */
   expect(within(screen.getByRole("region", { name: "Add a line" })).getByRole("button", { name: "Add" })).toBeInTheDocument();
 });
@@ -1822,7 +1825,7 @@ describe("the customer's choices", () => {
     const onStage = jest.fn();
     render(<QuoteLinesFace job="job-3377" price={{ ...withChoices, options: pricedWhole.ok ? pricedWhole.options : [] }} onPriced={jest.fn()} onStage={onStage} />);
     const group = within(await screen.findByRole("group", { name: "The next step" }));
-    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Customer accepted"]);
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["Manually accept"]);
     expect(group.getByText("As built: 14 kW")).toBeInTheDocument();
   });
 
@@ -1832,7 +1835,7 @@ describe("the customer's choices", () => {
     const sendQuote = () => <button type="button">Send to ServiceM8</button>;
     render(<QuoteLinesFace job="job-3377" price={{ ...withChoices, options: pricedWhole.ok ? pricedWhole.options : [] }} onPriced={jest.fn()} onStage={onStage} sendQuote={sendQuote} />);
     expect(await within(await screen.findByRole("group", { name: "The next step" })).findByRole("button", { name: "Send to ServiceM8" })).toBeInTheDocument();
-    await waitFor(() => expect(headActs(onStage)).toContainEqual({ key: "accept", label: "Customer accepted", hint: "As built: 14 kW" }));
+    await waitFor(() => expect(headActs(onStage)).toContainEqual({ key: "accept", label: "Manually accept", hint: "As built: 14 kW" }));
   });
 
   it("shows a tech no choices: they're priced", async () => {

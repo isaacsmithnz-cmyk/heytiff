@@ -1024,7 +1024,7 @@ export function QuoteLinesFace({
   /* once something's landed since it was sent, the rail's own Update
      quote, with it written in, is the one */
   const updateOffered = (accepted.length > 0 || !!view?.approved) && !variation && !(chat && after && added.length > 0);
-  const acceptWords = options > 1 ? `Customer accepted option ${at + 1}` : "Customer accepted";
+  const acceptWords = options > 1 ? `Manually accept option ${at + 1}` : "Manually accept";
 
   /* the panel's foot is one button; the rest go to the head's Actions
      (Isaac, 21 November 2026: "Yes, one button") */

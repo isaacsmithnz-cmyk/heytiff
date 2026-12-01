@@ -899,7 +899,9 @@ function trViews(pc: BoxPiece): Flat[] {
 }
 
 export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
-  const m0 = o.margin ?? [30, 34, 30, 34];
+  /* room for the sizes round it grows with how far out they sit, so a bigger figure isn't cut off at the edge */
+  const mk = Math.max(1, (o.dd ?? 15) / 15);
+  const m0 = o.margin ?? [30 * mk, 34 * mk, 30 * mk, 34 * mk];
   const m = spec.margin ? (m0.map((x, i) => Math.max(x, (spec.margin![i] * (o.dd ?? 15)) / 15)) as [number, number, number, number]) : m0;
   const { s, f } = fit(spec.pts.concat((spec.shapes ?? []).flatMap((x) => x.pts)), w, h, m);
   const fs = o.fs ?? 11, d = o.dd ?? 15;

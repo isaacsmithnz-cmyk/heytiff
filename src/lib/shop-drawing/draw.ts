@@ -192,9 +192,11 @@ function solidElbow(p: ElbowSizes): Face3[] {
   const W = p.W;
   const at = (q: V2, z: number): V3 => [q[0], q[1], z];
   const N = P.length;
+  /* each face knows its way out from the way the profile runs: guessed from the piece's middle, a throat's floor
+     faced up on a bend with a deep throat, and was drawn as a face outside where it's the inside seen through the end */
   const F: Face3[] = [
-    { v: P.map((q) => at(q, 0)), t: T },
-    { v: P.map((q) => at(q, W)), t: T },
+    { v: P.map((q) => at(q, 0)), t: T, n: [0, 0, -1] },
+    { v: P.map((q) => at(q, W)), t: T, n: [0, 0, 1] },
   ];
   for (let k = 0; k < N; k++) {
     const a = P[k];
@@ -202,7 +204,8 @@ function solidElbow(p: ElbowSizes): Face3[] {
     const prevArc = T[(k - 1 + N) % N] === "R";
     const thisArc = T[k] === "R";
     const nextArc = T[(k + 1) % N] === "R";
-    F.push({ v: [at(a, 0), at(b, 0), at(b, W), at(a, W)], t: [T[k], thisArc && nextArc ? "~" : "W", T[k], thisArc && prevArc ? "~" : "W"] });
+    const [ox, oy] = edgeOut(P, k);
+    F.push({ v: [at(a, 0), at(b, 0), at(b, W), at(a, W)], t: [T[k], thisArc && nextArc ? "~" : "W", T[k], thisArc && prevArc ? "~" : "W"], n: [ox, oy, 0] });
   }
   return F;
 }
@@ -366,34 +369,41 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   S.filter((s) => !s.vis).forEach(spig);
   const open = new Set(Object.entries(pc.ends).filter(([, e]) => e && e !== "Closed").map(([k]) => k));
   const shown: { fc: Face3; n: V3 }[] = [];
-  const inside: { fc: Face3; n: V3 }[] = [];
+  const inside: { fc: Face3; n: V3; hole?: boolean }[] = [];
   for (const fc of F) {
     let n = fc.n ?? normal(fc.v);
     if (!fc.n && dot(n, sub(cent(fc.v), bc)) < 0) n = [-n[0], -n[1], -n[2]];
     if (dot(n, CV.v) > 1e-6) shown.push({ fc, n });
-    else if (!open.has(fc.id ?? "")) inside.push({ fc, n });
+    else inside.push({ fc, n, hole: open.has(fc.id ?? "") });
   }
   /* farthest faces first, each with its own edges, so a throat's faces sit behind the end that's nearer */
   const far = (a: { fc: Face3 }, b: { fc: Face3 }) => dot(cent(a.fc.v), CV.v) - dot(cent(b.fc.v), CV.v);
   shown.sort(far);
   inside.sort(far);
   /* the inside, in sight only through an open end */
-  if (shown.some((x) => open.has(x.fc.id ?? "")))
-    for (const { fc, n } of inside) {
-      const g = Math.round(168 + Math.max(0, dot(mul(n, -1) as V3, Lt)) * 52);
+  const ways = shown.filter((x) => open.has(x.fc.id ?? ""));
+  const drawIn = ({ fc, n, hole }: (typeof inside)[number]) => {
+      /* the other open end, seen through this one: its outline, the daylight left in it */
+      if (hole) {
+        marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: INK, width: o.thumb ? 0.6 : 0.9 });
+        return;
+      }
+      /* well darker than any face outside, so a way in never reads as a face (Isaac, 1 December 2026: "the 3ds,
+         seems to get confused about whats open and whats closed") */
+      const g = Math.round(112 + Math.max(0, dot(mul(n, -1) as V3, Lt)) * 46);
       marks.push({ k: "path", d: poly(fc.v.map(P)), stroke: "none", width: 0, fill: `rgb(${g},${g},${g})` });
-      fc.v.forEach((q, i) => { if (fc.t[i] !== "~") marks.push({ k: "path", d: `M${P2(P(q))}L${P2(P(fc.v[(i + 1) % fc.v.length]))}`, stroke: GREYQ, width: o.thumb ? 0.6 : 0.9, round: true }); });
+      fc.v.forEach((q, i) => { if (fc.t[i] !== "~") marks.push({ k: "path", d: `M${P2(P(q))}L${P2(P(fc.v[(i + 1) % fc.v.length]))}`, stroke: "rgba(5,5,5,.5)", width: o.thumb ? 0.6 : 0.9, round: true }); });
       /* a spigot on this wall, seen from inside: its hole, dark through to the tube (Isaac, 30 November 2026: "it
          looked like a blank plate from the inside") */
       for (const sv of S) if (sv.sp.face === fc.id) marks.push({ k: "path", d: poly(sv.ring.map(P)), stroke: strokeFor("SP" + sv.i, o), width: o.thumb ? 0.8 : 1.2, fill: "rgba(5,5,5,.62)" });
-    }
+  };
   const key = (q: V3, r: V3) => [q, r].map((x) => x.map((y) => y.toFixed(1)).join(",")).sort().join("|");
   /* a seam between two curved faces both in sight is no edge */
   const smooth = new Map<string, number>();
   for (const { fc } of shown) fc.v.forEach((q, i) => { if (fc.t[i] === "~") { const k = key(q, fc.v[(i + 1) % fc.v.length]); smooth.set(k, (smooth.get(k) ?? 0) + 1); } });
   /* never thinner than 2.5 points, however long the piece */
   const ins = pc.ins.at !== "none" && pc.ins.mm ? Math.max(pc.ins.mm, 2.5 / (scale * 1.2247)) : 0;
-  for (const { fc, n } of shown) {
+  const drawOut = ({ fc, n }: (typeof shown)[number]) => {
     const lum = Math.max(0, dot(n, Lt));
     const a = 0.03 + (1 - lum) * 0.2;
     const g = Math.round(255 - 250 * a);
@@ -432,7 +442,41 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       if (o.hit && t && !o.faces && !(t === "S" && pc.kind === "elbow" && pc.vanes)) hits.push({ k: "hit", d: `M${P2(a2)}L${P2(b2)}`, tag: t, width: 18 });
     });
     if (o.hit && o.faces && id) hits.push({ k: "hit", d: poly(fc.v.map(P)), tag: "face:" + id, width: 0, area: true });
-  }
+  };
+  /* A face outside that sits behind an open end, where that end is on the page: what's inside is nearer, so it's
+     drawn among the inside's walls, farthest first, and they cover it (a throat's wall under the floor seen through
+     the side end stood in front of that floor). */
+  const in2 = (q: V2, Q: V2[]) => {
+    let c = false;
+    for (let i = 0, j = Q.length - 1; i < Q.length; j = i++)
+      if (Q[i][1] > q[1] !== Q[j][1] > q[1] && q[0] < ((Q[j][0] - Q[i][0]) * (q[1] - Q[i][1])) / (Q[j][1] - Q[i][1]) + Q[i][0]) c = !c;
+    return c;
+  };
+  const side2 = (a: V2, b: V2, q: V2) => (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+  const cross2 = (a: V2, b: V2, c: V2, d: V2) => side2(a, b, c) * side2(a, b, d) < 0 && side2(c, d, a) * side2(c, d, b) < 0;
+  const through = (x: (typeof shown)[number]) => {
+    if (open.has(x.fc.id ?? "")) return false;
+    /* drawn a little small, so a face that only shares an edge with the end isn't taken for one behind it */
+    const small = (Q: V2[]): V2[] => {
+      const c: V2 = [Q.reduce((a, q) => a + q[0], 0) / Q.length, Q.reduce((a, q) => a + q[1], 0) / Q.length];
+      return Q.map((q) => [q[0] + (c[0] - q[0]) * 0.04, q[1] + (c[1] - q[1]) * 0.04]);
+    };
+    const Q = small(x.fc.v.map(P));
+    return ways.some((O) => {
+      if (!x.fc.v.every((v) => dot(sub(v, O.fc.v[0]), O.n) < 0.5)) return false;
+      const R = small(O.fc.v.map(P));
+      if (Q.some((q) => in2(q, R)) || R.some((q) => in2(q, Q))) return true;
+      return Q.some((a, i) => R.some((c, j) => cross2(a, Q[(i + 1) % Q.length], c, R[(j + 1) % R.length])));
+    });
+  };
+  if (ways.length) {
+    const back = shown.filter(through);
+    /* by each face's farthest corner: a cheek's middle can sit nearer than a wall that stands in front of it */
+    const deep = (x: { fc: Face3 }) => Math.min(...x.fc.v.map((v) => dot(v, CV.v)));
+    const first = [...inside.map((x) => ({ ...x, in: true })), ...back.map((x) => ({ ...x, in: false, hole: false }))].sort((a, b) => deep(a) - deep(b) || far(a, b));
+    for (const x of first) (x.in ? drawIn : drawOut)(x);
+    for (const x of shown) if (!back.includes(x)) drawOut(x);
+  } else for (const x of shown) drawOut(x);
   S.filter((s) => s.vis).forEach(spig);
   /* a transition's side being set: the left end's outline carried to the right, dashed, so the gaps read against it */
   if (pc.kind === "box" && isTr(pc) && o.faces && ["front", "back", "top", "bottom"].includes(o.face ?? "")) {

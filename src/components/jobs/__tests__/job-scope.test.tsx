@@ -24,7 +24,7 @@ const scope = (over: Partial<JobScopeRead> = {}): JobScopeRead => ({
   ...over,
 });
 
-it("reads as a brief: a heading and paragraph per system, its sources after it", () => {
+it("reads as a brief: a heading per system, its sentences as points, its sources under them", () => {
   render(<JobScope scope={scope()} />);
   const s = screen.getByRole("region", { name: "Scope" });
   expect(within(s).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
@@ -34,8 +34,9 @@ it("reads as a brief: a heading and paragraph per system, its sources after it",
     "Not ours",
     "To clarify",
   ]);
-  expect(s).toHaveTextContent("Living/Dining, Kids Play, Guest Bed. Fan coil under the living room.A200, A202");
-  expect(s).toHaveTextContent("Solar panels off and back on; Hot water and the pool heat pump");
+  expect(within(s).getByText("Living/Dining, Kids Play, Guest Bed").closest("ul")).toHaveTextContent("Living/Dining, Kids Play, Guest BedFan coil under the living room");
+  expect(within(s).getByText("A200, A202")).toBeTruthy();
+  expect(within(s).getByText("Solar panels off and back on").closest("ul")).toHaveTextContent("Solar panels off and back onHot water and the pool heat pump");
   expect(within(s).getByText("Exhaust fans in the three bathrooms", { exact: false }).closest("li")).toHaveTextContent("Exhaust fans in the three bathroomsThe builder's call, 28 Oct");
 });
 
@@ -184,7 +185,7 @@ describe("two scopes: what was supplied and what's quoted (11 November 2026)", (
     fireEvent.click(screen.getByRole("radio", { name: "Supplied" }));
     const s = screen.getByRole("region", { name: "Supplied scope" });
     expect(s).toHaveTextContent("Read on Wed 11 Nov");
-    expect(s).toHaveTextContent("Four Daikin FXDQ units in the ceiling.CD105");
+    expect(s).toHaveTextContent("Four Daikin FXDQ units in the ceilingCD105");
     expect(within(s).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Ground floor: DuctedDiffers");
     expect(within(s).getByText("Refrigerant GWP 700 or under", { exact: false }).closest("li")).toHaveTextContent("Spec 0702, page 180");
   });
@@ -194,8 +195,8 @@ describe("two scopes: what was supplied and what's quoted (11 November 2026)", (
     fireEvent.click(screen.getByRole("radio", { name: "Side by side" }));
     const s = screen.getByRole("region", { name: "Scope" });
     const rows = s.querySelectorAll(".jsc-siderow:not(.jsc-sidetop)");
-    expect(rows[0]).toHaveTextContent("Ground floorDiffersducted, under the floorMitsubishi PEA-M125 under the floor.");
-    expect(rows[0]).toHaveTextContent("DuctedFour Daikin FXDQ units in the ceiling.");
+    expect(rows[0]).toHaveTextContent("Ground floorDiffersducted, under the floorMitsubishi PEA-M125 under the floor");
+    expect(rows[0]).toHaveTextContent("DuctedFour Daikin FXDQ units in the ceiling");
     expect(rows[rows.length - 1]).toHaveTextContent("Fine printHeld to the supplied fine print");
   });
 

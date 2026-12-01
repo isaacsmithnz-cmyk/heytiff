@@ -1,7 +1,11 @@
 "use client";
 
 import { TiffGlyph } from "@/components/notes/tiff-mark";
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { Dialog, type DialogWidth } from "@/components/parts/dialog";
+import { IconButton } from "@/components/parts/button";
+import { Icon } from "@/components/shell/icon";
+import type { SectionHue } from "./job-section";
 import { pastQuote, sinceRows, type JobScopeRead } from "@/lib/jobs/job-scope";
 import type { SummaryGroup } from "@/lib/jobs/job-summary-rows";
 import { JobScope } from "./job-scope";
@@ -23,7 +27,33 @@ import { useFitHeight } from "./use-fit-height";
 
    A job with no Scope, one made before October or not yet written for,
    shows its Summary there as the Overview did (call 3): the full ServiceM8
-   description, or what was quoted. */
+   description, or what was quoted.
+
+   THE COLUMN IS TILES (Isaac, 1 December 2026, on 3581: "layout is poor, 3
+   on right are too squashed", "they can be pop ups", "just say 3 plans or 4
+   questions", "make them fill the page", "make nicer", then "Yes, build
+   it"). Each card on the right is a tile, the tiles sharing the column's
+   height down to the Scope's foot: Home's solid block of the card's colour
+   with its glyph in ink, its name, and how many in big figures ("4
+   questions"). A press opens the card whole as a pop-up (rule 36), its own
+   name the pop-up's title. */
+
+/** One tile on the right, and the card it opens. */
+export type ScopeTile = {
+  key: string;
+  name: string;
+  icon: string;
+  hue: SectionHue;
+  /** How many, in big figures, and its word: 4 questions. */
+  count: number;
+  word: string;
+  card: ReactNode;
+  /** The pop-up's width: the plans want room for their pages. */
+  width?: DialogWidth;
+};
+
+/** "1 plan", "4 plans": the word for a count. */
+export const many = (n: number, one: string, more = `${one}s`) => (n === 1 ? one : more);
 
 export function JobScopeTab({
   scope,
@@ -50,8 +80,8 @@ export function JobScopeTab({
       whether the quote has been asked. */
   summary: { fromQuote: SummaryGroup[] | null; description: string; read: boolean };
   /** Under the right column: the job's plans and designs (Isaac, 15
-      November 2026: "Plans move too"). */
-  side?: ReactNode;
+      November 2026: "Plans move too"), a tile each. */
+  side?: readonly ScopeTile[];
   /** What Tiff is doing to the scope right now, in words ("Updating the
       scope from the plans"), said at its top while she does it. */
   busy?: string | null;
@@ -78,34 +108,78 @@ export function JobScopeTab({
       </span>
     </p>
   ) : null;
-  if (!scope)
+  const tiles = (extra: readonly ScopeTile[]) => [...extra, ...(side ?? [])];
+  if (!scope) {
+    const all = tiles([]);
     return (
-      <div className={`jov jst${side ? "" : " jst--one"}`} ref={ref} style={style}>
+      <div className={`jov jst${all.length ? "" : " jst--one"}`} ref={ref} style={style}>
         <div className="jst-brief">
           {working}
           <JobSummary fromQuote={summary.fromQuote} description={summary.description} read={summary.read} />
         </div>
-        {side && <div className="jst-rail">{side}</div>}
+        {all.length > 0 && <ScopeTiles tiles={all} />}
       </div>
     );
+  }
   const rows = pastQuote(scope) ? sinceRows(scope) : null;
-  const said = reading || scope.updates.length > 0 || (!!rows && rows.open.length + rows.inVersion.length > 0);
-  /* the job's To ask heads the rail, beside the brief (join 3) */
+  const since = rows ? rows.open.length + rows.inVersion.length : 0;
+  /* the job's To ask heads the column, beside the brief (join 3) */
   const asks = scope.asks ?? [];
-  const rail = said || !!side || asks.length > 0 || !!scope.supplied?.fine.length;
+  const left = asks.filter((a) => !a.answer).length;
+  const fine = scope.supplied ? scope.supplied.fine.length + scope.supplied.notOurs.length : 0;
+  const all = tiles([
+    ...(asks.length > 0
+      ? [{ key: "ask", name: "To ask", icon: "chat", hue: "orange" as const, count: left || asks.length, word: left ? many(left, "question") : "answered", card: <JobAsks asks={asks} onAnswer={onAnswer} asking={asking} zone={zone} /> }]
+      : []),
+    ...(fine > 0 ? [{ key: "asked", name: "Asked for", icon: "listCheck", hue: "pink" as const, count: fine, word: many(fine, "line"), card: <AskedFor scope={scope} /> }] : []),
+    ...(since > 0
+      ? [{ key: "since", name: "Since the quote", icon: "plus", hue: "orange" as const, count: since, word: many(since, "change"), card: <JobScope scope={scope} part="since" onLeave={onLeave} onUpdate={onUpdate} /> }]
+      : []),
+    ...(scope.updates.length > 0 || reading
+      ? [{ key: "updates", name: "Latest updates", icon: "clock", hue: "purple" as const, count: scope.updates.length, word: many(scope.updates.length, "update"), card: <JobScope scope={scope} part="updates" reading={reading} onUndo={onUndo} /> }]
+      : []),
+  ]);
   return (
-    <div className={`jov jst${rail ? "" : " jst--one"}`} ref={ref} style={style}>
+    <div className={`jov jst${all.length ? "" : " jst--one"}`} ref={ref} style={style}>
       <div className="jst-brief">
         {working}
         <JobScope scope={scope} part="brief" asked={!!scope.asks} />
       </div>
-      {rail && (
-        <div className="jst-rail">
-          <JobAsks asks={asks} onAnswer={onAnswer} asking={asking} zone={zone} />
-          <AskedFor scope={scope} />
-          {said && <JobScope scope={scope} part="rail" reading={reading} onUndo={onUndo} onLeave={onLeave} onUpdate={onUpdate} />}
-          {side}
-        </div>
+      {all.length > 0 && <ScopeTiles tiles={all} />}
+    </div>
+  );
+}
+
+/** The column: a tile a card, and the card it opens as a pop-up. */
+function ScopeTiles({ tiles }: { tiles: readonly ScopeTile[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const shown = tiles.find((t) => t.key === open) ?? null;
+  const close = () => setOpen(null);
+  return (
+    <div className="jst-rail">
+      {tiles.map((t) => (
+        <button key={t.key} type="button" className="jst-tile" aria-haspopup="dialog" onClick={() => setOpen(t.key)}>
+          <span className="jst-tilehead">
+            <span className={`hm-blk hm-blk--${t.hue}`} aria-hidden="true">
+              <Icon name={t.icon} size={18} />
+            </span>
+            <span className="jst-tilename">{t.name}</span>
+            <span className="jst-tilego" aria-hidden="true">
+              <Icon name="chevR" size={16} />
+            </span>
+          </span>
+          <span className="jst-tilecount">
+            <b>{t.count}</b> {t.word}
+          </span>
+        </button>
+      ))}
+      {shown && (
+        <Dialog heading={shown.name} width={shown.width ?? 560} onClose={close} aside={<IconButton glyph="close" label={`Close ${shown.name}`} onClick={close} />}>
+          {/* the dialog is portalled out of .fg; the card's own rules are scoped to it */}
+          <div className="fg" style={{ display: "contents" }}>
+            <div className="jov jst-pop">{shown.card}</div>
+          </div>
+        </Dialog>
       )}
     </div>
   );

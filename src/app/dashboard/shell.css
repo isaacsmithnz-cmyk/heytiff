@@ -6718,6 +6718,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .jsc-sidecell .jsc-from { margin-left:0; }
 @media (max-width: 900px) { .fg .jsc-siderow { grid-template-columns:minmax(0, 1fr); row-gap:8px; } }
 .fg .jsc-ul { margin:0; padding-left:16px; font-size:14px; line-height:22px; color:var(--ink); }
+/* a system's sentences as points, where they came from under them (Isaac, 1 December 2026: "scope can be bullet points") */
+.fg .jsc-pts { display:flex; flex-direction:column; gap:4px; }
+.fg .jsc-src { margin:4px 0 0; font-size:13px; line-height:18px; color:var(--q); }
 .fg .jsc-ol { margin:0; padding:0; list-style:none; border-top:1px solid var(--line); }
 .fg .jsc-ol > li { display:grid; grid-template-columns:24px minmax(0, 1fr) auto; gap:8px; align-items:baseline; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; line-height:20px; color:var(--ink); }
 .fg .jsc-n, .fg .jsc-who { font-size:13px; color:var(--q); }
@@ -6763,28 +6766,31 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .jst-brief { display:flex; flex-direction:column; min-height:0; height:var(--fit-h, auto); }
 .fg .jst-brief > .jov-sec { flex:1 1 auto; min-height:0; overflow:auto; }
 .fg .jst--one > .jov-sec { height:var(--fit-h, auto); overflow:auto; }
-.fg .jst-rail { display:flex; flex-direction:column; gap:16px; min-height:0; max-height:var(--fit-h, none); }
-.fg .jst-rail > .jov-sec { flex:0 1 auto; min-height:0; overflow:auto; }
-/* what's said gives way first, never under 120, so a short Plans or Designs
-   keeps its foot inside its card (bug 52) */
-.fg .jst-rail > .jov-sec:has(~ .wb2-jcface:not([hidden])) { flex-shrink:8; min-height:120px; }
-/* the job's plans and designs under the column (Isaac, 15 November 2026:
-   "Plans move too"), cards as the Scope's own are */
-.fg .jst-rail > .wb2-jcface { flex:0 1 auto; min-height:0; overflow:auto; padding:12px 16px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-card); }
-.fg .jst-rail > .wb2-jcface[hidden] { display:none; }
-/* nothing there yet in the rail's short cards sits in the middle of what's
-   under the heading, as on Home (rule 40), not 48 down and out of sight
-   below the card's foot (bug 52: "plans and designs too") */
-.fg .jst-rail .pt-empty { min-height:0; padding:16px; }
-/* the plans give way before the designs under them, never under 160, and
-   their pages stand two or three to a row at the column's width, so a set
-   put on the job doesn't push the designs out of the card (bug 63, 21
-   November 2026: "pages uploaded push it all down") */
-.fg .jst-rail > .wb2-jcface[aria-label="Plans"]:has(~ .wb2-jcface:not([hidden])) { flex-shrink:8; min-height:160px; }
-.fg .jst-rail .jpl-pages { align-self:stretch; display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:12px 8px; }
-.fg .jst-rail .jpl-page { width:auto; min-width:0; }
-.fg .jst-rail .jpl-page img { width:100%; height:auto; aspect-ratio:160 / 113; }
-.fg .jst-rail .jpl-page .jpl-pageopen { width:100%; }
+/* THE COLUMN IS TILES (Isaac, 1 December 2026, on 3581: "they can be pop
+   ups", "just say 3 plans or 4 questions", "make them fill the page", "make
+   nicer"): each a white card sharing the column's height down to the
+   Scope's foot, Home's block and the name on top, the count at 32 at its
+   foot, and a press opens the card as a pop-up (job-scope-tab.tsx) */
+.fg .jst-rail { display:flex; flex-direction:column; gap:16px; min-height:0; height:var(--fit-h, auto); }
+.fg .jst-tile { flex:1 1 0; min-height:96px; display:flex; flex-direction:column; justify-content:space-between; gap:12px; width:100%; margin:0; padding:16px; border:0; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-card); font:inherit; color:var(--ink); text-align:start; cursor:pointer; }
+.fg .jst-tile:hover { background:var(--hov); }
+.fg .jst-tile:focus-visible { outline:none; box-shadow:var(--ring); }
+.fg .jst-tilehead { display:flex; align-items:center; gap:12px; min-width:0; }
+.fg .jst-tilename { flex:1 1 auto; min-width:0; font-size:16px; line-height:24px; font-weight:600; color:var(--ink); }
+.fg .jst-tilego { display:inline-flex; align-items:center; justify-content:center; flex:none; width:32px; height:32px; border:1px solid var(--edge); border-radius:50%; color:var(--ink); }
+.fg .jst-tile:hover .jst-tilego { border-color:var(--ink); }
+.fg .jst-tilecount { display:flex; align-items:baseline; gap:8px; font-size:16px; line-height:24px; color:var(--q); }
+.fg .jst-tilecount b { font-size:32px; line-height:40px; font-weight:600; color:var(--ink); }
+/* the card in its pop-up: the pop-up is its card, and says its name */
+.fg .jov.jst-pop { gap:0; }
+.fg .jov.jst-pop > .jov-sec, .fg .jst-pop > .wb2-jcface { padding:0; border-radius:0; background:none; box-shadow:none; }
+.fg .jst-pop .jov-head .hm-blk, .fg .jst-pop .jov-head .jov-title, .fg .jst-pop .jdoc-h { display:none; }
+.fg .jst-pop .jov-head:not(:has(.jov-headact)), .fg .jst-pop .jdoc-head:not(:has(button)) { display:none; }
+.fg .jst-pop .pt-empty { min-height:0; padding:16px; }
+.fg .jst-pop .jpl-pages { align-self:stretch; display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:12px 8px; }
+.fg .jst-pop .jpl-page { width:auto; min-width:0; }
+.fg .jst-pop .jpl-page img { width:100%; height:auto; aspect-ratio:160 / 113; }
+.fg .jst-pop .jpl-page .jpl-pageopen { width:100%; }
 /* ON SCOPE, A PLAN IS A CARD OF ITS OWN (bug 116, Isaac, 26 and 27
    November 2026, row 1 of https://claude.ai/artifact/Tx16qpWRbxfusq6xCEWKYn):
    the name wraps beside its state, the facts and the read are said whole,

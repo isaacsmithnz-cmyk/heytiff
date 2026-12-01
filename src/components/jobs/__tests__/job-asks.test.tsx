@@ -141,7 +141,12 @@ it("stands at the head of the Scope tab's rail, and the brief's To clarify goes"
       summary={{ fromQuote: null, description: "", read: true }}
     />,
   );
-  expect(screen.getByRole("region", { name: "To ask" })).toBeTruthy();
+  /* the column is tiles: To ask says how many, and opens as a pop-up */
+  const tile = screen.getByRole("button", { name: /^To ask/ });
+  expect(tile).toHaveTextContent(`To ask${asks.filter((a) => !a.answer).length}`);
+  expect(screen.queryByRole("region", { name: "To ask" })).toBeNull();
+  fireEvent.click(tile);
+  expect(within(screen.getByRole("dialog", { name: "To ask" })).getByRole("region", { name: "To ask" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "To clarify" })).toBeNull();
 });
 

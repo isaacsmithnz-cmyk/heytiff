@@ -2,8 +2,9 @@
    Out comes a list of marks; the web writes them as an SVG string, the phone as react-native-svg
    elements, with every sized line carrying a tag so a press on it opens that size.
    Framework free: the same file is copied into the phone app. */
-import { endShort, faceList, faceWants, isOpen, isTr, kindsOf, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
-import type { BoxPiece, ElbowPiece, ElbowSizes, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
+import { edgeOut, formEdges, formOf, fp, val, endShort, faceList, faceWants, isOpen, isTr, kindsOf, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
+import { COLLAR } from "./forms";
+import type { BoxPiece, ElbowPiece, ElbowSizes, FormPiece, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
 
 export const INK = "#050505";
 export const GREYQ = "#5F6A79";
@@ -224,6 +225,57 @@ function solidOwn(p: OwnSizes): Face3[] {
   }
   return F;
 }
+/** A standard shape: its outline at the back and the front, and a face along each of its lines, a curve's faces
+    running into each other; an open end is the face along its line. The rectangular to round is its own solid. */
+function solidForm(pc: FormPiece): Face3[] {
+  const def = formOf(pc);
+  if (def.round) return solidRound(pc);
+  const E = formEdges(pc);
+  const n = E.length;
+  const D = val(pc, def.depth);
+  const pts = E.map((e) => e.p);
+  const tag = (i: number) => E[i].t ?? null;
+  const spig = pc.shape === "round-spigot";
+  const F: Face3[] = [
+    { id: spig ? "back" : "front", v: pts.map(([x, y]) => [x, y, 0] as V3), t: E.map((e, i) => (e.smooth ? (spig ? "~" : null) : tag(i))), n: [0, 0, -1] },
+    { id: "front", v: pts.map(([x, y]) => [x, y, D] as V3), t: E.map((e, i) => (e.smooth ? (spig ? "~" : null) : tag(i))), n: [0, 0, 1] },
+  ];
+  /* a round's ends are rings, drawn whole */
+  if (spig) for (const f of F) f.t = f.t.map(() => null);
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const [ox, oy] = edgeOut(pts, i);
+    const sm = !!E[i].smooth, prev = !!E[(i - 1 + n) % n].smooth, next = !!E[(i + 1) % n].smooth;
+    const along = sm ? null : tag(i);
+    F.push({ id: E[i].end ?? "skin", v: [[a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], D], [a[0], a[1], D]], t: [along, sm && next ? "~" : def.depth, along, sm && prev ? "~" : def.depth], n: [ox, oy, 0] });
+  }
+  return F;
+}
+/** A rectangular to round: its square end, four flat sides in to the round, the corners rolled between them, and the
+    collar. Along x; the square end high (E) by deep (W), the round on its middle. */
+function solidRound(pc: FormPiece): Face3[] {
+  const p = fp(pc);
+  const r = p.R / 2, N = 6;
+  const ring = (x: number, a: number): V3 => [x, p.E / 2 + r * Math.cos(a), p.W / 2 + r * Math.sin(a)];
+  const C: V3[] = [[0, p.E, p.W], [0, 0, p.W], [0, 0, 0], [0, p.E, 0]];
+  const F: Face3[] = [{ id: "left", v: [C[2], C[1], C[0], C[3]], t: ["W", "E", "W", "E"], n: [-1, 0, 0] }];
+  for (let k = 0; k < 4; k++) {
+    const a0 = (k * Math.PI) / 2;
+    /* the flat side before this corner, to the round's point square to it */
+    F.push({ id: "skin", v: [C[(k + 3) % 4], C[k], ring(p.L, a0)], t: [k % 2 ? "E" : "W", null, null] });
+    for (let j = 0; j < N; j++) {
+      const a = a0 + ((Math.PI / 2) * j) / N, b = a0 + ((Math.PI / 2) * (j + 1)) / N;
+      F.push({ id: "skin", v: [C[k], ring(p.L, a), ring(p.L, b)], t: [j ? "~" : null, null, j < N - 1 ? "~" : null] });
+    }
+  }
+  const M = 4 * N;
+  for (let j = 0; j < M; j++) {
+    const a = (2 * Math.PI * j) / M, b = (2 * Math.PI * (j + 1)) / M, m = (a + b) / 2;
+    F.push({ id: "skin", v: [ring(p.L, a), ring(p.L, b), ring(p.L + COLLAR, b), ring(p.L + COLLAR, a)], t: [null, "~", null, "~"], n: [0, Math.cos(m), Math.sin(m)] });
+  }
+  F.push({ id: "right", v: Array.from({ length: M }, (_, j) => ring(p.L + COLLAR, (2 * Math.PI * j) / M)), t: Array.from({ length: M }, () => null), n: [1, 0, 0] });
+  return F;
+}
 /** Which of the piece's faces each polygon is: an elbow's by the line its profile runs along, a box's in order. */
 function faceIds(pc: Piece, F: Face3[]): void {
   if (pc.kind !== "elbow") return;
@@ -286,9 +338,9 @@ function solidBox(p: BoxPiece["p"]): Face3[] {
 export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
   const CV = camVecs(o.cam ?? DEFCAM);
   const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
-  const F = pc.kind === "elbow" ? solidElbow(pc.p) : pc.kind === "own" ? solidOwn(pc.p) : solidBox(pc.p);
+  const F = pc.kind === "elbow" ? solidElbow(pc.p) : pc.kind === "own" ? solidOwn(pc.p) : pc.kind === "form" ? solidForm(pc) : solidBox(pc.p);
   faceIds(pc, F);
-  const S = pc.kind !== "elbow" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
+  const S = pc.kind === "box" || pc.kind === "own" ? pc.spig.map((sp, i) => { const g = spig3(pc, sp); return { i, sp, ...g, vis: dot(g.n, CV.v) > 0 }; }) : [];
   const all = F.flatMap((f) => f.v);
   const bc = cent(all);
   const Lt = ((): V3 => { const l: V3 = [0.35, 1, 0.62]; const n = Math.hypot(...l); return [l[0] / n, l[1] / n, l[2] / n]; })();
@@ -370,7 +422,8 @@ export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
       let t = fc.t[i];
       if (t === "~") {
         if ((smooth.get(key(q, r)) ?? 0) > 1) return;
-        t = "R";
+        /* a curve's edge is its radius to press, where the shape has one */
+        t = pc.kind === "form" && !formOf(pc).lines.R ? null : "R";
       }
       const a2 = P(q), b2 = P(r);
       const on = !!t && t === o.sel;
@@ -561,6 +614,7 @@ export function views(pc: Piece): Flat[] {
     return V;
   }
   if (pc.kind === "own") return ownViews(pc);
+  if (pc.kind === "form") return formViews(pc);
   if (isTr(pc)) return trViews(pc);
   const { W, D0, D1, H0, H1 } = pc.p;
   const fr: V2[] = [[0, 0], [W, 0], [W, -H1], [0, -H0]];
@@ -651,6 +705,53 @@ function vaneLines(pc: ElbowPiece): Shp[] {
     if (pc.vanes === "Double blade") out.push({ pts: arc(cx, cy, r * 0.8), t: "", open: true, dash: true, col: GREYQ });
   }
   return out;
+}
+
+/* A standard shape, flat: its outline with its own sizes on it, a curve's radius from its centre, each open end's join
+   just inside it; and from above, how deep it is across the whole of it. A round spigot is its end, then its side. */
+function formViews(pc: FormPiece): Flat[] {
+  const def = formOf(pc);
+  const p = fp(pc);
+  const E = formEdges(pc);
+  const n = E.length;
+  const S = E.map((e) => [e.p[0], -e.p[1]] as V2);
+  const pts = E.map((e) => e.p);
+  const segs: Seg[] = S.map((a, i) => ({ a, b: S[(i + 1) % n], t: E[i].smooth ? (def.radius ? "R" : null) : (E[i].t ?? null) }));
+  const dims: Dim[] = def.dims(p).map((d) => ({ ...d, text: txt(pc, d.t) }));
+  const rd = def.radius?.(p);
+  const fl: Flat["flanges"] = [];
+  const lab: Lab[] = [];
+  E.forEach((e, i) => {
+    if (!e.end || !isOpen(pc, e.end) || pc.shape === "round-spigot") return;
+    const a = S[i], b = S[(i + 1) % n];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const u: V2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    if (pc.ends[e.end] === "TDF") fl.push({ a, dir: [-u[0], -u[1]] }, { a: b, dir: u });
+    const [ox, oy] = edgeOut(pts, i);
+    lab.push({ p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dx: -ox * 16, dy: oy * 16, fitW: l * 1.6, text: endShort(pc, e.end) });
+  });
+  const xs = S.map((q) => q[0]), ys = S.map((q) => q[1]);
+  const x0 = Math.min(...xs), X = Math.max(...xs) - x0;
+  if (def.deg) lab.push({ p: [x0 + X / 2, (Math.min(...ys) + Math.max(...ys)) / 2], text: txt(pc, def.deg), col: INK });
+  const spig = pc.shape === "round-spigot";
+  /* a damper: its blade across the round, dashed */
+  const shapes: Shp[] = spig && !pc.plain ? [{ pts: [[p.E * 0.15, -p.E * 0.15], [p.E * 0.85, -p.E * 0.85]], t: "", open: true, dash: true, col: GREYQ }] : [];
+  const side: Flat = { name: spig ? "End" : "Side", pts: S.concat(rd ? [rd.c] : []), segs, dims, flanges: fl, labels: lab, shapes, radius: rd ? { ...rd, text: txt(pc, rd.t) } : null, margin: [46, 58, 46, 58] };
+  const D = val(pc, def.depth);
+  let top: V2[] = [[0, 0], [X, 0], [X, D], [0, D]];
+  let topDims: Dim[] = [{ a: [X, 0], b: [X, D], off: [1, 0], t: def.depth, text: txt(pc, def.depth) }];
+  if (def.round) {
+    /* from above it runs in from how deep the square end is to the round */
+    const z0 = (p.W - p.R) / 2;
+    top = [[0, 0], [p.L, z0], [p.L + COLLAR, z0], [p.L + COLLAR, z0 + p.R], [p.L, z0 + p.R], [0, p.W]];
+    topDims = [{ a: [0, 0], b: [0, p.W], off: [-1, 0], t: "W", text: txt(pc, "W") }];
+  }
+  const above: Flat = {
+    name: spig ? "Side" : "From above", pts: top,
+    segs: top.map((a, i) => ({ a, b: top[(i + 1) % top.length], t: null })),
+    dims: topDims, labels: [], flanges: [],
+  };
+  return [side, above];
 }
 
 /* A piece drawn by hand, flat: its side as drawn. A side across or up is sized along its outside. An angled side is

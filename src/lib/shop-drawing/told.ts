@@ -10,6 +10,7 @@ import {
   faceUV,
   isTr,
   followWords,
+  formOf,
   lineName,
   linkedD,
   linkedH,
@@ -160,6 +161,19 @@ export function told(input: Piece[], text: string, current: number): Told {
       set("L", num(/(?:length|long)\D{0,12}(\d{2,4})/));
       set("H", num(/(?:height|high)\D{0,12}(\d{2,4})/));
       set("S", num(/straight\D{0,12}(\d{1,4})/));
+    } else if (pc.kind === "form") {
+      /* a standard shape's sizes by their plain words: across, deep, radius, angle, length, offset, branch, out, high */
+      const def = formOf(pc);
+      const has = (x: Tag) => !!def.lines[x];
+      set(def.depth, num(def.depth === "L" ? /(?:length|long)\D{0,8}(\d{2,4})/ : /(\d{2,4})\s*(?:mm)?\s*deep|(?:deep|depth)\D{0,8}(\d{2,4})/));
+      if (has("R") && def.rOf) set("R", num(/radius\D{0,8}(\d{1,4})/));
+      if (def.deg) set(def.deg, num(/(\d{1,3})\s*(?:deg|°)|angle\D{0,8}(\d{1,3})/));
+      if (has("L") && def.depth !== "L") set("L", num(/(?:length|long)\D{0,8}(\d{2,4})|(\d{2,4})\s*(?:mm)?\s*long/));
+      if (has("Y")) set("Y", num(/offset\D{0,8}(\d{2,4})/));
+      if (has("H")) set("H", num(/(\d{2,4})\s*(?:mm)?\s*high|(?:height|high)\D{0,8}(\d{2,4})/));
+      if (has("F") && has("E")) set("F", num(/(?:branch|out)\D{0,12}(\d{2,4})/));
+      const main = has("E") ? "E" : "F";
+      set(main, num(/(?:across|wid(?:th|e)|diameter|round)\D{0,8}(\d{2,4})/));
     } else {
       set("W", num(/(?:wid(?:th|e)|length|long)\D{0,12}(\d{2,4})/));
       const dv = num(/(\d{2,4})\s*(?:mm)?\s*deep|(?:deep|depth)\D{0,12}(\d{2,4})/);

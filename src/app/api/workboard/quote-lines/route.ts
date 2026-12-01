@@ -1,7 +1,7 @@
 import { auth0 } from "@/lib/auth0";
 import { readJobAsks } from "@/lib/workboard/job-scope-server";
 import { withAsks } from "@/lib/quotes/review-asks";
-import { can } from "@/lib/permissions-server";
+import { can, getDbRole } from "@/lib/permissions-server";
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { addLine, changeLine, copyOption, namesBySignIn, readChanges, readEngine, readLines, removeLine, setEngine, undoChange } from "@/lib/quotes/lines-server";
 import { addKit } from "@/lib/quotes/kits-server";
@@ -94,7 +94,7 @@ async function bookSuppliers(orgId: string) {
 }
 
 async function view(orgId: string, jobUuid: string, userId: string, money = true, studio = false) {
-  const [engine, lines, changes, byHand, settings, day, suppliers, templates, versions, packs, designs] = await Promise.all([
+  const [engine, lines, changes, byHand, settings, day, suppliers, templates, versions, packs, designs, owner] = await Promise.all([
     readEngine(orgId, jobUuid),
     readLines(orgId, jobUuid),
     readChanges(orgId, jobUuid, 50),
@@ -106,6 +106,8 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     readVersions(orgId, jobUuid).catch(() => []),
     packMakers(),
     studio ? readJobDesigns(orgId, jobUuid).catch(() => []) : Promise.resolve(null),
+    /* Manually decline is an owner's, as Mark Unsuccessful is (booking-sm8) */
+    (async () => (await getDbRole()) === "owner")().catch(() => false),
   ]);
   /* the business's own task hours, beside each option's (slice 8.1) */
   const options = Math.max(0, ...lines.map((l) => l.optionIndex + 1));
@@ -121,6 +123,9 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     ok: true as const,
     /* whether this person sees its money: without it, every price is out */
     money,
+    /* the job in ServiceM8, and whether this person may decline it there */
+    sm8Job: jobUuid,
+    owner,
     engine,
     lines: money ? lines : lines.map(lineWithoutMoney),
     changes: money ? changes : changesWithoutMoney(changes),

@@ -6398,6 +6398,9 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .qx-step.done .qx-dot { background:var(--green); }
 .fg .qx-step.look .qx-dot { background:var(--orange); }
 .fg .qx-step.look .qx-r { color:var(--orange-w); }
+/* declined in ServiceM8 (Manually decline): wrong for the quote, in red (rule 17) */
+.fg .qx-step.bad .qx-dot { background:var(--red); }
+.fg .qx-step.bad .qx-r { color:var(--red-w); }
 /* the Design row, the quote and the design the same: its word green (design-units.ts) */
 .fg .qx-step.done.kept .qx-r { color:var(--green-w); }
 .fg .qx-rows .ql-checks { margin:0; }

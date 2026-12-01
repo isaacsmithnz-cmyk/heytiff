@@ -84,7 +84,7 @@ import { BOOKING_STATUS_WAIT_MS, BOOKING_WORDS, bookingLine, clearLine, localNow
 import { checkedIn } from "../sm8-booking-send";
 import { NOTE_WORDS } from "../sm8-note-words";
 import { WRITE_WORDS, offersSend, sendHold } from "../sm8-write-plan";
-import { queueBookIn, queueBookingRetry, queueBookingTakeBack, queueClear, queueMakeWorkOrder, queueMarkCompleted, queueMarkUnsuccessful, queueRecordedTime, queueTakeOff, retakeRecordedTime, giveTimeBack } from "@/app/actions/sm8-booking-queue";
+import { queueBookIn, queueBookingRetry, queueBookingTakeBack, queueClear, queueMakeWorkOrder, queueMarkCompleted, queueMarkUnsuccessful, queueRecordedTime, queueReopenQuote, queueTakeOff, retakeRecordedTime, giveTimeBack } from "@/app/actions/sm8-booking-queue";
 import { readBookingOverlay } from "../sm8-booking-overlay";
 
 const ORG = "org-1";
@@ -1395,6 +1395,38 @@ describe("Mark Unsuccessful: a Quote's other status change, alone", () => {
     sm8.jobs.get(JOB)!.status = "Unsuccessful";
     await run();
     expect(byId(q.ok && q.rowId).status).toBe("sent");
+    noRequest();
+  });
+});
+
+/* Isaac, 1 December 2026, the quote's Manually decline: "also show options
+   if change of mind", "either way" — a declined quote made a Quote again */
+describe("Reopen: a declined quote made a Quote again, alone", () => {
+  it("(F) queues one status row from Unsuccessful to Quote, marked alone, and it goes with nothing behind it", async () => {
+    sm8.jobs.get(JOB)!.status = "Unsuccessful";
+    const q = await queueReopenQuote(await pressAs(), await state(), { jobUuid: JOB, verbId: randomUUID(), seenEditDate: SEEN });
+    expect(q).toMatchObject({ ok: true });
+    const s = byId(q.ok && q.rowId);
+    expect(s).toMatchObject({ op: "update", job_status_from: "Unsuccessful", job_status_to: "Quote", payload: { alone: true } });
+    await run();
+    expect(postSm8JobStatus.mock.calls[0].slice(1)).toEqual([JOB, "Quote"]);
+    expect(s.status).toBe("sent");
+    expect(sm8.jobs.get(JOB)!.status).toBe("Quote");
+  });
+
+  it("(F) is its own row, never Mark Unsuccessful's for the same edit", async () => {
+    const press = await pressAs();
+    const lost = await queueMarkUnsuccessful(press, await state(), { jobUuid: JOB, verbId: randomUUID(), seenEditDate: SEEN });
+    const back = await queueReopenQuote(press, await state(), { jobUuid: JOB, verbId: randomUUID(), seenEditDate: SEEN });
+    expect(lost.ok && back.ok && lost.rowId !== back.rowId).toBe(true);
+  });
+
+  it("(F) a job that isn't Unsuccessful any more is cancelled in its own words, and nothing is posted", async () => {
+    sm8.jobs.get(JOB)!.status = "Unsuccessful";
+    const q = await queueReopenQuote(await pressAs(), await state(), { jobUuid: JOB, verbId: randomUUID(), seenEditDate: SEEN });
+    sm8.jobs.get(JOB)!.status = "Work Order";
+    await run();
+    expect(byId(q.ok && q.rowId)).toMatchObject({ status: "cancelled", last_error: "The job is Work Order in ServiceM8 now, not Unsuccessful, so it wasn't made a Quote again." });
     noRequest();
   });
 });

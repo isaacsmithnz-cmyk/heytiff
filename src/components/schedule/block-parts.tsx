@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties, type DragEvent, type MouseEvent } from "react";
 import { Dialog } from "@/components/parts/dialog";
-import { Button } from "@/components/parts/button";
+import { Button, IconButton } from "@/components/parts/button";
 import { Field, TextInput } from "@/components/parts/field";
 import { Chooser } from "@/components/parts/chooser";
 import { Fade } from "@/components/parts/fade";
@@ -100,12 +100,15 @@ export function PileCard({
   block,
   picked,
   onPick,
+  onDelete,
 }: {
   block: PileBlock;
   picked: boolean;
   onPick: () => void;
+  /** Delete on the card, where the viewer may (Isaac, 2 December 2026: "no way to delete time block card either") */
+  onDelete?: () => void;
 }) {
-  return (
+  const card = (
     <button
       type="button"
       className={`sc-job sc-card sc-card--off${picked ? " sc-picked" : ""}`}
@@ -126,6 +129,14 @@ export function PileCard({
         <Icon name="grip" size={16} />
       </span>
     </button>
+  );
+  return onDelete ? (
+    <div className="sc-pile">
+      {card}
+      <IconButton glyph="clear" label={`Delete ${block.what}`} size={32} className="sc-pdel" onClick={onDelete} />
+    </div>
+  ) : (
+    card
   );
 }
 

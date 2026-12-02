@@ -5,7 +5,8 @@ import { answerJobAsk, readJobAsks } from "@/lib/workboard/job-scope-server";
 import { answerOf, askId } from "@/lib/jobs/job-asks";
 import { readOrgDay } from "../org-day-server";
 import { readQuoteSettings } from "../settings-query";
-import { answerDeltas, answeredOf, filledQty, typedFill, type Answered, type Priced } from "./answers";
+import { answerDeltas, answeredOf, dollarsOf, filledQty, typedFill, type Answered, type Priced } from "./answers";
+import { stillUnknown } from "../lines-price";
 import { addEvents, holding, readSession, setEventBody, type ThreadEvent } from "./store-server";
 import { bookPrice, isErr, questionOf, type Question } from "./tools";
 import { linePricer } from "./tools-server";
@@ -131,13 +132,23 @@ export async function answerTyped(orgId: string, jobUuid: string, by: string, wo
   const line = (await readLines(orgId, jobUuid)).find((l) => l.id === q.fills!.lineId);
   /* a line she has changed since she asked goes to her, not filled blind */
   if (!line || (q.fills.was != null && line.qty !== q.fills.was)) return null;
-  const qty = filledQty(q.fills, hit.n);
   const why = `“${hit.text}”, to “${q.question}”`;
-  if (qty !== line.qty) {
-    const r = await changeLine(orgId, jobUuid, line.id, line.version, { qty, source: "said" }, by, why);
+  let landed: string;
+  if (q.fills.sets === "price") {
+    /* their number is its price, as its cost, as the line's price box sets
+       it; a line priced since she asked goes to her (3627) */
+    if (!stillUnknown(line)) return null;
+    const r = await changeLine(orgId, jobUuid, line.id, line.version, { costCents: Math.round(hit.n * 100), source: "said" }, by, why);
     if (!r.ok) return r;
+    landed = `${line.name}: ${dollarsOf(hit.n)}`;
+  } else {
+    const qty = filledQty(q.fills, hit.n);
+    if (qty !== line.qty) {
+      const r = await changeLine(orgId, jobUuid, line.id, line.version, { qty, source: "said" }, by, why);
+      if (!r.ok) return r;
+    }
+    landed = `${line.name}: ${qty}${line.unit ? ` ${line.unit}` : ""}`;
   }
-  const landed = `${line.name}: ${qty}${line.unit ? ` ${line.unit}` : ""}`;
   await addEvents(orgId, session.id, null, [{ kind: "message", author: by, body: { text: hit.text, answered: q.id, index: -1, question: q.question, typed: true, landed, ...(q.put ? { had: q.put } : {}) } }]);
   return { ok: true, left: open.length - 1 };
 }

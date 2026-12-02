@@ -133,9 +133,31 @@ export type ZoneKit = {
   receiver: string | null;
   sensor: string | null;
   wifi: string | null;
+  /** the volts its interface drives the dampers at, off the pack: a damper
+      at other volts won't run on it (Isaac, 2 December 2026, on 3607: four
+      240V dampers on a Mitsubishi interface, "either zone kit should be the
+      24-volt ones") */
+  damperVolts?: number | null;
+  /** the cable from the interface to each damper, as the maker gives it */
+  damperCable?: { kind: string; maxM: number } | null;
   /** the document it's read from, for the line's why */
   from: string;
 };
+
+/** A damper's volts as its maker writes them ("AC24V", "24 V AC"). */
+export function voltsOf(words: string | null | undefined): number | null {
+  const m = words?.match(/(\d+(?:\.\d+)?)\s*V(?![a-z])/i);
+  return m ? Number(m[1]) : null;
+}
+
+/** An item that runs at these volts: one whose name says them, else, when
+    the book names none at them, one whose name says no volts at all; never
+    one that says other volts (a 240V damper for a 24V interface). */
+export function atVolts<T extends { name: string }>(items: readonly T[], volts: number): T[] {
+  const says = (name: string) => [...name.matchAll(/(\d+(?:\.\d+)?)\s*V(?![a-z])/gi)].map((m) => Number(m[1]));
+  const right = items.filter((p) => says(p.name).includes(volts));
+  return right.length ? right : items.filter((p) => says(p.name).length === 0);
+}
 
 export function zoneKitOf(z: ZoningController, zones: number, control: "temperature" | "on_off", wifi: boolean): ZoneKit {
   const fits = (z.interfaces ?? []).filter((i) => i.control === control && i.max_zones >= zones).sort((a, b) => a.max_zones - b.max_zones);
@@ -149,6 +171,8 @@ export function zoneKitOf(z: ZoningController, zones: number, control: "temperat
     receiver: sensor && z.wireless_receiver ? z.wireless_receiver.model : null,
     sensor,
     wifi: wifi ? (z.wifi ?? null) : null,
+    damperVolts: voltsOf(z.damper?.volts),
+    damperCable: z.damper_cable ? { kind: z.damper_cable.kind, maxM: z.damper_cable.max_m } : null,
     from: [z.provenance.source, z.provenance.edition].filter(Boolean).join(" "),
   };
 }
@@ -645,12 +669,44 @@ const DUCTED: KitPart[] = [
     group: "Ductwork and grilles",
     duct: true,
     name: "Zone damper",
-    needs: "Needs each zone's duct size",
+    /* at the volts the zone system drives them, said on a line still to
+       size too, so whoever settles it picks a damper that runs on it */
+    nameFor: (f) => (f.zoning?.damperVolts ? `Zone damper, ${f.zoning.damperVolts}V` : "Zone damper"),
+    needs: (f) => (f.zoning?.damperVolts ? `Needs each zone's duct size; ${voltsWords(f)}` : "Needs each zone's duct size"),
     skip: (f) => !zonesOf(f),
-    search: (f) => (f.outletMm && f.outlets && zonesOf(f) === f.outlets ? { text: "damper", sizeMm: f.outletMm } : null),
+    search: (f) => {
+      if (!(f.outletMm && f.outlets && zonesOf(f) === f.outlets)) return null;
+      const volts = f.zoning?.damperVolts;
+      return { text: "damper", sizeMm: f.outletMm, ...(volts ? { pool: (all: Product[]) => atVolts(all, volts) } : {}) };
+    },
     qty: (f) => {
       const n = zonesOf(f)!;
-      return { qty: n, unit: "", why: f.outletMm && f.outlets === n ? `one in every zone's duct, each zone one ${f.outletMm} mm outlet` : `one in every zone's duct, ${n} zones` };
+      const each = f.outletMm && f.outlets === n ? `one in every zone's duct, each zone one ${f.outletMm} mm outlet` : `one in every zone's duct, ${n} zones`;
+      return { qty: n, unit: "", why: f.zoning?.damperVolts ? `${each}; ${voltsWords(f)}` : each };
+    },
+  },
+  /* ZONED: a cable from the interface to each damper (3607, 2 December 2026:
+     five dampers and no cable to run them) */
+  {
+    key: "zone-cable",
+    rule: "One a damper",
+    group: "Pipe, power and controls",
+    name: "Zone damper cable",
+    skip: (f) => !zonesOf(f),
+    component: () => "zone_cable",
+    search: (f) => {
+      const volts = f.zoning?.damperVolts;
+      return {
+        text: "zone cable",
+        pool: (all) => {
+          const cables = all.filter((p) => matchesComponent("zone_cable", p.name));
+          return volts ? atVolts(cables, volts) : cables;
+        },
+      };
+    },
+    qty: (f) => {
+      const c = f.zoning?.damperCable;
+      return { qty: zonesOf(f)!, unit: "", why: c ? `one a damper: ${c.kind}, ${c.maxM} m at most, ${f.zoning!.from}` : "one a damper" };
     },
   },
   {
@@ -681,6 +737,9 @@ const DUCTED: KitPart[] = [
     qty: (f) => ({ qty: 1, unit: "", why: `the zone system's WiFi: ${f.zoning!.from}` }),
   },
 ];
+
+/** The dampers' volts, as a line's why says them. */
+const voltsWords = (f: KitFacts) => `${f.zoning!.damperVolts}V, as the zone system drives them: ${f.zoning!.from}`;
 
 /** How many zones: as asked for, or as the maker's zone system was read for. */
 function zonesOf(f: KitFacts): number | null {

@@ -17,6 +17,7 @@
     "probe:tiff": "node --env-file-if-exists=.env.local node_modules/jest/bin/jest.js src/lib/tiff/probes/__tests__/probe.test.ts --verbose --silent=false",
     "editions:library": "node --env-file-if-exists=.env.local node_modules/jest/bin/jest.js src/lib/tiff/editions/__tests__/backfill.test.ts --verbose --silent=false",
     "evals:check": "CHECK_EVALS=1 node --env-file-if-exists=.env.local node_modules/jest/bin/jest.js src/lib/quotes/evals/__tests__/run.test.ts --verbose --silent=false",
+    "evals:actions:new": "ACTION_EVALS=1 node --env-file-if-exists=.env.local node_modules/jest/bin/jest.js src/lib/tiff/action-evals/__tests__/run-new.test.ts --verbose --silent=false",
     "evals:actions:today": "ACTION_EVALS=1 node --env-file-if-exists=.env.local node_modules/jest/bin/jest.js src/lib/tiff/action-evals/__tests__/run-today.test.ts --verbose --silent=false",
     "evals:tiff": "TIFF_EVALS=1 node --env-file-if-exists=.env.local node_modules/jest/bin/jest.js src/lib/tiff/evals/__tests__/run.test.ts --verbose --silent=false",
     "dev:preview": "NEXT_DIST_DIR=.next-preview.nosync next dev",

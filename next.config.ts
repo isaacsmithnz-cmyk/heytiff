@@ -90,7 +90,11 @@ const nextConfig: NextConfig = {
      layout 404s a non-staff visitor, and a prerendered shell would stream
      before that check (PR #185). */
   experimental: {
-    staleTimes: { dynamic: 180 },
+    /* `static` is how long a screen fetched ahead is kept: the sidebar
+       fetches the whole screen while the pointer rests on its row
+       (components/shell/sidebar, WarmLink), and that copy keeps the same
+       three minutes rather than Next's five. */
+    staleTimes: { dynamic: 180, static: 180 },
   },
   // NEXT_DIST_DIR lets a second dev server (e.g. an agent preview) run
   // alongside the main one — next dev holds an exclusive lock per dist dir.

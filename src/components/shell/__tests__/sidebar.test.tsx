@@ -156,6 +156,27 @@ describe("your name (rule 7)", () => {
     expect(items.map((i) => i.textContent)).not.toContain("Settings");
   });
 
+  /* Settings' own address only sends you on to a section, a second trip
+     to the server; the menu goes to the section itself (2 December 2026) */
+  it("opens Settings on the first section you hold, not on its index", () => {
+    draw(userAs("owner"));
+    act(() => screen.getByRole("button", { name: /Isaac Smith/ }).click());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect(push).toHaveBeenLastCalledWith("/dashboard/admin/organization");
+    cleanup();
+
+    draw(userAs("admin"));
+    act(() => screen.getByRole("button", { name: /Isaac Smith/ }).click());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect(push).toHaveBeenLastCalledWith("/dashboard/admin/pay");
+    cleanup();
+
+    draw(userAs("admin", [...resolve("admin"), "financials"]));
+    act(() => screen.getByRole("button", { name: /Isaac Smith/ }).click());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect(push).toHaveBeenLastCalledWith("/dashboard/admin/quoting");
+  });
+
   it("goes where you pick", () => {
     draw(userAs("staff"));
     act(() => screen.getByRole("button", { name: /Isaac Smith/ }).click());

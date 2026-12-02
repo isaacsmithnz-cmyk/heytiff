@@ -19,6 +19,9 @@
    approves. Templates came seventh on 26 October (Isaac: "Yes, Templates is
    a seventh section in Settings, after Reports"). */
 
+import { hasMinRole, type Role } from "@/lib/roles-shared";
+import type { Capability } from "@/lib/permissions";
+
 export type SettingsViewer = {
   /** admin+: Settings itself, and the sections every admin holds */
   isAdmin: boolean;
@@ -68,6 +71,24 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 /** The sections this viewer holds, in their order. */
 export function sectionsFor(viewer: SettingsViewer): SettingsSection[] {
   return SETTINGS_SECTIONS.filter((s) => s.show(viewer));
+}
+
+/** The same viewer, from what the frame already knows (the role and the
+    grants the sidebar is drawn from), so the sidebar can open Settings on
+    its first section without asking the server where that is. */
+export function settingsViewerOf(role: Role | null, caps: ReadonlySet<Capability>): SettingsViewer {
+  return {
+    isAdmin: hasMinRole(role, "admin"),
+    isOwner: hasMinRole(role, "owner"),
+    canFinancials: caps.has("financials"),
+    canJobMoney: caps.has("workboard_money"),
+  };
+}
+
+/** Where Settings opens for this viewer: its first section, or null for
+    someone who holds none. */
+export function firstSettingsHref(viewer: SettingsViewer): string | null {
+  return sectionsFor(viewer)[0]?.href ?? null;
 }
 
 const within = (path: string, href: string) => path === href || path.startsWith(`${href}/`);

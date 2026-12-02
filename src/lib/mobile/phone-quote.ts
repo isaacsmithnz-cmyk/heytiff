@@ -74,7 +74,56 @@ export type LinesView = {
   approved: boolean;
   /** the business's payment terms by kind of job (Admin, Templates) */
   paymentTerms?: Partial<Record<PaymentPreset, { label: string }>> | null;
+  /** the job in ServiceM8, and whether this person is an owner, who may decline it there */
+  sm8Job?: string;
+  owner?: boolean;
 };
+
+/* THE QUOTE'S STAGES ON THE PHONE, AS THE WEB'S (Isaac, 2 December 2026,
+   "Mock it to match", then "Build" to
+   https://claude.ai/artifact/Dn1Haxkg4VEMUGF7r8oLjd): Manually decline is the
+   owner's once it's gone to the customer while ServiceM8 has the job as a
+   Quote; declined, it's Unsuccessful there, with the owner's Undo. As the
+   web's quote panel decides them (quote-lines-face.tsx). Pure. */
+export type PhoneStage = {
+  /** ServiceM8 has the job as Unsuccessful */
+  declined: boolean;
+  /** Manually decline is offered */
+  declinable: boolean;
+  /** Undo on Declined, and Manually accept after it, are offered */
+  reopenable: boolean;
+};
+
+export function phoneStageOf(q: { owner: boolean; money: boolean; status: string | null; sentForReal: boolean; accepted: boolean; variations: boolean }): PhoneStage {
+  const status = q.status?.trim().toLowerCase() ?? "";
+  const declined = status === "unsuccessful";
+  const quoteNow = !status || status === "quote";
+  const may = q.owner && q.money && !q.variations;
+  return { declined, declinable: may && !declined && quoteNow && (q.sentForReal || q.accepted), reopenable: may && declined };
+}
+
+/** What one press to ServiceM8 puts on the job, for the phone's Details: never a buy price. */
+export type PhoneSendDetails = {
+  /** what the job becomes there, "Work Order"; null when it stays as it is */
+  becomes: string | null;
+  exGstCents: number;
+  lines: { name: string; quantity: number }[];
+  /** ServiceM8's own lines that come off the job */
+  off: string[];
+  jobDescription: string | null;
+  workDone: string;
+};
+
+export function sendDetailsOf(plan: { ok: true; status: { to: string } | null; exGstCents: number; lines: { name: string; quantity: number }[]; remove: { name: string }[]; jobDescription?: string; workDone: string }): PhoneSendDetails {
+  return {
+    becomes: plan.status?.to ?? null,
+    exGstCents: plan.exGstCents,
+    lines: plan.lines.map((l) => ({ name: l.name, quantity: l.quantity })),
+    off: plan.remove.map((r) => r.name),
+    jobDescription: plan.jobDescription?.trim() || null,
+    workDone: plan.workDone.trim(),
+  };
+}
 
 export type Thread = { id: number; turnId: string | null; kind: string; author: string; body: Record<string, unknown>; at: string };
 export type QuestionPrices = Record<number, { deltas: (number | null)[]; answered: unknown }>;

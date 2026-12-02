@@ -698,3 +698,26 @@ describe("words the page says for the person", () => {
     expect(await screen.findByText("Tiff is working on this quote.")).toBeInTheDocument();
   });
 });
+
+/* 3581, 2 December 2026: "Take them out of the design" typed to the design's
+   question went to Tiff, who can't change a design, and the question was
+   ticked here while the server still asked it: "Settle 1 question" with
+   nothing to settle. The design's questions take their answers alone, and
+   stand as the server has them once it's answered */
+it("answers the design's questions by their answers alone, and shows one open again while the server still asks it", async () => {
+  (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => respond({ ...thread, events: thread.events.filter((e) => e.kind !== "question"), questions: {} }));
+  const join = { id: "heads:sys2", question: "System 2's units: the design's one or the quote's none?", topic: "System 2's units", put: "none. In the design: Study MFZ-KW50VG.", answers: [{ label: "The design's one" }, { label: "Take them out of the design" }], deltas: [117600, 0] };
+  const onJoin = jest.fn(async () => false);
+  render(<TiffPanel job="j" onChanged={jest.fn()} joins={[join]} onJoin={onJoin} />);
+  const asks = within(await screen.findByRole("region", { name: "Tiff's questions" }));
+  expect(asks.getByText(join.question)).toBeInTheDocument();
+  /* no box for your own words: she can't carry them out */
+  expect(asks.queryByRole("textbox")).toBeNull();
+  await act(async () => {
+    fireEvent.click(asks.getByRole("button", { name: /^Take them out of the design/ }));
+  });
+  expect(onJoin).toHaveBeenCalledWith("heads:sys2", 1);
+  /* the server still asks it: it's open, to answer again, never ticked */
+  expect(asks.getByRole("button", { name: /^Take them out of the design/ })).toBeEnabled();
+  expect(asks.queryByRole("button", { name: /^Change your answer/ })).toBeNull();
+});

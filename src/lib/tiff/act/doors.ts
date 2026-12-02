@@ -20,7 +20,6 @@ import { aliasesByStaff } from "@/lib/staff/aliases-query";
 import type { BookCompany, BookJob } from "./find-job";
 import type { TeamMember } from "./people";
 import type { DayBooking } from "./tools";
-import { sm8StaffOfCard } from "@/lib/workboard/note-move-read";
 
 const PAGE = 1000;
 const MOST = 20_000;
@@ -91,6 +90,9 @@ export async function teamOf(orgId: string): Promise<TeamMember[]> {
 
 /** A person's bookings on one day, from the ServiceM8 mirror, with each job's number. */
 export async function bookingsOn(orgId: string, staffId: string, day: string): Promise<DayBooking[]> {
+  /* the staff link through note-move-read's door, loaded when asked: its chain reaches the session, which the
+     eval runner (no session) can't load, so there a booking card says nothing about what it runs into */
+  const { sm8StaffOfCard } = await import("@/lib/workboard/note-move-read");
   const staffUuid = await sm8StaffOfCard(orgId, staffId);
   if (!staffUuid) return [];
   const { data, error } = await supabaseAdmin

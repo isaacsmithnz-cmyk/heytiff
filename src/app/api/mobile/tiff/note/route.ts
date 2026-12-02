@@ -2,6 +2,8 @@ import { actAsPhoneUser, ok, requireMobile } from "@/lib/mobile/auth";
 import { sm8PressFromMobile } from "@/lib/integrations/sm8-press";
 import { fileWithNote } from "@/lib/mobile/tiff-files";
 import { tiffSays, type SayInput } from "@/lib/mobile/tiff-notes";
+import { isActUser } from "@/lib/tiff/act/switch";
+import { actTurnForPhone } from "@/lib/tiff/act/phone";
 
 /* TIFF DOING THINGS from the phone: what you said, or your answer to her
    question, read and filed by the web's own note router, as you
@@ -63,6 +65,15 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const input = shape(body);
   if (!input) return no(400, "Say something first.");
+  /* HER NEW BRAIN, for the people the switch names (lib/tiff/act/switch):
+     what's said is drafted as cards to approve, and nothing is written here.
+     Words with files still go the note router's way, which files them. */
+  if (input.do === "say" && isActUser(ctx.userId) && idsOf(body?.files).length === 0) {
+    const turn = await actAsPhoneUser(ctx, () =>
+      actTurnForPhone({ orgId: ctx.orgId, userId: ctx.userId, words: input.words, before: body?.before, jobUuid: input.target?.id ?? null, signal: request.signal }),
+    ).catch(() => null);
+    return ok({ turns: [turn ?? { kind: "said", say: "Tiff couldn't read that just now. Say it again?", failed: true }] });
+  }
   const turns = await actAsPhoneUser(ctx, () => tiffSays(input));
   const ids = idsOf(body?.files);
   const filed = turns.find((t) => t.kind === "filed");

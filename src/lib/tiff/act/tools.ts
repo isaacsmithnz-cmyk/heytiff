@@ -34,6 +34,8 @@ export type TurnState = {
   customers: (name: string) => Promise<{ name: string; via: string; client: string | null; address: string | null; job: { number: string } | null }[]>;
   /** The job on the screen, when there is one. */
   screenJob: CardJob | null;
+  /** A person's bookings on a day, for what a new booking runs into. */
+  bookings?: (staffId: string, day: string) => Promise<DayBooking[]>;
   cards: Card[];
   /** How many cards earlier turns drafted: this turn's ids follow on. */
   cardBase: number;
@@ -41,6 +43,30 @@ export type TurnState = {
   /** Jobs find_job has shown this turn, by number: only these go on a card. */
   seen: Map<string, CardJob>;
 };
+
+/** One booking on someone's day: its job's number, and "HH:MM" start and end. */
+export type DayBooking = { job: string | null; start: string; end: string };
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/** What a booking at `start` for `minutes` runs into on a person's day: one
+    it overlaps, or one that ends as it starts or starts as it ends. Pure. */
+export function clashLines(name: string, mine: boolean, start: string, minutes: number, day: readonly DayBooking[]): string[] {
+  const a = toMin(start);
+  const b = a + minutes;
+  const who = mine ? "You're" : `${name.split(" ")[0]}'s`;
+  const on = (d: DayBooking) => (d.job ? `#${d.job}` : "another job");
+  return [...day]
+    .sort((x, y) => x.start.localeCompare(y.start))
+    .flatMap((d) => {
+      const s = toMin(d.start);
+      const e = toMin(d.end);
+      if (s < b && e > a) return [`${who} on ${on(d)} ${d.start} to ${d.end} already.`];
+      if (e === a) return [`${who} on ${on(d)} till ${d.end}.`];
+      if (s === b) return [`${who} on ${on(d)} from ${d.start}.`];
+      return [];
+    });
+}
 
 export type ActTool = {
   name: string;
@@ -219,9 +245,11 @@ export const ACT_TOOLS: readonly ActTool[] = [
       const nums = Array.isArray(input.jobs) ? input.jobs.map(s).filter(Boolean).slice(0, 4) : [];
       if (!nums.length && input.new_job !== true) refuse("Offer at least one job.");
       const options = [];
+      const book = await st.book();
       for (const n of nums) {
         const j = await jobByNumber(st, n);
-        options.push({ uuid: j.uuid, number: j.number, label: jobLine(j) });
+        const b = book.jobs.find((x) => x.uuid === j.uuid);
+        options.push({ uuid: j.uuid, number: j.number, label: jobLine(j), client: j.client, address: j.address, status: b?.status ?? null, work: b?.description?.split("\n")[0]?.slice(0, 80) ?? null });
       }
       st.pick = { question: s(input.question) || "Which job?", then: s(input.then), options, newJob: input.new_job === true };
       return { offered: options.map((o) => o.label), waiting: "They pick one; nothing is drafted until then." };
@@ -239,7 +267,15 @@ export const ACT_TOOLS: readonly ActTool[] = [
     run: async (st, input) => {
       const job = await jobByNumber(st, s(input.job));
       const people = await peopleNamed(st, input.people);
-      return draft(st, { kind: "book", job, people, ...when(input, { needTime: true }), ...(s(input.work) ? { text: s(input.work) } : {}) }, input);
+      const w = when(input, { needTime: true });
+      const notes: string[] = [];
+      if (st.bookings && w.start) {
+        for (const p of people) {
+          const day = await st.bookings(p.id, w.day).catch(() => []);
+          notes.push(...clashLines(p.name, p.id === st.viewer.staffId, w.start, w.minutes ?? 60, day));
+        }
+      }
+      return draft(st, { kind: "book", job, people, ...w, ...(s(input.work) ? { text: s(input.work) } : {}), notes }, input);
     },
   },
   {
@@ -312,6 +348,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
           text: s(input.work),
           status: s(input.stage) || "Quote",
           notes,
+          ...(here.length ? { useInstead: here.slice(0, 4).map((j) => ({ uuid: j.uuid, number: j.number, client: j.client, address: j.address, status: j.status })) } : {}),
         },
         input
       );

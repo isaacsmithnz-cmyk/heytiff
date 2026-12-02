@@ -62,7 +62,7 @@ export type ActTurnInput = {
   /** The sections switched on for the business's plan; null is every one. */
   sectionsOn?: ReadonlySet<Section> | null;
   /** Where the book, team and customers come from (the doors, unless a test says). */
-  deps: { book: () => Promise<JobBook>; team: () => Promise<TeamMember[]>; customers: TurnState["customers"] };
+  deps: { book: () => Promise<JobBook>; team: () => Promise<TeamMember[]>; customers: TurnState["customers"]; bookings?: TurnState["bookings"] };
   effort?: "low" | "medium" | "high";
   onUsage?: (model: string, usage: TokenUsage) => void;
   signal?: AbortSignal;
@@ -201,6 +201,7 @@ export async function runActTurn(input: ActTurnInput): Promise<ActTurn> {
     book,
     team: memo(input.deps.team),
     customers: input.deps.customers,
+    ...(input.deps.bookings ? { bookings: input.deps.bookings } : {}),
     screenJob: screen,
     cards: turn.cards,
     cardBase: (input.history ?? []).reduce((n, t) => n + (t.cards?.length ?? 0), 0),

@@ -5,7 +5,7 @@ import "server-only";
    book (every live job and client, a few hundred kilobytes) is kept a minute
    per business, so a conversation's turns share one read. */
 
-import { clientsOf, customersNamed, jobsOf, teamOf } from "./doors";
+import { bookingsOn, clientsOf, customersNamed, jobsOf, teamOf } from "./doors";
 import type { ActTurnInput } from "./brain";
 import type { JobBook } from "./find-job";
 
@@ -26,5 +26,6 @@ export function actDeps(orgId: string): ActTurnInput["deps"] {
     book: () => jobBookOf(orgId),
     team: () => teamOf(orgId),
     customers: (name) => customersNamed(orgId, name),
+    bookings: (staffId, day) => bookingsOn(orgId, staffId, day),
   };
 }

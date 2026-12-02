@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { LineChange } from "@/lib/quotes/lines-server";
 import { againstFirst, missingFromFirst, type QuoteLine } from "@/lib/quotes/lines";
-import { stillUnknown } from "@/lib/quotes/lines-price";
+import { labourHoursIn } from "@/lib/quotes/lines-price";
 import type { Fit } from "@/lib/quotes/fit";
 import type { QuotePrice } from "@/lib/quotes/quote-price-server";
 import { designState, linesSteps } from "@/lib/quotes/quote-steps";
@@ -228,8 +228,7 @@ export const sentTo = (client: string | null | undefined): string => {
 
 /** An option's labour hours as the card counts them: its priced labour
     lines', and the duct contingency's. */
-const hoursIn = (lines: QuoteLine[], option: number, contingencyHours: number) =>
-  lines.filter((l) => l.optionIndex === option && l.kind === "labour" && !stillUnknown(l)).reduce((n, l) => n + l.qty, 0) + contingencyHours;
+const hoursIn = labourHoursIn;
 
 export function QuoteLinesFace({
   job,

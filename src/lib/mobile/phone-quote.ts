@@ -124,6 +124,12 @@ const askedOf = (e: Thread): PhoneAsked | null => {
 function answerIn(e: Thread, asked: ReadonlyMap<number, PhoneAsked>): { to: PhoneAsked; text: string } | null {
   const text = String(e.body.text ?? "").trim();
   if (typeof e.body.answered === "number") return { to: asked.get(e.body.answered) ?? { event: e.body.answered, question: String(e.body.question ?? ""), answers: [] }, text };
+  /* AN ANSWER TAPPED WHILE SHE WORKS (bug 173, Isaac, 2 December 2026, on 3607: "I tapped answer and question stayed, but
+     it said answered in red text"): it waits as a message carrying its tap (session store's queueTap) until she's free,
+     and it's that question's answer from the moment it's tapped, so the question isn't asked again meanwhile, where a
+     second tap was refused as "That question has been answered." */
+  const tap = e.body.tap as { event?: unknown } | undefined;
+  if (tap && typeof tap.event === "number") return { to: asked.get(tap.event) ?? { event: tap.event, question: String(e.body.question ?? ""), answers: [] }, text };
   for (const a of asked.values()) if (text.startsWith(`${a.question} `)) return { to: a, text: text.slice(a.question.length).trim() };
   return null;
 }

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { hasMinRole } from "@/lib/roles";
 import { getDbRole } from "@/lib/permissions-server";
-import { sectionsFor } from "@/lib/settings/sections";
+import { firstSettingsHref } from "@/lib/settings/sections";
 import { settingsViewer } from "@/lib/settings/viewer";
 
 /* SETTINGS (it was Admin). One page since 25 October 2026: the six sections
@@ -15,6 +15,5 @@ import { settingsViewer } from "@/lib/settings/viewer";
    Knowledge from the field is the Library's. */
 export default async function AdminPage(): Promise<never> {
   if (!hasMinRole(await getDbRole(), "admin")) redirect("/dashboard");
-  const [first] = sectionsFor(await settingsViewer());
-  redirect(first?.href ?? "/dashboard");
+  redirect(firstSettingsHref(await settingsViewer()) ?? "/dashboard");
 }

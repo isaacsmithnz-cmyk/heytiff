@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useContext, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Icon } from "./icon";
 import { Chevron } from "../logo";
@@ -20,6 +20,7 @@ import { Initials } from "@/components/parts/initials";
 import { Menu, type MenuItem } from "@/components/parts/menu";
 import type { Role } from "@/lib/roles-shared";
 import type { Capability } from "@/lib/permissions";
+import { firstSettingsHref, settingsViewerOf } from "@/lib/settings/sections";
 
 export type ShellUser = {
   name: string;
@@ -83,10 +84,36 @@ export function Sidebar({ user, newJob = false, pins = [] }: { user: ShellUser; 
    numbers there"); what waits is on Home itself. */
 function PlaceRow({ place, on }: { place: Place; on: boolean }) {
   return (
-    <Link href={place.href} className={`fr-row${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
+    <WarmLink href={place.href} className={`fr-row${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
       <Icon name={place.icon} size={18} />
       <span className="fr-lbl">{place.label}</span>
-    </Link>
+    </WarmLink>
+  );
+}
+
+/* THE SCREEN IS FETCHED WHILE THE POINTER RESTS ON ITS ROW (Isaac,
+   2 December 2026: "check how to improve loading between web screens").
+   A row in view fetches only the frame and Tiff's mark (dashboard/loading),
+   so a click waited for the whole screen to be drawn on the server. Resting
+   on a row now fetches the whole screen, so the click shows it at once, and
+   wakes a sleeping server before the click rather than after. Only the row
+   under the pointer: leaving it goes back to the frame alone, so a save,
+   which has every link in view fetched again, never redraws every screen. */
+function WarmLink({ onMouseEnter, onMouseLeave, ...props }: ComponentProps<typeof Link>) {
+  const [warm, setWarm] = useState(false);
+  return (
+    <Link
+      {...props}
+      prefetch={warm ? true : null}
+      onMouseEnter={(e) => {
+        setWarm(true);
+        onMouseEnter?.(e);
+      }}
+      onMouseLeave={(e) => {
+        setWarm(false);
+        onMouseLeave?.(e);
+      }}
+    />
   );
 }
 
@@ -169,9 +196,9 @@ function RecordRow({ record: rec, name, sub, pathname }: { record: RecordRef; na
     const href = jobPageHref(rec.id);
     const on = pathname === href;
     return (
-      <Link href={href} className={`fr-row fr-rec${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
+      <WarmLink href={href} className={`fr-row fr-rec${on ? " on" : ""}`} aria-current={on ? "page" : undefined}>
         {body}
-      </Link>
+      </WarmLink>
     );
   }
   return (
@@ -225,7 +252,12 @@ function YourName({ user, viewer }: YourNameProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const yours = placesFor(YOURS, viewer);
+  /* Settings opens on the first section this viewer holds, straight
+     there: its own address only sends you on, a second trip to the server */
+  const settingsHref = firstSettingsHref(settingsViewerOf(viewer.role, viewer.caps));
+  const yours = placesFor(YOURS, viewer).map((p) =>
+    p.key === "settings" && settingsHref ? { ...p, href: settingsHref } : p,
+  );
   const items: MenuItem[] = [
     ...yours.map((p) => ({ key: p.key, label: p.label, lead: <Icon name={p.icon} size={16} /> })),
     { key: "signout", label: "Sign out", lead: <Icon name="logout" size={16} /> },

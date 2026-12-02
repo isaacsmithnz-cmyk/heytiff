@@ -532,7 +532,13 @@ export function TiffPanel({
   /* the design's questions first: what's on the quote follows from them */
   const joinKey = new Map(joins.map((j) => [joinAskId(j.id), j.id]));
   const asks: Ask[] = [
-    ...(onJoin ? joins.map((j) => ({ id: joinAskId(j.id), question: j.question, topic: j.topic, put: j.put, answers: j.answers, deltas: j.deltas, done: mine[joinAskId(j.id)] ?? null })) : []),
+    /* the design's questions are answered by their answers alone: Tiff can't
+       change the design, so typed words never settle one, and one is ticked
+       only while its answer is on its way. Once the server has answered,
+       it's gone or it's still open, never ticked while the server still asks
+       it (3581, 2 December 2026: "Take them out of the design" typed to it,
+       ticked here, and "Settle 1 question" with nothing left to settle) */
+    ...(onJoin ? joins.map((j) => ({ id: joinAskId(j.id), question: j.question, topic: j.topic, put: j.put, answers: j.answers, deltas: j.deltas, done: mine[joinAskId(j.id)] ?? null, fixed: true as const })) : []),
     ...herAsks,
   ];
   /* the one you're on: the first still open you haven't skipped, or the
@@ -557,15 +563,21 @@ export function TiffPanel({
   const pick = (a: Ask, index: number) => {
     const label = a.answers[index]?.label ?? "";
     /* a change goes to her: she changes the quote for it */
-    if (a.done) return void toTiff(a, label, false);
+    if (a.done) return a.fixed ? undefined : void toTiff(a, label, false);
     setMine((m) => ({ ...m, [a.id]: { label, typed: false } }));
     const key = joinKey.get(a.id);
-    void (key && onJoin ? onJoin(key, index) : answer(a.id, index)).then((ok) => {
-      if (!ok)
-        setMine((m) => Object.fromEntries(Object.entries(m).filter(([k]) => Number(k) !== a.id)));
+    const unmark = () => setMine((m) => Object.fromEntries(Object.entries(m).filter(([k]) => Number(k) !== a.id)));
+    if (key && onJoin) {
+      /* the join read again comes back with the answer: what it says stands */
+      void onJoin(key, index).then(unmark);
+      return;
+    }
+    void answer(a.id, index).then((ok) => {
+      if (!ok) unmark();
     });
   };
   const own = (a: Ask) => {
+    if (a.fixed) return;
     const words = (drafts[a.id] ?? "").trim();
     if (words) void toTiff(a, words, true);
   };

@@ -32,6 +32,8 @@ export type Ask = {
   done: { label: string; typed: boolean } | null;
   /** one of the job's asks on its To ask, by its id (join 3): answered here, it's answered there */
   jobAsk?: string;
+  /** answered by its answers alone, never your own words (the design's questions) */
+  fixed?: true;
 };
 
 /** A price difference as an answer shows it: nothing for none. */
@@ -219,7 +221,7 @@ function cardFor(a: Ask, p: Acts, large: boolean) {
       draft={p.drafts[a.id] ?? ""}
       onDraft={(w) => p.onDraft(a.id, w)}
       onPick={(i) => p.onPick(a, i)}
-      onOwn={() => p.onOwn(a)}
+      onOwn={a.fixed ? undefined : () => p.onOwn(a)}
       onLeave={a.done ? () => p.onChange(null) : undefined}
       large={large}
     />

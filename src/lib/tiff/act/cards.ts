@@ -10,7 +10,7 @@
    what the write did, never from her. */
 
 import { fmtAuWeekdayDayMonth } from "@/lib/au-dates";
-import type { Action, ActionKind } from "@/lib/tiff/action-evals/grade";
+import { ACTION_KINDS, type Action, type ActionKind } from "@/lib/tiff/action-evals/grade";
 
 export type CardJob = { uuid: string; number: string | null; client: string | null; address: string | null };
 export type CardPerson = { id: string; name: string };
@@ -47,9 +47,20 @@ export type Card = {
   notes: string[];
   /** The card from an earlier turn this one changes. */
   replaces?: string;
+  /** A new job's open jobs at the same site, any one of which can be used instead. */
+  useInstead?: (CardJob & { status: string | null })[];
 };
 
-export type PickOption = { uuid: string; number: string | null; label: string };
+export type PickOption = {
+  uuid: string;
+  number: string | null;
+  label: string;
+  /** Drawn apart on the phone's list: the client, the site and the stage. */
+  client?: string | null;
+  address?: string | null;
+  status?: string | null;
+  work?: string | null;
+};
 
 /** A short list to pick from, when it isn't clear which job. */
 export type Pick = {
@@ -127,4 +138,80 @@ export function claimsDoing(words: string): boolean {
   return words
     .split(/(?<=[.!?])\s+/)
     .some((s) => !s.trim().endsWith("?") && DOING.test(s) && !/\b(can'?t|couldn'?t|won'?t|not|nothing|haven'?t|didn'?t|isn'?t)\b/i.test(s));
+}
+
+/* ── a card back from the phone ─────────────────────────────────────────
+   Approve sends the card it shows, as the person may have changed it. It is
+   read here as anything a caller could send: every field shaped and capped,
+   and what it names (the job, the people) looked up again in the business
+   before anything is written. */
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const UUID_RE = /^[0-9a-f-]{8,80}$/i;
+const txt = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const opt = <K extends string, V>(k: K, v: V | "" | undefined | null): Partial<Record<K, V>> => (v === "" || v == null ? {} : ({ [k]: v } as Record<K, V>));
+
+export function cardFrom(raw: unknown): Card | null {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const kind = r.kind;
+  if (!(ACTION_KINDS as readonly unknown[]).includes(kind)) return null;
+  const j = (r.job && typeof r.job === "object" ? r.job : null) as Record<string, unknown> | null;
+  const job: CardJob | undefined =
+    j && UUID_RE.test(txt(j.uuid, 80)) ? { uuid: txt(j.uuid, 80), number: txt(j.number, 20) || null, client: txt(j.client, 200) || null, address: txt(j.address, 300) || null } : undefined;
+  const people = Array.isArray(r.people)
+    ? r.people
+        .slice(0, 8)
+        .map((p) => (p && typeof p === "object" ? (p as Record<string, unknown>) : {}))
+        .filter((p) => UUID_RE.test(txt(p.id, 80)))
+        .map((p) => ({ id: txt(p.id, 80), name: txt(p.name, 120) }))
+    : [];
+  const day = txt(r.day, 10);
+  const start = txt(r.start, 5);
+  const minutes = typeof r.minutes === "number" && r.minutes > 0 && r.minutes <= 24 * 60 ? Math.round(r.minutes) : undefined;
+  const items = Array.isArray(r.items)
+    ? r.items.slice(0, 20).flatMap((i): UsedItem[] => {
+        const o = (i && typeof i === "object" ? i : {}) as Record<string, unknown>;
+        const what = txt(o.what, 200);
+        const qty = typeof o.qty === "number" && o.qty > 0 ? o.qty : 0;
+        return what && qty ? [{ what, qty, unit: txt(o.unit, 20) }] : [];
+      })
+    : [];
+  const c = (r.contact && typeof r.contact === "object" ? r.contact : null) as Record<string, unknown> | null;
+  const ex = (r.existingClient && typeof r.existingClient === "object" ? r.existingClient : null) as Record<string, unknown> | null;
+  if (day && !DAY_RE.test(day)) return null;
+  if (start && !TIME_RE.test(start)) return null;
+  const untilDay = txt(r.untilDay, 10);
+  const fromDay = txt(r.fromDay, 10);
+  const fromStart = txt(r.fromStart, 5);
+  return {
+    id: txt(r.id, 20) || "c1",
+    kind: kind as ActionKind,
+    ...opt("job", job),
+    ...(people.length ? { people } : {}),
+    ...opt("day", day),
+    ...opt("start", start),
+    ...opt("minutes", minutes),
+    ...opt("untilDay", DAY_RE.test(untilDay) ? untilDay : ""),
+    ...opt("fromDay", DAY_RE.test(fromDay) ? fromDay : ""),
+    ...opt("fromStart", TIME_RE.test(fromStart) ? fromStart : ""),
+    ...opt("text", txt(r.text, 4000)),
+    ...opt("client", txt(r.client, 200)),
+    ...opt("address", txt(r.address, 300)),
+    ...(ex && UUID_RE.test(txt(ex.uuid, 80)) ? { existingClient: { uuid: txt(ex.uuid, 80), name: txt(ex.name, 200) } } : {}),
+    ...opt("status", txt(r.status, 40)),
+    ...(Array.isArray(r.useInstead)
+      ? {
+          useInstead: r.useInstead.slice(0, 4).flatMap((u) => {
+            const o = (u && typeof u === "object" ? u : {}) as Record<string, unknown>;
+            return UUID_RE.test(txt(o.uuid, 80)) ? [{ uuid: txt(o.uuid, 80), number: txt(o.number, 20) || null, client: txt(o.client, 200) || null, address: txt(o.address, 300) || null, status: txt(o.status, 40) || null }] : [];
+          }),
+        }
+      : {}),
+    ...(items.length ? { items } : {}),
+    ...(c && txt(c.name, 120)
+      ? { contact: { name: txt(c.name, 120), ...opt("phone", txt(c.phone, 40)), ...opt("email", txt(c.email, 200)), ...opt("role", txt(c.role, 60)) } }
+      : {}),
+    notes: [],
+  };
 }

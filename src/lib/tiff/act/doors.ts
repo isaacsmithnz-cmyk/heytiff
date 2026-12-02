@@ -19,6 +19,8 @@ import { fullNameOf } from "@/lib/staff/name";
 import { aliasesByStaff } from "@/lib/staff/aliases-query";
 import type { BookCompany, BookJob } from "./find-job";
 import type { TeamMember } from "./people";
+import type { DayBooking } from "./tools";
+import { sm8StaffOfCard } from "@/lib/workboard/note-move-read";
 
 const PAGE = 1000;
 const MOST = 20_000;
@@ -85,4 +87,30 @@ export async function teamOf(orgId: string): Promise<TeamMember[]> {
       active: !/inactive|left|terminated|archived/i.test(`${s.status ?? ""} ${s.employment_type ?? ""}`),
     }))
     .filter((m) => m.name);
+}
+
+/** A person's bookings on one day, from the ServiceM8 mirror, with each job's number. */
+export async function bookingsOn(orgId: string, staffId: string, day: string): Promise<DayBooking[]> {
+  const staffUuid = await sm8StaffOfCard(orgId, staffId);
+  if (!staffUuid) return [];
+  const { data, error } = await supabaseAdmin
+    .from("sm8_job_activities")
+    .select("job_uuid, start_date, end_date")
+    .eq("org_id", orgId)
+    .eq("active", 1)
+    .eq("activity_was_scheduled", 1)
+    .in("staff_uuid", [...new Set([staffUuid, staffUuid.toLowerCase(), staffUuid.toUpperCase()])])
+    .gte("start_date", `${day} 00:00:00`)
+    .lte("start_date", `${day} 23:59:59`)
+    .limit(30);
+  if (error || !data?.length) return [];
+  const rows = data as { job_uuid: string | null; start_date: string | null; end_date: string | null }[];
+  const uuids = [...new Set(rows.map((r) => r.job_uuid).filter((u): u is string => !!u))];
+  const { data: jobs } = await supabaseAdmin.from("sm8_jobs").select("uuid, generated_job_id").eq("org_id", orgId).in("uuid", uuids);
+  const number = new Map(((jobs ?? []) as { uuid: string; generated_job_id: string | null }[]).map((j) => [j.uuid.toLowerCase(), j.generated_job_id]));
+  return rows.flatMap((r) =>
+    r.start_date && r.end_date && r.end_date.slice(0, 10) === day
+      ? [{ job: number.get((r.job_uuid ?? "").toLowerCase()) ?? null, start: r.start_date.slice(11, 16), end: r.end_date.slice(11, 16) }]
+      : [],
+  );
 }

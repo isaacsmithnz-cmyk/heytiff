@@ -8,6 +8,7 @@ import { Tray } from "@/components/parts/tabs";
 import { SearchField } from "@/components/parts/search-field";
 import { Chooser } from "@/components/parts/chooser";
 import { Initials } from "@/components/parts/initials";
+import { Menu } from "@/components/parts/menu";
 import { Dot, StateWord } from "@/components/parts/state";
 import { Fade } from "@/components/parts/fade";
 import { Icon } from "@/components/shell/icon";
@@ -1427,19 +1428,47 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
 /* ── the Day's columns and the Week's rows ── */
 
 /** Who a column or a row is: a person's name, a door to their regular days
-    off where there is one; or, for people whose board is the same, a person
-    and how many, with each one's initials (Isaac, 29 November 2026: "6 with
-    person symbol the initils under", "initials in circles"). */
-function Who({ group, door }: { group: BoardGroup; door?: () => void }) {
+    off where there is one; or, for people whose board is the same, the first
+    of them and how many more, the people symbol opening the list of them
+    (Isaac, 2 December 2026: "if there are groups, it will show Alex + 2ppl
+    symbol", then "remove initial, just clicking the 5ppl symbol shows
+    dropdown"); each name there opens their regular days off. */
+function Who({ group, doorOf }: { group: BoardGroup; doorOf: (row: PersonRow) => (() => void) | undefined }) {
   const row = group.rows[0];
+  const [open, setOpen] = useState(false);
+  const plus = useRef<HTMLButtonElement>(null);
   if (group.rows.length > 1) {
     return (
-      <span className="sc-cteam" role="img" aria-label={`${group.rows.length} people: ${firstNames(group.rows.map((r) => r.name))}`}>
-        <Icon name="user" size={16} />
-        <b>{group.rows.length}</b>
+      <span className="sc-cteam">
+        <Fade className="sc-cname">{shortName(row.name)}</Fade>
+        <button
+          ref={plus}
+          type="button"
+          className="sc-cplus"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`${group.rows.length} people: ${firstNames(group.rows.map((r) => r.name))}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Icon name="users" size={16} />
+          <b>+{group.rows.length - 1}</b>
+        </button>
+        <Menu
+          open={open}
+          anchor={plus}
+          label="Who's on it"
+          onClose={() => setOpen(false)}
+          items={group.rows.map((r) => ({ key: r.staffUuid, label: r.name }))}
+          onSelect={(key) => {
+            setOpen(false);
+            const r = group.rows.find((x) => x.staffUuid === key);
+            if (r) doorOf(r)?.();
+          }}
+        />
       </span>
     );
   }
+  const door = doorOf(row);
   return door ? (
     <button type="button" className="sc-cname sc-cnameb" onClick={door} aria-label={`${row.name}, regular days off`}>
       <Fade>{shortName(row.name)}</Fade>
@@ -1447,17 +1476,6 @@ function Who({ group, door }: { group: BoardGroup; door?: () => void }) {
   ) : (
     <Fade className="sc-cname">{shortName(row.name)}</Fade>
   );
-}
-
-/** A team's people, as their initials on discs. The team's name says who they are. */
-function Faces({ group }: { group: BoardGroup }) {
-  return group.rows.length > 1 ? (
-    <span className="sc-cfaces">
-      {group.rows.map((r) => (
-        <Initials key={r.staffUuid} name={r.name} size={24} beside />
-      ))}
-    </span>
-  ) : null;
 }
 
 /** What was let go on the board, there as the booking it makes while ServiceM8 is told. */
@@ -1609,13 +1627,12 @@ function DayCols({ board, cols, held, at, pending, setAt, dropOn, onSpot, spot, 
         <div className="sc-chead">
           <div className="sc-cgut" />
           {laid.map(({ group, d, clash, units: u }) => {
-            const row = group.rows[0];
             const line = weekend ? (d.away.find((x) => x.whole)?.word ?? "") : dayLine(d);
             return (
               /* the head and its column share the width the same way, so one sits over the other */
               <div key={group.key} className="sc-chd" style={{ flexGrow: u, minWidth: u * COL_MIN }}>
                 <div className="sc-chdin">
-                  <Who group={group} door={group.rows.length === 1 ? nameDoor(row) : undefined} />
+                  <Who group={group} doorOf={nameDoor} />
                   {/* state is a word in its colour (rule 17): two at once needs a look, free time is good */}
                   <span className="sc-cline">
                     {clash.size > 0 ? (
@@ -1626,7 +1643,6 @@ function DayCols({ board, cols, held, at, pending, setAt, dropOn, onSpot, spot, 
                       <em>{line}</em>
                     ) : null}
                   </span>
-                  <Faces group={group} />
                 </div>
               </div>
             );
@@ -1848,8 +1864,7 @@ function WeekRows({ board, cols, held, at, pending, setAt, dropOn, onSpot, nameD
           return (
             <div key={group.key} className={`sc-wrow${dim ? " sc-dim" : ""}${hot ? " sc-hot" : ""}`}>
               <div className="sc-wwho">
-                <Who group={group} door={group.rows.length === 1 ? nameDoor(row) : undefined} />
-                <Faces group={group} />
+                <Who group={group} doorOf={nameDoor} />
               </div>
               <div className="sc-cells">
                 {days.map((d, i) => (
@@ -2469,10 +2484,10 @@ function JobsPanel({
         <Tray
           ariaLabel="Which jobs"
           options={[
-            /* how many are waiting for a day, said on their own tab */
-            { value: "book", label: waiting === null ? "To book" : `To book ${waiting}` },
-            { value: "recent", label: "Recent" },
+            /* All, then Recent, then To book (Isaac, 2 December 2026: "it should say all first, the recent then to book"); how many are waiting for a day, said on their own tab */
             { value: "all", label: "All" },
+            { value: "recent", label: "Recent" },
+            { value: "book", label: waiting === null ? "To book" : `To book ${waiting}` },
           ]}
           value={tab}
           onChange={setTab}

@@ -48,3 +48,14 @@ describe("the panel's words", () => {
     expect(jobs[0].words).toBe("4101 example holdings install");
   });
 });
+
+describe("To book, tidied (Isaac, 2 December 2026)", () => {
+  it("waits only from 21 October 2026 on; older or undated jobs are under All, not To book", () => {
+    const jobs = panelJobsOf({
+      rows: [row({ key: "sm8:new", on: "2026-11-02" }), row({ key: "sm8:edge", on: "2026-10-21" }), row({ key: "sm8:old", on: "2026-10-20" }), row({ key: "sm8:none", on: null })],
+      addresses: {},
+    });
+    expect(jobs.filter((j) => j.toBook).map((j) => j.uuid)).toEqual(["new", "edge"]);
+    expect(jobs.map((j) => j.uuid)).toEqual(["new", "edge", "old", "none"]);
+  });
+});

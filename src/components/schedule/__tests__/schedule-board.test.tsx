@@ -403,13 +403,19 @@ describe("the Day as a calendar", () => {
       addresses: { "j-3517": "8 Dolor Ave" },
     }) as unknown as SchedulePayload;
 
-  it("gives the people on the same job for the same hours one column, headed by how many, with the booking drawn once", async () => {
+  /* Isaac, 2 December 2026: "Alex + 2ppl symbol", then "remove initial, just clicking the 5ppl symbol shows dropdown" */
+  it("gives the people on the same job for the same hours one column, headed by the first and how many more, the symbol listing them", async () => {
     render(<ScheduleBoard data={page({ payloads: [team()] })} />);
     expect(document.querySelectorAll(".sc-col")).toHaveLength(2);
-    const head = screen.getByRole("img", { name: "2 people: Ann and Bob" });
-    expect(head).toHaveTextContent("2");
-    expect(head.parentElement!.querySelectorAll(".pt-initials")).toHaveLength(2);
-    expect(head.parentElement).toHaveTextContent("Free from 2 pm");
+    const plus = screen.getByRole("button", { name: "2 people: Ann and Bob" });
+    expect(plus).toHaveTextContent("+1");
+    const head = plus.closest(".sc-chdin") as HTMLElement;
+    expect(head).toHaveTextContent("Ann F");
+    expect(head.querySelectorAll(".pt-initials")).toHaveLength(0);
+    expect(head).toHaveTextContent("Free from 2 pm");
+    await userEvent.click(plus);
+    const list = screen.getByRole("menu", { name: "Who's on it" });
+    expect(within(list).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([expect.stringContaining("Ann"), expect.stringContaining("Bob")]);
     expect(screen.getAllByRole("button", { name: /^3517 Fake Homes/ })).toHaveLength(1);
     /* Cal has nothing on: a column of his own that says Free */
     expect(screen.getByText("Cal F")).toBeInTheDocument();

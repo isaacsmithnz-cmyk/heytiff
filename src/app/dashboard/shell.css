@@ -8310,8 +8310,21 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-cnameb:hover { text-decoration:underline; text-underline-offset:3px; }
 .fg .sc-cnameb:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
 .fg .sc-cteam { display:inline-flex; align-items:center; gap:4px; min-height:20px; font-size:14px; line-height:20px; color:var(--ink); }
-.fg .sc-cteam b { font-weight:600; font-variant-numeric:tabular-nums; }
-.fg .sc-cfaces { display:flex; flex-wrap:wrap; gap:2px; min-width:0; }
+.fg .sc-cteam { max-width:100%; }
+.fg .sc-cplus { all:unset; box-sizing:border-box; flex:none; display:inline-flex; align-items:center; gap:2px; padding:0 4px; border-radius:var(--r-control); color:var(--q); cursor:pointer; }
+.fg .sc-cplus:hover, .fg .sc-cplus[aria-expanded="true"] { background:var(--hov); color:var(--ink); }
+.fg .sc-cplus:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+.fg .sc-cplus b { font-weight:600; font-variant-numeric:tabular-nums; }
+/* A SCROLLBAR ALWAYS SEEN (Isaac, 2 December 2026: "add horizontal scroll
+   bar for smaller screens"): the outlet's clear scrollbar colour is
+   inherited, and a Mac hides an overlay bar until it moves; set back to auto,
+   the calendar's own drawn bar shows, so a narrow screen scrolls across to
+   everyone */
+.fg .sc-cal { scrollbar-width:auto; scrollbar-color:auto; }
+.fg .sc-cal::-webkit-scrollbar { width:12px; height:12px; background:var(--paper); }
+.fg .sc-cal::-webkit-scrollbar-thumb { background:rgba(120,128,150,.45); border:3px solid var(--paper); border-radius:999px; }
+.fg .sc-cal::-webkit-scrollbar-thumb:hover { background:rgba(120,128,150,.7); }
+.fg .sc-cal::-webkit-scrollbar-corner { background:var(--paper); }
 .fg .sc-cline em, .fg .sc-wwho em, .fg .sc-wd em { font-style:normal; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
 .fg .sc-cline .pt-state, .fg .sc-wd .pt-state, .fg .sc-cell .pt-state { font-size:12px; line-height:16px; white-space:nowrap; }
 .fg .sc-cline .pt-dot, .fg .sc-wd .pt-dot, .fg .sc-cell .pt-dot, .fg .sc-bkst .pt-dot { display:none; }
@@ -8331,7 +8344,6 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 /* a person's line may run a few pixels into the gap before the next column
    (the list down the right narrows them): "Free from 1:30 pm" is said whole */
 .fg .sc-cline { display:flex; min-width:0; min-height:16px; white-space:nowrap; }
-.fg .sc-chdin .sc-cfaces { margin-top:2px; }
 .fg .sc-cbody { flex:1 0 auto; display:flex; align-items:flex-start; padding:8px 0 16px; }
 .fg .sc-chours span { position:absolute; right:8px; transform:translateY(-50%); font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
 .fg .sc-ccols { position:relative; flex:1 1 auto; min-width:0; display:flex; }

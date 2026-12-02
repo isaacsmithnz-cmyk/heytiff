@@ -1,4 +1,5 @@
 import { actAsPhoneUser, ok, requireMobile } from "@/lib/mobile/auth";
+import { sm8PressFromMobile } from "@/lib/integrations/sm8-press";
 import { approveCard, approvalKey, undoApproved } from "@/lib/tiff/act/approve";
 import { cardFrom } from "@/lib/tiff/act/cards";
 import { isActUser } from "@/lib/tiff/act/switch";
@@ -23,12 +24,13 @@ export async function POST(request: Request) {
   if (!isActUser(ctx.userId)) return no(404, "Not found.");
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const who = { orgId: ctx.orgId, userId: ctx.userId };
+  const press = await sm8PressFromMobile(ctx);
 
   if (body?.do === "approve") {
     const card = cardFrom(body.card);
     if (!card) return no(400, "That card couldn't be read.");
     const key = typeof body.key === "string" && /^[\w-]{8,80}$/.test(body.key) ? body.key : approvalKey(card);
-    const done = await actAsPhoneUser(ctx, () => approveCard(card, who, key)).catch((e: unknown) => {
+    const done = await actAsPhoneUser(ctx, () => approveCard(card, who, press, key)).catch((e: unknown) => {
       console.error("[tiff-act] approve", e);
       return { ok: false as const, error: "Something went wrong part way. Check the job before trying again." };
     });
@@ -41,7 +43,7 @@ export async function POST(request: Request) {
   }
 
   if (body?.do === "undo") {
-    const done = await actAsPhoneUser(ctx, () => undoApproved(body.undo, who)).catch((e: unknown) => {
+    const done = await actAsPhoneUser(ctx, () => undoApproved(body.undo, who, press)).catch((e: unknown) => {
       console.error("[tiff-act] undo", e);
       return { ok: false as const, error: "It couldn't be undone just now." };
     });

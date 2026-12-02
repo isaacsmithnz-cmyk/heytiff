@@ -4,7 +4,7 @@ import { supabaseAdmin } from "@/lib/supabase-server";
 import { can, getDbRole } from "@/lib/permissions-server";
 import type { Capability } from "@/lib/permissions";
 import type { MobileCtx } from "@/lib/mobile/auth";
-import { sm8PressFromSession } from "@/lib/integrations/sm8-press";
+import type { Sm8Press } from "@/lib/integrations/sm8-press";
 import { getSm8Timezone } from "@/lib/workboard/query";
 import { todayInZone } from "@/lib/workboard/dates";
 import { staffIdFor } from "@/lib/workboard/projects-query";
@@ -79,8 +79,9 @@ async function scheduleCtx(r: Who): Promise<MobileCtx> {
   return { userId: r.userId, orgId: r.orgId, role, caps: new Set<Capability>(["workboard", ...(manage ? (["workboard_manage"] as const) : [])]), orgIds: [r.orgId] };
 }
 
-async function runOf(who: Who): Promise<Run> {
-  const [staffId, tz, press] = await Promise.all([staffIdFor(who.orgId, who.userId), getSm8Timezone(who.orgId), sm8PressFromSession()]);
+/** `press`: the person's ServiceM8 press, minted by the route that checked them (the phone's, from its token). */
+async function runOf(who: Who, press: Sm8Press | null): Promise<Run> {
+  const [staffId, tz] = await Promise.all([staffIdFor(who.orgId, who.userId), getSm8Timezone(who.orgId)]);
   const zone = tz ?? "Australia/Sydney";
   return { ...who, staffId, tz: zone, today: todayInZone(zone), skill: { orgId: who.orgId, userId: who.userId, staffId, press } };
 }
@@ -102,11 +103,11 @@ async function checked(c: Card, orgId: string): Promise<string | null> {
 const NEEDS_JOB = new Set(["book", "move", "cancel", "note", "status", "used", "time", "contact", "site_info"]);
 
 /** Approve one card: write it, say what was written, hand back its Undo. */
-export async function approveCard(c: Card, who: Who, key: string): Promise<Approved> {
+export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key: string): Promise<Approved> {
   if (NEEDS_JOB.has(c.kind) && !c.job) return no("That card has no job on it.");
   const bad = await checked(c, who.orgId);
   if (bad) return no(bad);
-  const r = await runOf(who);
+  const r = await runOf(who, press);
   const signed = (u: ActUndo | null) => (u && secret() ? undoToken(u, who, secret()) : null);
   const people = c.people?.length ? c.people : r.staffId ? [{ id: r.staffId, name: "" }] : [];
 
@@ -298,10 +299,10 @@ async function theBooking(c: Card, r: Run): Promise<{ booking: MoveBooking } | {
 }
 
 /** Undo one approval, from the token it handed back. */
-export async function undoApproved(token: unknown, who: Who): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function undoApproved(token: unknown, who: Who, press: Sm8Press | null): Promise<{ ok: true } | { ok: false; error: string }> {
   const u = undoFrom(token, who, secret());
   if (!u) return { ok: false, error: "That can't be undone any more." };
-  const r = await runOf(who);
+  const r = await runOf(who, press);
   switch (u.do) {
     case "book": {
       for (const rowId of Array.isArray(u.rows) ? (u.rows as string[]) : []) {

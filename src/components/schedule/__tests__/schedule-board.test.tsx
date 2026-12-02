@@ -28,11 +28,12 @@ jest.mock("@/components/making/regular-days-off-form", () => ({ RegularDaysOffFo
 const placeScheduleBlock = jest.fn();
 const unplaceScheduleBlock = jest.fn();
 const makeScheduleBlock = jest.fn();
+const removeScheduleBlock = jest.fn();
 jest.mock("@/app/actions/schedule-blocks", () => ({
   makeScheduleBlock: (...a: unknown[]) => makeScheduleBlock(...a),
   placeScheduleBlock: (...a: unknown[]) => placeScheduleBlock(...a),
   unplaceScheduleBlock: (...a: unknown[]) => unplaceScheduleBlock(...a),
-  removeScheduleBlock: jest.fn(),
+  removeScheduleBlock: (...a: unknown[]) => removeScheduleBlock(...a),
 }));
 const moveBookings = jest.fn();
 const undoMoveBookings = jest.fn();
@@ -281,6 +282,49 @@ describe("Block out time", () => {
     await waitFor(() => expect(bookJobIn).toHaveBeenCalledTimes(1));
     expect(bookJobIn.mock.calls[0][0].bookings).toEqual([{ staffUuid: LUKE, day: DAY, start: "14:00", minutes: 120 }]);
     expect(screen.queryByRole("dialog", { name: /^What goes here/ })).toBeNull();
+  });
+
+  /* Isaac, 2 December 2026: "just have it so it works immediatley" */
+  it("a job let go is booked on the board and off the list at once, and the next can go before ServiceM8 answers", async () => {
+    const JOB2: PanelJob = { ...JOB, uuid: "j-3451", number: "3451", client: "TUV Homes", words: "3451 tuv homes" };
+    loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB, JOB2], blocks: [] });
+    readBookInContext.mockResolvedValue({ ok: true, job: { editDate: null }, readAt: "now" });
+    const answers: ((v: { ok: true; rowIds: string[] }) => void)[] = [];
+    bookJobIn.mockImplementation(() => new Promise((r) => answers.push(r)));
+    render(<ScheduleBoard data={page({ payloads: [withLuke()] })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "3450 QRS Build" }));
+    const track = document.querySelector(".sc-col") as HTMLElement;
+    track.getBoundingClientRect = () => ({ left: 0, width: 100, top: 0, height: 660, right: 100, bottom: 660, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.click(track, { clientX: 5, clientY: 66 });
+    expect(track.querySelector(".sc-placed")).toHaveTextContent("QRS Build");
+    expect(screen.queryByRole("button", { name: "3450 QRS Build" })).toBeNull();
+    expect(document.querySelector(".sc-holding")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "3451 TUV Homes" }));
+    fireEvent.click(track, { clientX: 5, clientY: 396 });
+    await waitFor(() => expect(bookJobIn).toHaveBeenCalledTimes(2));
+    expect(track.querySelectorAll(".sc-placed")).toHaveLength(2);
+    answers.forEach((r) => r({ ok: true, rowIds: ["r-1"] }));
+    await waitFor(() => expect(track.querySelectorAll(".sc-placed")).toHaveLength(0));
+  });
+
+  /* Isaac, 2 December 2026: "no way to delete time block card either" */
+  it("a time block in the list has Delete, said with Undo, which makes it again", async () => {
+    loadSchedulePanel.mockResolvedValue({ ok: true, jobs: [JOB], blocks: [{ id: "b-1", what: "Supplier meeting", where: "Warehouse", minutes: 120 }] });
+    removeScheduleBlock.mockResolvedValue({ ok: true, id: "b-1" });
+    makeScheduleBlock.mockResolvedValue({ ok: true, id: "b-2", note: null });
+    const toast = jest.fn();
+    render(
+      <WindowsContext.Provider value={{ toast } as never}>
+        <ScheduleBoard data={page({ canBlock: true, payloads: [withLuke()] })} />
+      </WindowsContext.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Supplier meeting" }));
+    await waitFor(() => expect(removeScheduleBlock).toHaveBeenCalledWith("b-1"));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    const [text, undo] = toast.mock.calls.at(-1)!;
+    expect(text).toBe("Supplier meeting deleted");
+    undo();
+    await waitFor(() => expect(makeScheduleBlock).toHaveBeenCalledWith({ what: "Supplier meeting", where: "Warehouse", minutes: 120 }));
   });
 
   it("and Time block makes one there: what, where and how long, put on that person at that time", async () => {
@@ -566,8 +610,9 @@ describe("a booking, moved", () => {
     expect(screen.queryByRole("region", { name: "Moving" })).toBeNull();
   });
 
-  /* Isaac, 2 December 2026: "doesnt release when you let go of mouse" */
-  it("let go on a person, it leaves the hand at once and waits where it was put while ServiceM8 takes it", async () => {
+  /* Isaac, 2 December 2026: "doesnt release when you let go of mouse", then
+     "just have it so it works immediatley. the toast will tell you its booked in sm8" */
+  it("let go on a person, it's there at once as the booking, the hand free, and the toast says when ServiceM8 has it", async () => {
     let answer: (v: typeof moved) => void = () => {};
     moveBookings.mockReturnValue(new Promise((r) => (answer = r)));
     const toast = jest.fn();
@@ -578,29 +623,49 @@ describe("a booking, moved", () => {
     );
     await userEvent.click(card());
     await userEvent.click(within(screen.getByRole("dialog", { name: "3517 Fake Homes" })).getByRole("button", { name: "Move" }));
-    const parkedCard = () => within(screen.getByRole("region", { name: "Moving" })).getByRole("button", { name: "Moving, 3517 Fake Homes" });
-    await userEvent.click(parkedCard());
+    await userEvent.click(within(screen.getByRole("region", { name: "Moving" })).getByRole("button", { name: "Moving, 3517 Fake Homes" }));
     const [ann, bob, cal] = cols();
     fireEvent.mouseMove(cal, { clientX: 5, clientY: 396 });
     fireEvent.click(cal, { clientX: 5, clientY: 396 });
     await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
-    /* nothing on the hand, before the answer comes back */
+    /* before ServiceM8 answers: nothing on the hand, Moving empty, and it's on Cal at 1 pm, not on Ann */
     expect(document.querySelector(".sc-heldcard")).toBeNull();
     expect(document.querySelector(".sc-holding")).toBeNull();
-    /* it waits at 1 pm on Cal, wherever the pointer goes next */
+    expect(screen.queryByRole("region", { name: "Moving" })).toBeNull();
+    expect(cal.querySelector(".sc-placed")).toHaveTextContent("1 pm");
+    expect(cal.querySelector(".sc-placed")).toHaveTextContent("Fake Homes");
+    expect(ann.querySelector(".sc-bk")).toBeNull();
+    /* it stays there wherever the pointer goes */
     fireEvent.mouseMove(bob, { clientX: 5, clientY: 100 });
-    expect(bob.querySelector(".sc-land")).toBeNull();
-    expect(cal.querySelector(".sc-land")).toHaveTextContent("1 pm");
-    /* picked again while it's still going in, it goes back rather than stay on the hand */
-    await userEvent.click(parkedCard());
-    expect(document.querySelector(".sc-holding")).not.toBeNull();
-    fireEvent.click(ann, { clientX: 5, clientY: 33 });
-    expect(toast).toHaveBeenCalledWith("Still saving the last one. Try again in a moment.", undefined);
-    expect(document.querySelector(".sc-holding")).toBeNull();
-    expect(moveBookings).toHaveBeenCalledTimes(1);
+    expect(bob.querySelector(".sc-land, .sc-placed")).toBeNull();
+    expect(cal.querySelector(".sc-placed")).not.toBeNull();
+    expect(toast).not.toHaveBeenCalled();
     answer(moved);
-    await waitFor(() => expect(cal.querySelector(".sc-land")).toBeNull());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Cal is on 3517 1:00 to 3:00 now", expect.any(Function)));
+    expect(cal.querySelector(".sc-placed")).toBeNull();
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("refused, it goes back where it was, and the toast says why", async () => {
+    let answer: (v: { ok: false; error: string }) => void = () => {};
+    moveBookings.mockReturnValue(new Promise((r) => (answer = r)));
+    const toast = jest.fn();
+    render(
+      <WindowsContext.Provider value={{ toast } as never}>
+        <ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />
+      </WindowsContext.Provider>,
+    );
+    fireEvent.dragStart(card(), { dataTransfer: transfer() });
+    await waitFor(() => expect(document.querySelector(".sc-heldcard")).not.toBeNull());
+    const [ann, , cal] = cols();
+    fireEvent.click(cal, { clientX: 5, clientY: 396 });
+    await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
+    expect(ann.querySelector(".sc-bk")).toBeNull();
+    expect(cal.querySelector(".sc-placed")).not.toBeNull();
+    answer({ ok: false, error: "ServiceM8 said no." });
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("ServiceM8 said no.", undefined));
+    expect(cal.querySelector(".sc-placed")).toBeNull();
+    expect(card()).not.toHaveClass("sc-bkmoving");
   });
 
   it("parked, it stays under Moving as the day changes, and Put it back leaves it where it was", async () => {

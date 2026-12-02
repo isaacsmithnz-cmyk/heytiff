@@ -8420,6 +8420,8 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 /* where what's held would land: the booking it would make, a dashed edge in the press blue, ticked where it's free */
 .fg .sc-land { z-index:2; overflow:visible; outline:2px dashed var(--press); outline-offset:-1px; pointer-events:none; }
 .fg .sc-land > .sc-tick { position:absolute; top:-8px; right:-8px; }
+/* let go, it is the booking at once while ServiceM8 is told (Isaac, 2 December 2026: "just have it so it works immediatley") */
+.fg .sc-placed { pointer-events:none; }
 /* WHAT A BOOKING DOESN'T SAY, beside it when it's pressed: the one overlay
    shadow (rule 36), the job's number as its page's head draws it */
 .fg .sc-pop { position:absolute; z-index:3; width:320px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:16px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-overlay); cursor:default; }
@@ -8461,7 +8463,7 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-wloff .sc-cn { min-width:0; }
 .fg .sc-wloff .sc-cb { flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; padding:0 8px; overflow:hidden; white-space:nowrap; }
 .fg .sc-wloff .sc-c2, .fg .sc-wloff .sc-c3 b { display:none; }
-.fg .sc-wbar.sc-land { display:flex; align-items:center; }
+.fg .sc-wbar.sc-land, .fg .sc-wbar.sc-placed { display:flex; align-items:center; }
 /* the question when someone is away for some of the days */
 .fg .sc-ask { position:absolute; top:48px; right:16px; z-index:3; width:360px; display:flex; flex-direction:column; gap:12px; padding:16px; border-radius:var(--r-card); background:var(--white); box-shadow:var(--shadow-overlay); }
 .fg .sc-ask p { margin:0; font-size:14px; line-height:20px; color:var(--ink); }
@@ -8495,6 +8497,11 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-job.sc-card:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
 .fg .sc-job.sc-card.sc-picked { background:var(--sel); }
 .fg .sc-job .sc-grip { display:inline-flex; align-self:center; flex:none; margin-right:8px; color:var(--q); }
+/* DELETE ON A TIME BLOCK (Isaac, 2 December 2026: "no way to delete time block card either"): it takes the grip's place under the hand */
+.fg .sc-pile { position:relative; }
+.fg .sc-pile > .sc-pdel { position:absolute; top:50%; right:4px; transform:translateY(-50%); opacity:0; }
+.fg .sc-pile:hover > .sc-pdel, .fg .sc-pile > .sc-pdel:focus-visible { opacity:1; }
+.fg .sc-pile:hover .sc-grip { visibility:hidden; }
 /* a job to book, drawn as the board draws a booking: the band, then the
    client, the kind and the suburb, and what the job is */
 .fg .sc-jobc { display:flex; flex-direction:column; align-items:stretch; box-sizing:border-box; width:100%; margin:0; padding:0; border:0; border-radius:var(--r-button); background:var(--paper); color:var(--ink); font:inherit; text-align:left; overflow:hidden; cursor:grab; }
@@ -8504,6 +8511,8 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
    card at the pointer, placed by the board as the pointer moves, and under
    it, in the press blue, who it's over and when */
 .fg .sc-heldcard { position:absolute; top:0; left:0; z-index:4; width:240px; display:flex; flex-direction:column; border-radius:var(--r-button); background:var(--paper); box-shadow:var(--shadow-overlay); overflow:hidden; pointer-events:none; visibility:hidden; }
+/* let go off the calendar, the card flies home faint, slowing as it lands (Isaac, 2 December 2026) */
+.fg .sc-heldcard.sc-flyback { visibility:visible; transform-origin:0 0; box-shadow:none; }
 .fg .sc-heldto { display:flex; align-items:center; min-height:24px; padding:0 8px; background:var(--press); color:var(--white); font-size:12px; line-height:16px; font-weight:600; white-space:nowrap; }
 /* Schedule, 4 weeks: each weekday's booked hours against the crew's, as a
    word (Room under 85%, Full to 100%, Over past it); a day opens its Day */

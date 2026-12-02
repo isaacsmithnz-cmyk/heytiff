@@ -25,7 +25,7 @@ import { thrownWords } from "@/lib/stale-deploy";
 import type { PanelJob, SchedulePage } from "@/lib/schedule/schedule-page-query";
 import { RegularDaysOffForm } from "@/components/making/regular-days-off-form";
 import { BlockDialog, BlockForm, OffCard, PileCard, carryNoGhost, offWhen } from "@/components/schedule/block-parts";
-import { placeScheduleBlock, removeScheduleBlock, unplaceScheduleBlock } from "@/app/actions/schedule-blocks";
+import { makeScheduleBlock, placeScheduleBlock, removeScheduleBlock, unplaceScheduleBlock } from "@/app/actions/schedule-blocks";
 import { cancelBookings, moveBookings, undoCancelBookings, undoMoveBookings, type BookingMove } from "@/app/actions/schedule-move";
 import type { PileBlock } from "@/lib/schedule/blocks";
 import {
@@ -558,19 +558,27 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   const [held, setHeld] = useState<Held | null>(null);
   /** where the held job would start: a minute on the day, or a day in the week */
   const [at, setAt] = useState<{ staff: string; min: number; day: string } | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  /* LET GO, IT'S DOWN (Isaac, 2 December 2026: "doesnt release when you let
-     go of mouse"): a drop that sends a booking or a block leaves the hand at
-     once and waits where it was put while ServiceM8 takes it, instead of
-     riding the pointer until the answer comes back */
-  const [settling, setSettling] = useState<{ held: Held; at: { staff: string; min: number; day: string } } | null>(null);
+  /* LET GO, IT'S BOOKED (Isaac, 2 December 2026: "doesnt release when you
+     let go of mouse", then "just have it so it works immediatley. the toast
+     will tell you its booked in sm8"): a drop that books, moves or places a
+     block is on the board at once, as the booking it makes, and the hand is
+     free for the next; ServiceM8 is told behind it, the toast says when it
+     has it, and a refusal takes it off again and says why */
+  const [pending, setPending] = useState<Pending[]>([]);
   /** where the last drop (or press) put what was held */
   const dropped = useRef<{ staff: string; min: number; day: string } | null>(null);
-  const putDown = () => {
-    if (held && dropped.current) setSettling({ held, at: dropped.current });
+  const nextPending = useRef(0);
+  /** What's held, onto the board as it's sent; the id takes it off once ServiceM8 answers. */
+  const putDown = (made?: { held: Held; at: { staff: string; min: number; day: string } }) => {
+    const id = ++nextPending.current;
+    const h = made ? made.held : held;
+    const at = made ? made.at : dropped.current;
+    if (h && at) setPending((ps) => [...ps, { id, held: h, at }]);
     setHeld(null);
     setAt(null);
+    return id;
   };
+  const settle = (id: number) => setPending((ps) => ps.filter((p) => p.id !== id));
   const [ask, setAsk] = useState<Ask | null>(null);
   const [who, setWho] = useState<WhoAsk | null>(null);
   const [daysOff, setDaysOff] = useState<{ profile: string; name: string } | null>(null);
@@ -675,12 +683,49 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
      stays where it was, instead of staying on the hand. A drop that lands
      says so (dropOn), and every drag starts unlanded. */
   const landed = useRef(false);
+  /** where the dragged card came from, to fly back to */
+  const origin = useRef<DOMRect | null>(null);
+  /* LET GO, IT FLIES HOME (Isaac, 2 December 2026: "releasing card should
+     fly back to postion as a ghost then slow down as it arrives inplace"):
+     the card in the hand, faint, goes from where it was let go to where it
+     was picked up from, fast then slowing as it gets there */
+  const flyBack = useCallback(() => {
+    const card = cardRef.current;
+    const to = origin.current;
+    const host = card?.parentElement;
+    if (!card || !to || !host || typeof card.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const seen = card.style.visibility === "visible";
+    const from = seen ? card.getBoundingClientRect() : null;
+    const at = pointer.current;
+    if (!from && !at) return;
+    const start = from ? { x: from.left, y: from.top } : { x: at!.x + 16, y: at!.y + 16 };
+    const h = host.getBoundingClientRect();
+    const ghost = card.cloneNode(true) as HTMLElement;
+    ghost.classList.add("sc-flyback");
+    ghost.removeAttribute("style");
+    ghost.style.left = `${to.left - h.left}px`;
+    ghost.style.top = `${to.top - h.top}px`;
+    host.appendChild(ghost);
+    const sx = to.width / Math.max(ghost.offsetWidth, 1);
+    const sy = to.height / Math.max(ghost.offsetHeight, 1);
+    const flight = ghost.animate(
+      [
+        { transform: `translate(${start.x - to.left}px, ${start.y - to.top}px)`, opacity: 0.85 },
+        { transform: `scale(${sx}, ${sy})`, opacity: 0.25 },
+      ],
+      { duration: 520, easing: "cubic-bezier(.16, 1, .3, 1)" },
+    );
+    flight.onfinish = () => ghost.remove();
+    flight.oncancel = () => ghost.remove();
+  }, []);
   useEffect(() => {
-    const began = () => {
+    const began = (e: globalThis.DragEvent) => {
       landed.current = false;
+      origin.current = e.target instanceof Element ? e.target.getBoundingClientRect() : null;
     };
     const ended = () => {
       if (landed.current) return;
+      flyBack();
       /* after the pick a drag queues as it starts, however short the drag */
       window.setTimeout(() => {
         setHeld(null);
@@ -695,7 +740,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       document.removeEventListener("dragstart", began);
       document.removeEventListener("dragend", ended);
     };
-  }, []);
+  }, [flyBack]);
   const setCard = useCallback(
     (el: HTMLDivElement | null) => {
       cardRef.current = el;
@@ -799,12 +844,10 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   /** Cancel booking: off at once for everyone on it, said with Undo. */
   const cancelBooking = (group: BoardGroup, blk: DayBlock, day: string) => {
     const acts = actsOf(group, blk, day);
-    if (acts.length === 0 || busy) return;
+    if (acts.length === 0) return;
     const who = firstNames(group.rows.filter((r) => acts.some((x) => x.staffUuid.toLowerCase() === r.staffUuid.toLowerCase())).map((r) => r.name));
-    setBusy(group.key);
     void cancelBookings({ activities: acts.map((x) => x.activity) })
       .then((r) => {
-        setBusy(null);
         if (!r.ok) {
           toast({ text: r.error });
           router.refresh();
@@ -829,20 +872,17 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
         router.refresh();
       })
       .catch((e) => {
-        setBusy(null);
         toast({ text: thrownWords(e, "That didn't come off. Try again.") });
       });
   };
   const stamp = (day: string, min: number) => `${day} ${toHHMM(min)}:00`;
-  const sendMove = (bookings: BookingMove[], lead: string) => {
-    if (bookings.length === 0 || busy) return;
-    setBusy(lead);
+  const sendMove = (bookings: BookingMove[]) => {
+    if (bookings.length === 0) return;
     setWho(null);
-    putDown();
+    const id = putDown();
     void moveBookings({ bookings })
       .then((r) => {
-        setBusy(null);
-        setSettling(null);
+        settle(id);
         if (!r.ok) {
           toast({ text: r.error });
           return;
@@ -863,20 +903,17 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
         });
         /* the parked booking, put down: Moving empties */
         if (parkedKept && bookings.some((b) => parkedKept!.acts.some((x) => x.activity === b.activity))) setParked(null);
-        setHeld(null);
-        setAt(null);
         router.refresh();
       })
       .catch((e) => {
-        setBusy(null);
-        setSettling(null);
+        settle(id);
         toast({ text: thrownWords(e, "That didn't move. Try again.") });
       });
   };
   /** The held booking, put down on a person: at this time on the Day, on this day in the Week. */
   const moveTo = (row: PersonRow, group: BoardGroup, place: { min: number; day: string }) => {
     const m = held?.move;
-    if (!m || !held || busy) return;
+    if (!m || !held) return;
     const team = m.acts.length > 1;
     if (!takesTeam(group, m)) {
       toast({ text: "A team's booking moves in time. Open the job to change who's on it." });
@@ -897,7 +934,6 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
         start: stamp(place.day, start),
         end: stamp(place.day, end),
       })),
-      group.key,
     );
   };
   /** A booking's bottom edge, let go at a new end: longer or shorter, for everyone on it. */
@@ -905,20 +941,18 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     if (end === blk.endMin || !canMove(blk)) return;
     sendMove(
       actsOf(group, blk, day).map((a) => ({ activity: a.activity, start: stamp(day, blk.startMin), end: stamp(day, end) })),
-      group.key,
     );
   };
 
   /** A time block, held or just made, onto a person's day, with Undo. */
   const placeOn = (row: PersonRow, day: string, start: number, made?: PileBlock) => {
     const block = made ?? (held ? held.block : null);
-    if (!block || busy) return;
-    setBusy(row.staffUuid);
-    putDown();
+    if (!block) return;
+    /* made from a spot: on the board at once too */
+    const id = putDown(made ? { held: { job: null, block: made, move: null, minutes: made.minutes, days: 1 }, at: { staff: row.staffUuid, min: start, day } } : undefined);
     void placeScheduleBlock(block.id, { staffUuid: row.staffUuid, day, startMin: start })
       .then((r) => {
-        setBusy(null);
-        setSettling(null);
+        settle(id);
         if (!r.ok) {
           toast({ text: r.error });
           return;
@@ -933,14 +967,11 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
             });
           },
         });
-        setHeld(null);
-        setAt(null);
         router.refresh();
         panel.reload();
       })
       .catch((e) => {
-        setBusy(null);
-        setSettling(null);
+        settle(id);
         toast({ text: thrownWords(e, "That didn't go on. Try again.") });
       });
   };
@@ -964,24 +995,24 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   /** Book a person, or a team's people, on the held job, and say so with Undo. */
   const book = (rows: PersonRow[], slots: Slot[], found?: PanelJob) => {
     const job = found ?? (held ? held.job : null);
-    if (!job || busy || rows.length === 0) return;
+    if (!job || rows.length === 0) return;
     /* picking up and dropping still show who's free; only the booking is off */
     if (!data.canBook) {
       toast({ text: "Booking from here is off for you." });
       return;
     }
     const names = rows.length === 1 ? rows[0].name : firstNames(rows.map((r) => r.name));
-    setBusy(rows[0].staffUuid);
     setAsk(null);
     setWho(null);
-    putDown();
+    const id = putDown(
+      found ? { held: { job: found, block: null, move: null, minutes: slots[0].minutes, days: slots.length }, at: { staff: rows[0].staffUuid, min: slots[0].start, day: slots[0].day } } : undefined,
+    );
     void bookOnce(
       job.uuid,
       rows.map((r) => r.staffUuid),
       slots,
     ).then((r) => {
-      setBusy(null);
-      setSettling(null);
+      settle(id);
       if (!r.ok) {
         toast({ text: r.error });
         return;
@@ -999,8 +1030,6 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
           });
         },
       });
-      setHeld(null);
-      setAt(null);
       router.refresh();
       panel.reload();
     });
@@ -1072,13 +1101,6 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     if (!held) return;
     landed.current = true;
     dropped.current = { staff: group.key, ...place };
-    /* still sending the last one: this one goes back rather than stay on the hand */
-    if (busy) {
-      toast({ text: "Still saving the last one. Try again in a moment." });
-      setHeld(null);
-      setAt(null);
-      return;
-    }
     if (held.move) {
       /* one person's booking onto a team: which of them takes it */
       if (group.rows.length > 1 && held.move.acts.length === 1 && group.key !== held.move.from) {
@@ -1135,16 +1157,32 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       over = fit.kind === "away" ? `${name}, ${fit.word}` : fit.kind === "busy" ? `${name}, ${fitWord(fit, start, start + held.minutes).toLowerCase()}` : `${name}, ${when}`;
     }
   }
-  const removeHeld = () => {
-    const b = held?.block;
-    if (!b) return;
-    setHeld(null);
+  /** A time block in the list, deleted, with Undo to make it again. */
+  const deleteBlock = (b: PileBlock) => {
+    if (held?.block?.id === b.id) setHeld(null);
     void removeScheduleBlock(b.id)
       .then((r) => {
-        toast({ text: r.ok ? `${b.what} taken off` : r.error });
         panel.reload();
+        if (!r.ok) {
+          toast({ text: r.error });
+          return;
+        }
+        toast({
+          text: `${b.what} deleted`,
+          undo: () => {
+            void makeScheduleBlock({ what: b.what, where: b.where ?? "", minutes: b.minutes })
+              .then((u) => {
+                if (!u.ok) toast({ text: u.error });
+                panel.reload();
+              })
+              .catch((e) => toast({ text: thrownWords(e, "That didn't come back. Try again.") }));
+          },
+        });
       })
       .catch((e) => toast({ text: thrownWords(e, "That didn't change. Try again.") }));
+  };
+  const removeHeld = () => {
+    if (held?.block) deleteBlock(held.block);
   };
   return (
     <div className="wrap sc" ref={wrapRef}>
@@ -1246,9 +1284,9 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
           {weeks ? (
             <WeeksGrid data={data} filter={monthFilter} picked={pickedDay} pick={(d) => setPickedDay((p) => (p === d ? null : d))} />
           ) : week ? (
-            <WeekRows board={board} cols={cols} held={held ?? settling?.held ?? null} at={held ? at : (settling?.at ?? null)} busy={busy} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
+            <WeekRows board={board} cols={cols} held={held} at={at} pending={pending} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
           ) : (
-            <DayCols board={board} cols={cols} held={held ?? settling?.held ?? null} at={held ? at : (settling?.at ?? null)} busy={busy} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
+            <DayCols board={board} cols={cols} held={held} at={at} pending={pending} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
           )}
           {ask ? (
             <div className="sc-ask" role="alertdialog" aria-label="Some of those days">
@@ -1326,16 +1364,18 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
              open before a job is dragged and every column stays in reach.
              The wall's display leaves it off. */
           <JobsPanel
-            jobs={panel.jobs}
-            blocks={panel.blocks}
+            /* what was let go leaves the list at once, as it's on the board */
+            jobs={panel.jobs ? panel.jobs.filter((j) => !pending.some((p) => p.held.job?.uuid === j.uuid)) : null}
+            blocks={panel.blocks.filter((x) => !pending.some((p) => p.held.block?.id === x.id))}
             canBook={data.canBook}
             canBlock={data.canBlock}
             held={held}
             pick={pick}
             pickBlock={pickBlock}
             newBlock={() => setBlockForm({ spot: null })}
-            parked={parked}
+            parked={parked && !pending.some((p) => p.held.move?.blk.key === parked.blk.key) ? parked : null}
             pickParked={pickParked}
+            deleteBlock={deleteBlock}
             unpark={unpark}
           />
         ) : null}
@@ -1420,13 +1460,17 @@ function Faces({ group }: { group: BoardGroup }) {
   ) : null;
 }
 
+/** What was let go on the board, there as the booking it makes while ServiceM8 is told. */
+type Pending = { id: number; held: Held; at: { staff: string; min: number; day: string } };
+
 type RowsProps = {
   board: ReturnType<typeof boardOf>;
   /** the board's people, grouped where their days are the same */
   cols: BoardGroup[];
   held: Held | null;
   at: { staff: string; min: number; day: string } | null;
-  busy: string | null;
+  /** what was let go and is being sent: drawn where it was put */
+  pending: Pending[];
   setAt: (a: { staff: string; min: number; day: string } | null) => void;
   dropOn: (group: BoardGroup, place: { min: number; day: string }) => void;
   /** a press on an empty spot, with nothing held: what goes there? */
@@ -1474,9 +1518,10 @@ const GUTTER = 56;
    nothing on, a narrow one that says Free ("unbooked staff should still
    show, just have FREE"). A late booking makes the day longer, not the
    hours shorter: the board scrolls. */
-function DayCols({ board, cols, held, at, busy, setAt, dropOn, onSpot, spot, nameDoor, shut, offDoor, canMove, pickBooking, park, cancel, parked, resize }: RowsProps) {
+function DayCols({ board, cols, held, at, pending, setAt, dropOn, onSpot, spot, nameDoor, shut, offDoor, canMove, pickBooking, park, cancel, parked, resize }: RowsProps) {
   const { stripStart: a, stripEnd: b } = board;
   const day = board.days[0];
+  const gone = movedOff(pending);
   const weekend = isWeekend(day);
   const hours: number[] = [];
   for (let h = a; h <= b; h += 60) hours.push(h);
@@ -1565,7 +1610,7 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, onSpot, spot, nam
           <div className="sc-cgut" />
           {laid.map(({ group, d, clash, units: u }) => {
             const row = group.rows[0];
-            const line = busy === group.key ? "Booking" : weekend ? (d.away.find((x) => x.whole)?.word ?? "") : dayLine(d);
+            const line = weekend ? (d.away.find((x) => x.whole)?.word ?? "") : dayLine(d);
             return (
               /* the head and its column share the width the same way, so one sits over the other */
               <div key={group.key} className="sc-chd" style={{ flexGrow: u, minWidth: u * COL_MIN }}>
@@ -1573,7 +1618,7 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, onSpot, spot, nam
                   <Who group={group} door={group.rows.length === 1 ? nameDoor(row) : undefined} />
                   {/* state is a word in its colour (rule 17): two at once needs a look, free time is good */}
                   <span className="sc-cline">
-                    {clash.size > 0 && busy !== group.key ? (
+                    {clash.size > 0 ? (
                       <StateWord tone="look">Two at once</StateWord>
                     ) : line.startsWith("Free") ? (
                       <StateWord tone="good">{line}</StateWord>
@@ -1669,6 +1714,7 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, onSpot, spot, nam
                     <OffCard key={x.key} away={x} who={row.name} when={offWhen(x)} className="sc-bk sc-bkoff" onOpen={offDoor(row, x, day)} style={place(x)} />
                   ))}
                   {d.blocks.map((blk) => {
+                    if (gone.has(blk.key)) return null;
                     const mine = canMove(blk);
                     return (
                       <DayBooking
@@ -1698,6 +1744,12 @@ function DayCols({ board, cols, held, at, busy, setAt, dropOn, onSpot, spot, nam
                       </span>
                     </div>
                   ) : null}
+                  {pending
+                    .filter((p) => p.at.staff === group.key && p.at.day === day)
+                    .map((p) => {
+                      const from = Math.min(p.at.min, b - p.held.minutes);
+                      return <Landing key={p.id} held={p.held} from={from} free={false} placed style={{ top: px(from - a) + 1, height: Math.max(px(p.held.minutes) - 3, 24), left: 3, right: 3 }} />;
+                    })}
                   {held && fit ? <Landing held={held} from={start} free={fit.kind === "free"} style={{ top: px(start - a) + 1, height: Math.max(px(end - start) - 3, 24), left: 3, right: 3 }} /> : null}
                   {opened && !held ? (
                     <BookingPop
@@ -1752,7 +1804,7 @@ function weekBars(row: PersonRow): { key: string; first: number; last: number; b
    whose whole week is the same share a row, headed as a team is on the
    Day; a day with nothing on says Free, and each day's head counts who's
    free. */
-function WeekRows({ board, cols, held, at, busy, setAt, dropOn, onSpot, nameDoor, shut, offDoor, canMove, pickBooking, parked }: RowsProps) {
+function WeekRows({ board, cols, held, at, pending, setAt, dropOn, onSpot, nameDoor, shut, offDoor, canMove, pickBooking, parked }: RowsProps) {
   const days = board.days;
   const col = at && held ? days.indexOf(at.day) : -1;
   const span = held && col >= 0 ? workingDaysFrom(days[col], held.days) : [];
@@ -1775,6 +1827,7 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, onSpot, nameDoor
         {cols.map((group) => {
           const row = group.rows[0];
           const move = held?.move ?? null;
+          const gone = movedOff(pending);
           /* a team's booking moves in time only: no other row takes it */
           const notHere = !!move && !takesTeam(group, move);
           /* a booking that's moving keeps its hours: the day it's over is judged on those */
@@ -1797,7 +1850,6 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, onSpot, nameDoor
               <div className="sc-wwho">
                 <Who group={group} door={group.rows.length === 1 ? nameDoor(row) : undefined} />
                 <Faces group={group} />
-                {busy === group.key ? <em>Booking</em> : null}
               </div>
               <div className="sc-cells">
                 {days.map((d, i) => (
@@ -1827,7 +1879,7 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, onSpot, nameDoor
                     {row.days[i].blocks.length === 0 && row.days[i].away.length === 0 && !shut.has(d) ? <StateWord tone="good">Free</StateWord> : null}
                   </div>
                 ))}
-                {weekBars(row).map((w) => (
+                {weekBars(row).filter((w) => !gone.has(w.blk.key)).map((w) => (
                   <WeekLine
                     key={w.key}
                     blk={w.blk}
@@ -1844,6 +1896,22 @@ function WeekRows({ board, cols, held, at, busy, setAt, dropOn, onSpot, nameDoor
                     <OffCard key={x.key} away={x} who={row.name} when={offWhen(x)} className="sc-wbar sc-wloff" onOpen={offDoor(row, x, d.day)} style={{ gridColumn: `${i + 1}` }} />
                   )),
                 )}
+                {pending
+                    .filter((p) => p.at.staff === group.key)
+                    .map((p) => {
+                      const on = (p.held.job ? workingDaysFrom(p.at.day, p.held.days) : [p.at.day]).filter((x) => days.includes(x));
+                      return on.length > 0 ? (
+                        <Landing
+                          key={p.id}
+                          held={p.held}
+                          from={p.held.move ? p.held.move.blk.startMin : WORK_START}
+                          free={false}
+                          placed
+                          week
+                          style={{ gridColumn: `${days.indexOf(on[0]) + 1} / ${days.indexOf(on[on.length - 1]) + 2}` }}
+                        />
+                      ) : null;
+                    })}
                 {held && fit && shown.length > 0 ? (
                   <Landing
                     held={held}
@@ -2212,7 +2280,11 @@ function SpotPop({
 
 /** Where what's held would land, drawn as the booking it would make: its
     number in its colour, the time, the client, ticked where it's free. */
-function Landing({ held, from, free, week = false, style }: { held: Held; from: number; free: boolean; week?: boolean; style: CSSProperties }) {
+/** The bookings on their way to another place: drawn there, not here. */
+const movedOff = (pending: readonly Pending[]) => new Set(pending.flatMap((p) => (p.held.move ? [p.held.move.blk.key] : [])));
+
+/** Where a held card would land, dashed; or, placed, what was let go, drawn as the booking while it's sent. */
+function Landing({ held, from, free, placed = false, week = false, style }: { held: Held; from: number; free: boolean; placed?: boolean; week?: boolean; style: CSSProperties }) {
   const hue = held.job ? held.job.hue : held.move ? hueOf(held.move.blk) : "off";
   const number = held.job ? held.job.number : held.move ? held.move.blk.number : null;
   const client = held.job ? held.job.client : held.move ? (held.move.blk.client ?? "A job") : (held.block?.what ?? "");
@@ -2223,7 +2295,7 @@ function Landing({ held, from, free, week = false, style }: { held: Held; from: 
   ) : null;
   if (week)
     return (
-      <div className={`sc-wbar sc-wl sc-land sc-card--${hue}`} style={style} aria-hidden="true">
+      <div className={`sc-wbar sc-wl ${placed ? "sc-placed" : "sc-land"} sc-card--${hue}`} style={style} aria-hidden="true">
         {number ? <span className="sc-wln">{number}</span> : null}
         <span className="sc-wlb">
           <span className="sc-wlt">{clockWord(from, true)}</span>
@@ -2233,7 +2305,7 @@ function Landing({ held, from, free, week = false, style }: { held: Held; from: 
       </div>
     );
   return (
-    <div className={`sc-bk sc-land sc-card--${hue}`} style={style} aria-hidden="true">
+    <div className={`sc-bk ${placed ? "sc-placed" : "sc-land"} sc-card--${hue}`} style={style} aria-hidden="true">
       <span className="sc-band">
         {number ? <b>{number}</b> : held.block ? <Icon name="clock" size={12} /> : <b />}
         <span className="sc-bkt">{clockWord(from, true)}</span>
@@ -2289,6 +2361,7 @@ function JobsPanel({
   parked,
   pickParked,
   unpark,
+  deleteBlock,
 }: {
   /** null until the first read lands */
   jobs: PanelJob[] | null;
@@ -2304,6 +2377,8 @@ function JobsPanel({
   parked: Moving | null;
   pickParked: () => void;
   unpark: () => void;
+  /** Delete on a time block's card */
+  deleteBlock: (b: PileBlock) => void;
 }) {
   const host = useContext(WindowsContext);
   const [tab, setTab] = useState<Tab>("book");
@@ -2380,7 +2455,7 @@ function JobsPanel({
             <ul className="sc-jobs sc-offs" aria-label="Time blocks">
               {blocks.map((b) => (
                 <li key={b.id}>
-                  <PileCard block={b} picked={held?.block?.id === b.id} onPick={() => pickBlock(b)} />
+                  <PileCard block={b} picked={held?.block?.id === b.id} onPick={() => pickBlock(b)} onDelete={() => deleteBlock(b)} />
                 </li>
               ))}
             </ul>

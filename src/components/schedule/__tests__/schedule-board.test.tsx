@@ -566,6 +566,43 @@ describe("a booking, moved", () => {
     expect(screen.queryByRole("region", { name: "Moving" })).toBeNull();
   });
 
+  /* Isaac, 2 December 2026: "doesnt release when you let go of mouse" */
+  it("let go on a person, it leaves the hand at once and waits where it was put while ServiceM8 takes it", async () => {
+    let answer: (v: typeof moved) => void = () => {};
+    moveBookings.mockReturnValue(new Promise((r) => (answer = r)));
+    const toast = jest.fn();
+    render(
+      <WindowsContext.Provider value={{ toast } as never}>
+        <ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />
+      </WindowsContext.Provider>,
+    );
+    await userEvent.click(card());
+    await userEvent.click(within(screen.getByRole("dialog", { name: "3517 Fake Homes" })).getByRole("button", { name: "Move" }));
+    const parkedCard = () => within(screen.getByRole("region", { name: "Moving" })).getByRole("button", { name: "Moving, 3517 Fake Homes" });
+    await userEvent.click(parkedCard());
+    const [ann, bob, cal] = cols();
+    fireEvent.mouseMove(cal, { clientX: 5, clientY: 396 });
+    fireEvent.click(cal, { clientX: 5, clientY: 396 });
+    await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
+    /* nothing on the hand, before the answer comes back */
+    expect(document.querySelector(".sc-heldcard")).toBeNull();
+    expect(document.querySelector(".sc-holding")).toBeNull();
+    /* it waits at 1 pm on Cal, wherever the pointer goes next */
+    fireEvent.mouseMove(bob, { clientX: 5, clientY: 100 });
+    expect(bob.querySelector(".sc-land")).toBeNull();
+    expect(cal.querySelector(".sc-land")).toHaveTextContent("1 pm");
+    /* picked again while it's still going in, it goes back rather than stay on the hand */
+    await userEvent.click(parkedCard());
+    expect(document.querySelector(".sc-holding")).not.toBeNull();
+    fireEvent.click(ann, { clientX: 5, clientY: 33 });
+    expect(toast).toHaveBeenCalledWith("Still saving the last one. Try again in a moment.", undefined);
+    expect(document.querySelector(".sc-holding")).toBeNull();
+    expect(moveBookings).toHaveBeenCalledTimes(1);
+    answer(moved);
+    await waitFor(() => expect(cal.querySelector(".sc-land")).toBeNull());
+    expect(refresh).toHaveBeenCalled();
+  });
+
   it("parked, it stays under Moving as the day changes, and Put it back leaves it where it was", async () => {
     const { unmount } = render(<ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />);
     await userEvent.click(card());
@@ -725,14 +762,23 @@ describe("a booking, moved", () => {
     expect(within(screen.getByRole("dialog", { name: "3517 Fake Homes" })).queryByRole("button", { name: "Move" })).toBeNull();
   });
 
-  it("says why when it's refused, and leaves it in the hand", async () => {
+  /* let go, it's down: a refusal is said, and the booking stays where it was (Isaac, 2 December 2026) */
+  it("says why when it's refused, and leaves it where it was", async () => {
     moveBookings.mockResolvedValue({ ok: false, error: "ServiceM8 said no." });
-    render(<ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />);
+    const toast = jest.fn();
+    render(
+      <WindowsContext.Provider value={{ toast } as never}>
+        <ScheduleBoard data={page({ payloads: [dayOf([on(ANN)])] })} />
+      </WindowsContext.Provider>,
+    );
     fireEvent.dragStart(card(), { dataTransfer: transfer() });
     await waitFor(() => expect(document.querySelector(".sc-heldcard")).not.toBeNull());
     fireEvent.click(cols()[1], { clientX: 5, clientY: 0 });
     await waitFor(() => expect(moveBookings).toHaveBeenCalledTimes(1));
-    expect(document.querySelector(".sc-heldcard")).not.toBeNull();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("ServiceM8 said no.", undefined));
+    expect(document.querySelector(".sc-holding")).toBeNull();
+    expect(document.querySelector(".sc-land")).toBeNull();
+    expect(card()).not.toHaveClass("sc-bkmoving");
   });
 });
 

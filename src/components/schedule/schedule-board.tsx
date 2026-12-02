@@ -559,6 +559,18 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   /** where the held job would start: a minute on the day, or a day in the week */
   const [at, setAt] = useState<{ staff: string; min: number; day: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /* LET GO, IT'S DOWN (Isaac, 2 December 2026: "doesnt release when you let
+     go of mouse"): a drop that sends a booking or a block leaves the hand at
+     once and waits where it was put while ServiceM8 takes it, instead of
+     riding the pointer until the answer comes back */
+  const [settling, setSettling] = useState<{ held: Held; at: { staff: string; min: number; day: string } } | null>(null);
+  /** where the last drop (or press) put what was held */
+  const dropped = useRef<{ staff: string; min: number; day: string } | null>(null);
+  const putDown = () => {
+    if (held && dropped.current) setSettling({ held, at: dropped.current });
+    setHeld(null);
+    setAt(null);
+  };
   const [ask, setAsk] = useState<Ask | null>(null);
   const [who, setWho] = useState<WhoAsk | null>(null);
   const [daysOff, setDaysOff] = useState<{ profile: string; name: string } | null>(null);
@@ -826,9 +838,11 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     if (bookings.length === 0 || busy) return;
     setBusy(lead);
     setWho(null);
+    putDown();
     void moveBookings({ bookings })
       .then((r) => {
         setBusy(null);
+        setSettling(null);
         if (!r.ok) {
           toast({ text: r.error });
           return;
@@ -855,6 +869,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       })
       .catch((e) => {
         setBusy(null);
+        setSettling(null);
         toast({ text: thrownWords(e, "That didn't move. Try again.") });
       });
   };
@@ -899,9 +914,11 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     const block = made ?? (held ? held.block : null);
     if (!block || busy) return;
     setBusy(row.staffUuid);
+    putDown();
     void placeScheduleBlock(block.id, { staffUuid: row.staffUuid, day, startMin: start })
       .then((r) => {
         setBusy(null);
+        setSettling(null);
         if (!r.ok) {
           toast({ text: r.error });
           return;
@@ -923,6 +940,7 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
       })
       .catch((e) => {
         setBusy(null);
+        setSettling(null);
         toast({ text: thrownWords(e, "That didn't go on. Try again.") });
       });
   };
@@ -956,12 +974,14 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
     setBusy(rows[0].staffUuid);
     setAsk(null);
     setWho(null);
+    putDown();
     void bookOnce(
       job.uuid,
       rows.map((r) => r.staffUuid),
       slots,
     ).then((r) => {
       setBusy(null);
+      setSettling(null);
       if (!r.ok) {
         toast({ text: r.error });
         return;
@@ -1051,6 +1071,14 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
   const dropOn = (group: BoardGroup, place: { min: number; day: string }) => {
     if (!held) return;
     landed.current = true;
+    dropped.current = { staff: group.key, ...place };
+    /* still sending the last one: this one goes back rather than stay on the hand */
+    if (busy) {
+      toast({ text: "Still saving the last one. Try again in a moment." });
+      setHeld(null);
+      setAt(null);
+      return;
+    }
     if (held.move) {
       /* one person's booking onto a team: which of them takes it */
       if (group.rows.length > 1 && held.move.acts.length === 1 && group.key !== held.move.from) {
@@ -1218,9 +1246,9 @@ export function ScheduleBoard({ data }: { data: SchedulePage }) {
           {weeks ? (
             <WeeksGrid data={data} filter={monthFilter} picked={pickedDay} pick={(d) => setPickedDay((p) => (p === d ? null : d))} />
           ) : week ? (
-            <WeekRows board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
+            <WeekRows board={board} cols={cols} held={held ?? settling?.held ?? null} at={held ? at : (settling?.at ?? null)} busy={busy} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
           ) : (
-            <DayCols board={board} cols={cols} held={held} at={at} busy={busy} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
+            <DayCols board={board} cols={cols} held={held ?? settling?.held ?? null} at={held ? at : (settling?.at ?? null)} busy={busy} setAt={setAt} dropOn={dropOn} onSpot={openSpot} spot={spot} nameDoor={openDaysOff} shut={shut} offDoor={openOff} canMove={canMove} pickBooking={pickBooking} park={parkBooking} cancel={cancelBooking} parked={parked} resize={resizeBooking} />
           )}
           {ask ? (
             <div className="sc-ask" role="alertdialog" aria-label="Some of those days">

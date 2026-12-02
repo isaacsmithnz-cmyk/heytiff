@@ -1,5 +1,5 @@
 import type { Product } from "../families";
-import { cableSizeOf, consumablesEstimate, expandKit, indoorFacts, KITS, normaliseKitFacts, stillToSize, zoneKitOf, CHANGEOVER_RUN_M } from "../kits";
+import { cableSizeOf, consumablesEstimate, expandKit, indoorFacts, KITS, normaliseKitFacts, stillToSize, zoneKitOf, voltsOf, atVolts, CHANGEOVER_RUN_M } from "../kits";
 import type { ZoningController } from "@/lib/studio/packs/schema";
 import zoning from "../../../../data/packs/mitsubishi-electric@2026.1/zoning_controllers.json";
 
@@ -77,7 +77,7 @@ it("the ducted kit adds flex and an outlet to each outlet, and a return", () => 
   expect(KITS.ducted.parts.map((p) => p.key)).toEqual([
     "pair-coil", "interconnect", "power", "breaker", "isolator", "mount", "drain", "trunking",
     "supply-plenum", "return-plenum", "flex", "outlets", "ys", "reducers", "floor-grilles", "boots", "hangers", "return", "return-box", "return-flex", "controller",
-    "zone-interface", "zone-dampers", "zone-receiver", "zone-sensors", "zone-wifi",
+    "zone-interface", "zone-dampers", "zone-cable", "zone-receiver", "zone-sensors", "zone-wifi",
   ]);
   const lines = expandKit("ducted", { ...facts, outlets: 5, outletMm: 250 }, [...book, product("VORTEX FLEX R1.0 250MM X 6M", 3045), product("CONE DIFFUSER 250MM", 1887)], at);
   expect(lines.find((l) => l.name === "VORTEX FLEX R1.0 250MM X 6M")).toMatchObject({ qty: 5, costCents: 3045 });
@@ -411,6 +411,8 @@ describe("a zoned ducted system", () => {
       receiver: "PAR-ZR01R-A",
       sensor: "PAR-ZR01S-A",
       wifi: "MAC-588IF-E",
+      damperVolts: 24,
+      damperCable: { kind: "RJ12 6P/6C, 0.48 mm²", maxM: 30 },
       from: "Mitsubishi Electric Zone Controller with Intelligent Comfort Brochure 2026",
     });
     expect(zoneKitOf(me, 4, "on_off", false)).toMatchObject({ interface: "PAC-ZC04S240C-A", sensor: null, receiver: null, wifi: null });
@@ -466,6 +468,47 @@ describe("a zoned ducted system", () => {
     expect(stillToSize(many).map((x) => x.name)).toContain("Zone damper");
     /* not zoned: none */
     expect(expandKit("ducted", { ...facts, outlets: 4, outletMm: 200 }, dbook, at).some((l) => /damper/i.test(l.name ?? ""))).toBe(false);
+  });
+
+  /* 3607, 2 December 2026: four 240V dampers on a Mitsubishi interface that
+     drives 24V ones, and no cable to them. Isaac: "either zone kit should be
+     the 24-volt ones" */
+  it("puts on dampers at the volts the zone system drives, and says them on a damper still to size", () => {
+    const dbook = [
+      ...book,
+      product("ZONEBOSS PLA MOTOR DAMPER 1NM 240V 250MM (EA)", 9167),
+      product("ZONEBOSS PLA MOTOR DAMPER 3NM 24V 250MM (EA)", 7536),
+    ];
+    const zoned = { ...facts, zones: 4, outlets: 4, outletMm: 250, zoning: zoneKitOf(me, 4, "on_off", false) };
+    const one = expandKit("ducted", zoned, dbook, at);
+    const damper = one.find((l) => /DAMPER/.test(l.name ?? ""))!;
+    expect(damper).toMatchObject({ name: "ZONEBOSS PLA MOTOR DAMPER 3NM 24V 250MM (EA)", qty: 4 });
+    expect(damper.why).toMatch(/24V, as the zone system drives them/);
+    /* zones over several outlets: the line to size says the volts */
+    const many = expandKit("ducted", { ...zoned, outlets: 7 }, dbook, at);
+    expect(many.find((l) => l.name === "Zone damper, 24V")).toMatchObject({ qty: 4, source: "unknown", why: expect.stringMatching(/^Needs each zone's duct size; 24V/) });
+    /* only 240V in the book: none is put on */
+    const only240 = expandKit("ducted", zoned, [...book, product("ZONEBOSS PLA MOTOR DAMPER 1NM 240V 250MM (EA)", 9167)], at);
+    expect(only240.find((l) => l.name === "Zone damper, 24V")).toMatchObject({ source: "unknown", why: "Not in your book" });
+  });
+
+  it("runs a cable to each damper, at the dampers' volts", () => {
+    const cbook = [...book, product("RED ZONE CONTROL CABLE 12M", 1185), product("ZONE CABLE 240V 10M", 900), product("RJ12 ZONE CABLE IN LINE JOINER", 227)];
+    const lines = expandKit("ducted", { ...facts, zones: 5, zoning: zoneKitOf(me, 5, "temperature", false) }, cbook, at);
+    const cable = lines.find((l) => /CABLE/.test(l.name ?? "") && l.group === "Pipe, power and controls")!;
+    expect(cable).toMatchObject({ name: "RED ZONE CONTROL CABLE 12M", qty: 5 });
+    expect(cable.why).toMatch(/^one a damper: RJ12 6P\/6C, 0.48 mm², 30 m at most/);
+    /* not zoned: no cable */
+    expect(expandKit("ducted", facts, cbook, at).some((l) => /zone.*cable/i.test(l.name ?? ""))).toBe(false);
+  });
+
+  it("reads volts the way a book writes them", () => {
+    expect(voltsOf("AC24V")).toBe(24);
+    expect(voltsOf("24 V AC")).toBe(24);
+    expect(voltsOf("PAC-ZC10S240C-A")).toBeNull();
+    const names = ["DAMPER 240V 250MM", "DAMPER 24v 250MM", "MOTORISED DAMPER 250"].map((name) => ({ name }));
+    expect(atVolts(names, 24).map((x) => x.name)).toEqual(["DAMPER 24v 250MM"]);
+    expect(atVolts(names.filter((x) => !/24v/.test(x.name)), 24).map((x) => x.name)).toEqual(["MOTORISED DAMPER 250"]);
   });
 
   it("reads the zones, the control and WiFi from what Tiff or a person gave", () => {

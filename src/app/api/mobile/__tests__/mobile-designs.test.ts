@@ -30,9 +30,13 @@ jest.mock("@/lib/supabase-server", () => ({
 }));
 const asked: string[] = [];
 jest.mock("@/lib/mobile/designs", () => ({
-  listDesigns: async (orgId: string, q: string) => (asked.push(`list ${orgId} "${q}"`), [{ id: "d1" }]),
+  listDesigns: async (orgId: string, q: string, jobs?: string[]) => (asked.push(`list ${orgId} "${q}"${jobs ? ` ${jobs.join("+")}` : ""}`), [{ id: "d1" }]),
   readDesign: async (orgId: string, id: string) => (asked.push(`read ${orgId} ${id}`), id === "d1" ? { id: "d1" } : null),
   readScene: async (orgId: string, id: string) => (asked.push(`scene ${orgId} ${id}`), id === "d1" ? { scene: {}, floors: [] } : null),
+}));
+
+jest.mock("@/lib/workboard/all-jobs-query", () => ({
+  resolveJobCard: async (orgId: string, id: string) => ({ parentRemoteId: id === "clone-a" ? "job-1" : id }),
 }));
 
 import { GET as list } from "../designs/route";
@@ -70,6 +74,12 @@ it("lists and reads in the verified workspace", async () => {
   expect((await scene(req("designs/d1/scene", "auth0|lyle"), params("d1"))).status).toBe(200);
   expect((await scene(req("designs/zz/scene", "auth0|lyle"), params("zz"))).status).toBe(404);
   expect(asked).toEqual(['list org-diamond "Trial"', "read org-diamond d1", "read org-diamond zz", "scene org-diamond d1", "scene org-diamond zz"]);
+});
+
+it("lists a job's own designs, a clone's with the job it claims against, and names the job", async () => {
+  expect(await (await list(req("designs?job=job-1", "auth0|lyle"))).json()).toEqual({ job: "job-1", designs: [{ id: "d1" }] });
+  expect(await (await list(req("designs?job=clone-a", "auth0|lyle"))).json()).toEqual({ job: "clone-a", designs: [{ id: "d1" }] });
+  expect(asked).toEqual(['list org-diamond "" job-1', 'list org-diamond "" clone-a+job-1']);
 });
 
 it("refuses without a token check, and without the studio", async () => {

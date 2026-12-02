@@ -120,6 +120,15 @@ test("an open question carries its answers' prices; one the book can't make can'
   ]);
 });
 
+test("an answer tapped while she works is that question's answer at once: it isn't asked again, and sits under it, waiting (bug 173)", () => {
+  const ask = ev(1, "question", { question: "Where does the drain go?", answers: [{ label: "Falls to a drain point", changes: [] }, { label: "Condensate pump", changes: [] }] });
+  const tapped = ev(2, "message", { text: "Falls to a drain point", tap: { event: 1, index: 0 }, question: "Where does the drain go?", queued: true }, "u");
+  expect(openQuestions([ask], undefined).map((q) => q.id)).toEqual([1]);
+  expect(openQuestions([ask, tapped], undefined)).toEqual([]);
+  const turns = phoneTurns([ask, tapped], {}, "u");
+  expect(turns.find((t) => t.id === 2)).toMatchObject({ side: "me", text: "Falls to a drain point", to: { event: 1, question: "Where does the drain go?" } });
+});
+
 const pad = (id: number) => ev(id, "question", { question: "Pad or brackets?", put: "Rubber feet", answers: [{ label: "Pad only", changes: [] }, { label: "Brackets", changes: [] }] });
 const crew = (id: number) => ev(id, "question", { question: "What crew?", answers: [] });
 

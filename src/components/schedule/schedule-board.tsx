@@ -2469,10 +2469,10 @@ function JobsPanel({
         <Tray
           ariaLabel="Which jobs"
           options={[
-            /* how many are waiting for a day, said on their own tab */
-            { value: "book", label: waiting === null ? "To book" : `To book ${waiting}` },
-            { value: "recent", label: "Recent" },
+            /* All, then Recent, then To book (Isaac, 2 December 2026: "it should say all first, the recent then to book"); how many are waiting for a day, said on their own tab */
             { value: "all", label: "All" },
+            { value: "recent", label: "Recent" },
+            { value: "book", label: waiting === null ? "To book" : `To book ${waiting}` },
           ]}
           value={tab}
           onChange={setTab}

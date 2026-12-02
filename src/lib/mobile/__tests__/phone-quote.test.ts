@@ -19,12 +19,19 @@ const price = { ok: true, chargeOutCents: 14000, options: [{ name: "Unit 2", bui
 const ev = (id: number, kind: string, body: Record<string, unknown>, author = "tiff"): Thread => ({ id, turnId: "t", kind, author, body, at: "2026-11-02T04:00:00Z" });
 
 test("the figures are the web's, and a buy price never crosses", () => {
-  const q = phoneQuoteOf(view(), price, [], 0, false, {});
+  /* a day's labour line: the card's hours are the lines' (bug 174) */
+  const q = phoneQuoteOf(view({ lines: [line({}), line({ id: "l9", kind: "labour", group: "Labour", name: "Install: 1 person, 1 day", qty: 8, unit: "h" })] }), price, [], 0, false, {});
   expect(q.options[0]).toMatchObject({ title: "Unit 2", exCents: 212000, unitsCents: 100000, materialsCents: 0, labourCents: 112000, hours: 8 });
   expect(q.options[0]!.groups[0]).toMatchObject({ name: "Units", cents: 100000, lines: [{ name: "Outdoor", cents: 100000 }] });
   expect(JSON.stringify(q)).not.toContain("buyCents");
   expect(JSON.stringify(q)).not.toContain("costCents");
   expect(q.ready).toBe(true);
+});
+
+test("labour's hours are its crew's and the duct contingency's, once each, as the web's card counts them (bug 174)", () => {
+  const crew = [line({ id: "l1" }), line({ id: "l2", kind: "labour", name: "Install: 5 people, 1 day", qty: 40, unit: "h", costCents: 11569 }), line({ id: "l3", kind: "labour", name: "Return: 1 person, 1 day", qty: 8, unit: "h", costCents: 11569 })];
+  const ducted = { ...price, options: [{ ...(price as unknown as { options: Record<string, unknown>[] }).options[0]!, build: { ...build, contingency: { buyCents: 0, sellCents: 0, hours: 3 }, labour: { personDays: 0, hours: 3, sellCents: 739500, visits: [] } } }] } as unknown as QuotePrice;
+  expect(phoneQuoteOf(view({ lines: crew }), ducted, [], 0, false, {}).options[0]!.hours).toBe(51);
 });
 
 test("without money access there is no figure, and nothing can be marked ready", () => {

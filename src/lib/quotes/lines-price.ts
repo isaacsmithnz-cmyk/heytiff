@@ -33,6 +33,12 @@ export type LinesOption = {
 /** A line nobody has a price for yet. */
 export const stillUnknown = (l: QuoteLine) => l.source === "unknown" && l.costCents <= 0 && l.sellCents == null;
 
+/** AN OPTION'S LABOUR HOURS, as its total card says them: every known labour line's hours, and the duct contingency's.
+    One count for the web and the phone (bug 174, Isaac, 2 December 2026, on 3607's Breakdown: "Labour 6 hours is
+    incorrect info": the phone counted the contingency's 3 twice and the crew's 48 not at all, beside $7,395 for 51). */
+export const labourHoursIn = (lines: readonly QuoteLine[], option: number, contingencyHours: number): number =>
+  lines.filter((l) => l.optionIndex === option && l.kind === "labour" && !stillUnknown(l)).reduce((n, l) => n + l.qty, 0) + contingencyHours;
+
 const qtyWords = (l: QuoteLine) => (l.qty > 0 ? `${l.qty}${l.unit ? ` ${l.unit}` : ""}` : "");
 
 /** A part line as the build-up reads it. */

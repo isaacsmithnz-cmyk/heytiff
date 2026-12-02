@@ -5,7 +5,7 @@ import { labourOf, unitsOf } from "@/lib/quotes/quote-sum";
 import { plainWords, type LinesProposal } from "@/lib/quotes/lines-proposal";
 import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset } from "@/lib/quotes/payment";
 import type { QuoteLine } from "@/lib/quotes/lines";
-import { stillUnknown } from "@/lib/quotes/lines-price";
+import { labourHoursIn, stillUnknown } from "@/lib/quotes/lines-price";
 import { twinsOf } from "@/lib/quotes/line-twins";
 import { answeredOf, settledIn } from "@/lib/quotes/session/answers";
 import { buildingFirst, liveWords, stepOf, stepOfTool, turnStartOf, type LiveNow, type Took } from "@/lib/quotes/session/time-left";
@@ -286,7 +286,7 @@ function optionOf(i: number, view: LinesView, price: OptionPrice | null): PhoneO
     unitsCents: units,
     materialsCents: b && units !== null && labour !== null ? b.exGstCents - units - labour : null,
     labourCents: labour,
-    hours: b ? b.labour.hours + (b.contingency?.hours ?? 0) : null,
+    hours: b ? labourHoursIn(view.lines, i, b.contingency?.hours ?? 0) : null,
     profitCents: price?.profit?.profitCents ?? null,
     profitPct: price?.profit?.pct ?? null,
     left: price ? leftOn(price).length : 0,

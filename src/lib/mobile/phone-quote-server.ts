@@ -141,10 +141,11 @@ export function readPhoneSources(ctx: MobileCtx, id: string) {
   });
 }
 
-/** Mark ready to send, its Undo, Customer accepted, or the proposal's kind
-    of job: the web's own press (the kind is the panel's switch, its stages
+/** Mark ready to send, its Undo, Customer accepted, the proposal's kind
+    of job, or Update quote on one that's gone and not accepted (a new
+    version, the approval off, 2 December 2026): the web's own press (the kind is the panel's switch, its stages
     filled from Templates as it's saved). */
-export function pressQuote(ctx: MobileCtx, id: string, body: { op: "approve" } | { op: "unapprove" } | { op: "accept"; option: number } | { op: "payment"; preset: PaymentPreset }) {
+export function pressQuote(ctx: MobileCtx, id: string, body: { op: "approve" } | { op: "unapprove" } | { op: "accept"; option: number } | { op: "payment"; preset: PaymentPreset } | { op: "version"; what: string }) {
   return actAsPhoneUser(ctx, async () => {
     const sent = body.op === "payment" ? { op: "proposal", patch: { payment: { preset: body.preset } } } : body;
     const r = await linesPost(say("/api/workboard/quote-lines", { job: id, ...sent }));

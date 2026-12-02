@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { doingOf, openQuestions, phoneQuoteOf, phoneTurns, scopeOf, wordOf, type LinesView, type Thread } from "../phone-quote";
+import { doingOf, openQuestions, phoneQuoteOf, phoneStageOf, phoneTurns, scopeOf, sendDetailsOf, wordOf, type LinesView, type Thread } from "../phone-quote";
 import type { QuoteLine } from "@/lib/quotes/lines";
 import { proposalOf } from "@/lib/quotes/lines-proposal";
 import type { QuotePrice } from "@/lib/quotes/quote-price-server";
@@ -240,5 +240,42 @@ describe("the proposal's kind of job", () => {
         { key: "commercial", label: "Business" },
       ],
     });
+  });
+});
+
+/* The quote's stages on the phone, as the web's quote panel decides them (Isaac, 2 December 2026, "Build" to the mock). */
+describe("phoneStageOf", () => {
+  const base = { owner: true, money: true, status: "Quote", sentForReal: true, accepted: false, variations: false };
+
+  it("offers Manually decline to an owner once it's gone, while ServiceM8 has it as a Quote", () => {
+    expect(phoneStageOf(base)).toEqual({ declined: false, declinable: true, reopenable: false });
+    expect(phoneStageOf({ ...base, sentForReal: false, accepted: true }).declinable).toBe(true);
+  });
+
+  it("not before it's gone, not to someone who isn't an owner, not past Quote, not on a variation", () => {
+    expect(phoneStageOf({ ...base, sentForReal: false }).declinable).toBe(false);
+    expect(phoneStageOf({ ...base, owner: false }).declinable).toBe(false);
+    expect(phoneStageOf({ ...base, status: "Work Order", accepted: true }).declinable).toBe(false);
+    expect(phoneStageOf({ ...base, variations: true }).declinable).toBe(false);
+  });
+
+  it("declined is Unsuccessful in ServiceM8, with the owner's Undo", () => {
+    expect(phoneStageOf({ ...base, status: "Unsuccessful" })).toEqual({ declined: true, declinable: false, reopenable: true });
+    expect(phoneStageOf({ ...base, status: "Unsuccessful", owner: false })).toEqual({ declined: true, declinable: false, reopenable: false });
+  });
+});
+
+describe("sendDetailsOf", () => {
+  it("says what one press puts on the job, with no price but the total", () => {
+    const d = sendDetailsOf({
+      ok: true,
+      status: { to: "Work Order" },
+      exGstCents: 363000,
+      lines: [{ name: "Option 1", quantity: 1, unitPriceCents: 363000, unitCostCents: 285500 } as { name: string; quantity: number }],
+      remove: [{ name: "Labour Warranty" }],
+      jobDescription: " Replace the attic split ",
+      workDone: "Supply and install",
+    });
+    expect(d).toEqual({ becomes: "Work Order", exGstCents: 363000, lines: [{ name: "Option 1", quantity: 1 }], off: ["Labour Warranty"], jobDescription: "Replace the attic split", workDone: "Supply and install" });
   });
 });

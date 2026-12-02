@@ -1,6 +1,9 @@
 import "server-only";
 
 import { quoteSendOffered, sendQuoteToSm8 } from "@/app/actions/quote-sm8";
+import { markUnsuccessful, reopenQuote, type MakeWorkOrderAnswer } from "@/app/actions/booking-sm8";
+import { sm8JobUrl } from "@/lib/integrations/sm8-links";
+import type { SendPlan } from "@/lib/quotes/sm8-send-plan";
 import { GET as linesGet, POST as linesPost } from "@/app/api/workboard/quote-lines/route";
 import { GET as lookupGet } from "@/app/api/workboard/quote-lookup/route";
 import { GET as priceGet } from "@/app/api/workboard/quote-price/route";
@@ -16,7 +19,7 @@ import { supabaseAdmin } from "@/lib/supabase-server";
 import { resolveJobCard } from "@/lib/workboard/all-jobs-query";
 import { actAsPhoneUser, type MobileCtx } from "./auth";
 import type { LiveNow, Took } from "@/lib/quotes/session/time-left";
-import { doingOf, openQuestions, phoneQuoteOf, phoneTurns, type LinesView, type QuestionPrices, type Thread } from "./phone-quote";
+import { doingOf, openQuestions, phoneQuoteOf, phoneStageOf, phoneTurns, sendDetailsOf, type LinesView, type PhoneSendDetails, type QuestionPrices, type Thread } from "./phone-quote";
 
 /* The phone's quote, read and pressed through the web's own routes as the token's
    person, so the same gates, the same money taken out and the same figures. */
@@ -36,11 +39,12 @@ type TalkAnswer = { on?: boolean; working?: boolean; live?: LiveNow; took?: Took
 export async function readPhoneQuote(ctx: MobileCtx, id: string) {
   return actAsPhoneUser(ctx, async () => {
     const { parentRemoteId: job } = await resolveJobCard(ctx.orgId, id);
-    const [viewed, talked, sm8] = await Promise.all([
+    const [viewed, talked, row] = await Promise.all([
       linesGet(ask("/api/workboard/quote-lines", job)).then((r) => (r.ok ? (r.json() as Promise<LinesView & { names?: Record<string, string> }>) : null)),
       talkGet(ask("/api/workboard/quote-session", job, "&questions=1")).then((r) => (r.ok ? (r.json() as Promise<TalkAnswer>) : null)),
-      sm8QuoteSent(ctx.orgId, job),
+      sm8JobRow(ctx.orgId, job),
     ]);
+    const sm8 = sm8QuoteSent(row);
     if (!viewed) return null;
     const price =
       viewed.money && viewed.lines.length > 0
@@ -52,14 +56,28 @@ export async function readPhoneQuote(ctx: MobileCtx, id: string) {
     const asked = openQuestions(events, talked?.questions);
     const quote = phoneQuoteOf(viewed, price, events, asked.length, working, names);
     /* what Send to ServiceM8 needs, read for the quote as it now stands */
+    const sends = quote.approved && ctx.caps.has("workboard_manage") && ctx.caps.has("financials");
+    const accepted = quote.options.some((o) => o.accepted);
     let send = null;
-    if (quote.approved && ctx.caps.has("workboard_manage") && ctx.caps.has("financials")) {
-      const [offer, plan] = await Promise.all([
+    /* the accepted quote as a work order: its send, its last day and whether it changed since, and what one press puts on the job */
+    let workOrder: { ready: boolean; why: string | null; sent: { at: string; changed: boolean } | null; details: PhoneSendDetails | null } | null = null;
+    if (sends) {
+      const [offer, plan, made] = await Promise.all([
         quoteSendOffered(),
-        sendGet(ask("/api/workboard/quote-send", job, "&as=quote")).then((r) => (r.ok ? (r.json() as Promise<{ editDate: string | null; key: string }>) : null)),
+        sendGet(ask("/api/workboard/quote-send", job, "&as=quote")).then((r) => (r.ok ? (r.json() as Promise<SendRead>) : null)),
+        accepted ? sendGet(ask("/api/workboard/quote-send", job)).then((r) => (r.ok ? (r.json() as Promise<SendRead>) : null)) : null,
       ]);
-      send = { offered: offer.offered, trial: offer.trial, held: offer.held ?? null, ready: !!plan };
+      send = { offered: offer.offered, trial: offer.trial, held: offer.held ?? null, ready: !!plan, details: plan?.plan.ok ? sendDetailsOf(plan.plan) : null };
+      if (made) workOrder = { ready: made.plan.ok, why: made.plan.ok ? null : made.plan.why, sent: made.sent ?? null, details: made.plan.ok ? sendDetailsOf(made.plan) : null };
     }
+    const stage = phoneStageOf({
+      owner: viewed.owner === true,
+      money: viewed.money,
+      status: row?.status ?? null,
+      sentForReal: !!viewed.sent && !viewed.sent.trial,
+      accepted,
+      variations: (viewed.variations ?? []).length > 0,
+    });
     return {
       ...quote,
       on: talked?.on === true,
@@ -71,6 +89,10 @@ export async function readPhoneQuote(ctx: MobileCtx, id: string) {
       send,
       manage: ctx.caps.has("workboard_manage"),
       sm8,
+      ...stage,
+      /* ServiceM8's own page for the job */
+      sm8Url: row ? sm8JobUrl(job) : null,
+      workOrder,
     };
   });
 }
@@ -78,14 +100,16 @@ export async function readPhoneQuote(ctx: MobileCtx, id: string) {
 /** ServiceM8's own quote on the job, where one went: the day it was sent, and the day the job became a Work Order
     after it. The phone keeps Quote this job off a job quoted in ServiceM8 and shows this quote in the job's More
     (Isaac, 10 November 2026, on 3324: "it's saying quote this job, even though there is already a quote in place"). */
-async function sm8QuoteSent(orgId: string, job: string): Promise<{ sentOn: string; acceptedOn: string | null } | null> {
-  const { data } = await supabaseAdmin
-    .from("sm8_jobs")
-    .select("status, quote_sent_stamp, work_order_date")
-    .eq("org_id", orgId)
-    .eq("uuid", job)
-    .maybeSingle();
-  const row = data as { status: string | null; quote_sent_stamp: string | null; work_order_date: string | null } | null;
+type Sm8JobRow = { status: string | null; quote_sent_stamp: string | null; work_order_date: string | null };
+type SendRead = { plan: SendPlan; editDate: string | null; key: string; sent?: { at: string; changed: boolean } | null };
+
+/** The job as the ServiceM8 mirror has it; null for a job that isn't there. */
+async function sm8JobRow(orgId: string, job: string): Promise<Sm8JobRow | null> {
+  const { data } = await supabaseAdmin.from("sm8_jobs").select("status, quote_sent_stamp, work_order_date").eq("org_id", orgId).eq("uuid", job).maybeSingle();
+  return (data as Sm8JobRow | null) ?? null;
+}
+
+function sm8QuoteSent(row: Sm8JobRow | null): { sentOn: string; acceptedOn: string | null } | null {
   const sent = row?.quote_sent_stamp?.slice(0, 10);
   if (!row || !sent || sent.startsWith("0000")) return null;
   const won = row.status !== "Quote" && row.status !== "Unsuccessful" ? (row.work_order_date?.slice(0, 10) ?? null) : null;
@@ -135,14 +159,14 @@ export async function putOnLines(ctx: MobileCtx, job: string): Promise<void> {
   if ((await readEngine(ctx.orgId, job)) !== "lines") await linesPost(say("/api/workboard/quote-lines", { job, op: "switch", engine: "lines" }));
 }
 
-/** Send to ServiceM8, the plan read fresh so what goes is the quote as it stands. */
-export function sendPhoneQuote(ctx: MobileCtx, id: string) {
+/** Send to ServiceM8, the plan read fresh so what goes is the quote as it stands: the approved quote as a quote, or the accepted one as a work order (and Resend). */
+export function sendPhoneQuote(ctx: MobileCtx, id: string, as: "quote" | "accepted" = "quote") {
   return actAsPhoneUser(ctx, async () => {
     const { parentRemoteId: job } = await resolveJobCard(ctx.orgId, id);
-    const seen = await sendGet(ask("/api/workboard/quote-send", job, "&as=quote"));
+    const seen = await sendGet(ask("/api/workboard/quote-send", job, as === "quote" ? "&as=quote" : ""));
     if (!seen.ok) return asPhone(seen);
     const plan = (await seen.json()) as { editDate: string | null; key: string };
-    const a = await sendQuoteToSm8(job, crypto.randomUUID(), plan.editDate, plan.key, "quote");
+    const a = await sendQuoteToSm8(job, crypto.randomUUID(), plan.editDate, plan.key, as);
     return a.ok ? Response.json(a, { headers: { "cache-control": "no-store" } }) : Response.json({ error: a.error }, { status: 409, headers: { "cache-control": "no-store" } });
   });
 }
@@ -261,5 +285,46 @@ export function phoneLookup(ctx: MobileCtx, q: string, size: number | null) {
       return o ? [{ key: h.product.key, name: h.product.name, code: o.code, supplierKey: o.supplierKey, supplierName: o.supplierName, cents: o.netCents, unit: h.product.category === "units", why: h.why }] : [];
     });
     return Response.json({ hits: hits.slice(0, 30) }, { headers: { "cache-control": "no-store" } });
+  });
+}
+
+/* MANUALLY DECLINE, AND CHANGED THEIR MIND (Isaac, 2 December 2026, "Build"
+   to https://claude.ai/artifact/Dn1Haxkg4VEMUGF7r8oLjd): the web's own
+   presses (quote-lines-face.tsx decline and reopen) as the token's person.
+   Declined: any yes taken back first, then the job Unsuccessful in
+   ServiceM8. Undo: a Quote there again, and with `accept` the customer's
+   yes on that option after it. Each is an owner's: the actions refuse anyone
+   else in their own words. */
+
+const sm8Said = (r: MakeWorkOrderAnswer) =>
+  !r.ok
+    ? no(r.error)
+    : Response.json({ ok: true, ...(r.state === "waiting" ? { said: "On its way to ServiceM8" } : r.state === "trial" ? { said: "Trial run: checked, and nothing sent." } : {}) }, { headers: { "cache-control": "no-store" } });
+
+export function declinePhoneQuote(ctx: MobileCtx, id: string) {
+  return actAsPhoneUser(ctx, async () => {
+    const { parentRemoteId: job } = await resolveJobCard(ctx.orgId, id);
+    const r = await linesGet(ask("/api/workboard/quote-lines", job));
+    if (!r.ok) return asPhone(r);
+    const view = (await r.json()) as LinesView;
+    if (!view.owner) return no("Manually decline is an owner's.", 403);
+    for (const option of view.accepted) {
+      const a = await linesPost(say("/api/workboard/quote-lines", { job, op: "accept", option }));
+      const b = (await a.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
+      if (!a.ok || b?.ok === false) return no(b?.reason ?? "That didn't save. Try again.", a.ok ? 409 : a.status);
+    }
+    return sm8Said(await markUnsuccessful({ jobUuid: job, pressId: crypto.randomUUID() }));
+  });
+}
+
+export function reopenPhoneQuote(ctx: MobileCtx, id: string, accept: number | null) {
+  return actAsPhoneUser(ctx, async () => {
+    const { parentRemoteId: job } = await resolveJobCard(ctx.orgId, id);
+    const r = await reopenQuote({ jobUuid: job, pressId: crypto.randomUUID() });
+    if (!r.ok || accept === null) return sm8Said(r);
+    const a = await linesPost(say("/api/workboard/quote-lines", { job, op: "accept", option: accept }));
+    const b = (await a.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
+    if (!a.ok || b?.ok === false) return no(b?.reason ?? "That didn't save. Try again.", a.ok ? 409 : a.status);
+    return sm8Said(r);
   });
 }

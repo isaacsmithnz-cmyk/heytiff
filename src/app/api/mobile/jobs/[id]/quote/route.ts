@@ -1,12 +1,14 @@
 import { ok, requireMobile } from "@/lib/mobile/auth";
-import { changePhoneLines, phoneLineOpOf, pressQuote, readPhoneQuote, sendPhoneQuote } from "@/lib/mobile/phone-quote-server";
+import { changePhoneLines, declinePhoneQuote, phoneLineOpOf, pressQuote, readPhoneQuote, reopenPhoneQuote, sendPhoneQuote } from "@/lib/mobile/phone-quote-server";
 import { PAYMENT_PRESET_KEYS, type PaymentPreset } from "@/lib/quotes/payment";
 
 /* A JOB'S QUOTE ON THE PHONE (lib/mobile/phone-quote): GET is everything its
    screens show. POST is Mark ready to send and its Undo, Customer accepted or
    Send to ServiceM8, each the web's own press as the token's person, which
    names its own gate; a line removed, priced or swapped, or its Undo
-   (6 November 2026); or the proposal's kind of job (29 November 2026). */
+   (6 November 2026); or the proposal's kind of job (29 November 2026);
+   Manually decline, its Undo (reopen, with `accept` for Manually accept
+   after it), and Send to ServiceM8 as a work order (2 December 2026). */
 
 export const maxDuration = 60;
 
@@ -30,6 +32,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (body?.op === "unapprove") return pressQuote(ctx, id, { op: "unapprove" });
   if (body?.op === "accept" && typeof body.option === "number") return pressQuote(ctx, id, { op: "accept", option: body.option });
   if (body?.op === "payment" && (PAYMENT_PRESET_KEYS as readonly unknown[]).includes(body.preset)) return pressQuote(ctx, id, { op: "payment", preset: body.preset as PaymentPreset });
-  if (body?.op === "send") return sendPhoneQuote(ctx, id);
+  if (body?.op === "send") return sendPhoneQuote(ctx, id, body.as === "accepted" ? "accepted" : "quote");
+  if (body?.op === "decline") return declinePhoneQuote(ctx, id);
+  if (body?.op === "reopen") return reopenPhoneQuote(ctx, id, typeof body.accept === "number" && Number.isInteger(body.accept) && body.accept >= 0 && body.accept < 20 ? body.accept : null);
   return Response.json({ error: "That request couldn't be read." }, { status: 400, headers: { "cache-control": "no-store" } });
 }

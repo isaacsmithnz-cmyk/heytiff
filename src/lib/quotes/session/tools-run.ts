@@ -569,7 +569,11 @@ function makeToolRun(store: QuoteStore) {
         if (q.fills) {
           const line = (await store.readLines()).find((l) => l.id === q.fills!.lineId);
           if (!line) return fail(`fills names ${q.fills.lineId}, which isn't a line on the quote.`);
-          q = { ...q, fills: { ...q.fills, was: line.qty } };
+          /* a line still to price takes their number as its price unless she
+             says quantity; a price goes only on a line with none (3627) */
+          const sets = q.fills.sets ?? (stillUnknown(line) ? "price" : "quantity");
+          if (sets === "price" && !stillUnknown(line)) return fail(`${line.name} has a price; a typed price goes only on a line still to price. Ask its quantity, or change its price with change_lines.`);
+          q = { ...q, fills: { ...q.fills, was: line.qty, sets } };
         }
         return { ok: true, label, said: q.question, value: { asked: true }, event: { kind: "question", author: "tiff", body: q } };
       }

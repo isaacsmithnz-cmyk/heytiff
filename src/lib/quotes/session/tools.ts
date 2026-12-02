@@ -79,8 +79,15 @@ export type Question = {
     line's unit covers in their number's unit (2.4 for 2.4 m lengths), null
     when the line is counted as they'll say it; `was`: the line's quantity
     when she asked, kept by the server, so a line changed since isn't filled
-    blind (Isaac, 14 November 2026: B, "is it free text?"). */
-export type Fills = { lineId: string; times: number; each: number | null; was: number | null };
+    blind (Isaac, 14 November 2026: B, "is it free text?").
+    `sets`: "price" when their number is the price of one, ex GST, on a line
+    still to price, set as its cost as the line's price box sets it; the
+    server settles it when she asks, so a line with no price takes a price
+    unless she says quantity (3627, 2 December 2026: Isaac typed "250" to
+    "What do you allow for decommissioning?" and the line became 250 at $0,
+    "Why is it asking me for a quantity instead of a dollar figure?"). Absent
+    on a question asked before: a quantity. */
+export type Fills = { lineId: string; times: number; each: number | null; was: number | null; sets?: "quantity" | "price" };
 
 const SOURCES = ["said", "assumed", "unknown", "fitted"] as const;
 const KINDS = ["unit", "material", "labour"] as const;
@@ -211,8 +218,9 @@ function fillsOf(raw: unknown): Fills | null {
   const times = num(r.times) ?? 1;
   const each = num(r.each);
   const was = num(r.was);
+  const sets = r.sets === "price" || r.sets === "quantity" ? r.sets : null;
   if (!lineId || !(times > 0) || times > 1000) return null;
-  return { lineId, times, each: each != null && each > 0 ? each : null, was };
+  return { lineId, times, each: each != null && each > 0 ? each : null, was, ...(sets ? { sets } : {}) };
 }
 
 /* ── the definitions she's handed ── */
@@ -692,7 +700,7 @@ export const SESSION_TOOLS: ToolDef[] = [
   {
     name: "ask",
     description:
-      "Ask the business one thing you can't know and the quote needs: one question, in plain words. Up to five short answers to tap where the answer is one of a few, each carrying the line changes it makes; none for a number they'll type (a length, a distance): give fills instead, the one line their number sets, and a plain number they type goes straight onto it. Mark go_on on an answer that leaves you work to do once it's picked (look a price up, rebuild a part): tapping it starts you again. Ask only what changes the price or the work.",
+      "Ask the business one thing you can't know and the quote needs: one question, in plain words. Up to five short answers to tap where the answer is one of a few, each carrying the line changes it makes; none for a number they'll type (a length, a distance, a dollar figure): give fills instead, the one line their number sets, and a plain number they type goes straight onto it, as its quantity, or as its price on a line still to price. Mark go_on on an answer that leaves you work to do once it's picked (look a price up, rebuild a part): tapping it starts you again. Ask only what changes the price or the work.",
     input_schema: {
       type: "object",
       properties: {
@@ -703,11 +711,12 @@ export const SESSION_TOOLS: ToolDef[] = [
         job_ask: { type: "string", description: "When it's one of the job's own asks Read the job lists under Still to ask, its id in square brackets (\"ask-3f2a9c\"): the answer goes on the job's To ask too. Leave out for your own question." },
         fills: {
           type: "object",
-          description: "On a question answered with one number, with no answers to tap: the line that number sets. Leave out when the number would change more than one line, or set something other than a quantity.",
+          description: "On a question answered with one number, with no answers to tap: the line that number sets. Leave out when the number would change more than one line, or set something other than its quantity or its price.",
           properties: {
             line_id: { type: "string" },
             times: { type: "number", description: "How many of what they're asked the line covers: 2 for \"each pump\" on two pumps. Leave out for 1." },
             each: { type: "number", description: "What one of the line's unit covers, in the unit of their number: 2.4 when they're asked metres and the line is 2.4 m lengths. Leave out when the line is counted as they'll say it." },
+            sets: { type: "string", enum: ["quantity", "price"], description: "What their number is: price, the dollars for one, ex GST, on a line still to price (\"What do you allow for removal?\"); quantity, how many. Leave out and a line still to price takes a price, any other its quantity." },
           },
           required: ["line_id"],
           additionalProperties: false,

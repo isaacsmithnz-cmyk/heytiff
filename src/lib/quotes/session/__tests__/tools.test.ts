@@ -355,6 +355,24 @@ describe("her tools, run", () => {
     }
   });
 
+  /* 3627, 2 December 2026: a dollar question on a line still to price set its quantity */
+  it("makes a number question on a line still to price set its price, and refuses a price on a priced line", async () => {
+    const was = (readLines as jest.Mock).getMockImplementation();
+    (readLines as jest.Mock).mockImplementation(async () => [
+      { id: "dec", version: 1, kind: "material", unit: "", qty: 1, optionIndex: 0, name: "Decommissioning", source: "unknown", costCents: 0, sellCents: null },
+      { id: "cab", version: 1, kind: "material", unit: "m", qty: 10, optionIndex: 0, name: "Cable", source: "assumed", costCents: 173, sellCents: null },
+    ]);
+    try {
+      const q = { question: "What do you allow for decommissioning?", answers: [] };
+      expect(await run("ask", { ...q, fills: { line_id: "dec" } })).toMatchObject({ ok: true, event: { body: { fills: { lineId: "dec", was: 1, sets: "price" } } } });
+      expect(await run("ask", { ...q, fills: { line_id: "dec", sets: "quantity" } })).toMatchObject({ ok: true, event: { body: { fills: { sets: "quantity" } } } });
+      expect(await run("ask", { question: "How many metres of cable?", answers: [], fills: { line_id: "cab" } })).toMatchObject({ ok: true, event: { body: { fills: { sets: "quantity" } } } });
+      expect(await run("ask", { question: "What does the cable cost?", answers: [], fills: { line_id: "cab", sets: "price" } })).toMatchObject({ ok: false });
+    } finally {
+      (readLines as jest.Mock).mockImplementation(was);
+    }
+  });
+
   /* the 3465 review, 5 November 2026: the question's figures were hers, not the lines' */
   it("asks about the crew with the labour lines' own figures, and sends back hours no line has", async () => {
     const was = (readLines as jest.Mock).getMockImplementation();

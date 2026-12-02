@@ -7,7 +7,7 @@ import { sessionModelFor } from "@/lib/quotes/session/model-server";
 import { startTurn, stopHere } from "@/lib/quotes/session/session-server";
 import { askStop, hasQueued, holding, stopAsked, queueAnswerEvent, queueMessage, queueTap, readSession, readThread, readThreadFrom, readTurnTimes, STILL_WORKING, tapWaiting } from "@/lib/quotes/session/store-server";
 import { answerQuestion, answerTyped, priceQuestions, TAP_WAITS } from "@/lib/quotes/session/answers-server";
-import { answeredOf } from "@/lib/quotes/session/answers";
+import { answeredOf, typedUnchecked } from "@/lib/quotes/session/answers";
 import { isErr, questionOf } from "@/lib/quotes/session/tools";
 import { researchDetailOf } from "@/lib/quotes/research";
 import { putResearchedOn } from "@/lib/quotes/lines-job-server";
@@ -130,7 +130,15 @@ export async function POST(req: Request) {
     }
     if (!r.ok) return Response.json(r, { status: 409 });
     /* an answer that leaves her work starts her, with it */
-    if (!r.goOn) return Response.json({ ok: true });
+    if (!r.goOn) {
+      /* the last of her questions answered by a tap, after a number typed
+         straight onto its line: she checks them all, as she does when the
+         typed one is the last (3627) */
+      if (!typedUnchecked((await readThread(g.orgId, target.parentRemoteId)).events)) return Response.json({ ok: true });
+      const check = await startTurn(g.orgId, target.parentRemoteId, g.userId, "", { answered: true, check: true, noMoney: !g.money, origin: new URL(req.url).origin });
+      if (check.ok) after(check.run);
+      return Response.json({ ok: true, working: check.ok });
+    }
     const started = await startTurn(g.orgId, target.parentRemoteId, g.userId, "", { answered: true, noMoney: !g.money, origin: new URL(req.url).origin });
     if (started.ok) after(started.run);
     /* she's at it: the answer waits its turn, and she takes it up when she's free */

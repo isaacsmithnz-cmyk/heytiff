@@ -51,7 +51,7 @@ jest.mock("../tools-server", () => ({
 }));
 
 import type { QuoteLine } from "../../lines";
-import { answerDeltas, answeredOf, filledQty, latestAsked, openQuestionsOf, plainNumber, typedFill, withChanges } from "../answers";
+import { answerDeltas, answeredOf, dollarsOf, filledQty, latestAsked, openQuestionsOf, plainNumber, typedFill, typedUnchecked, withChanges } from "../answers";
 import { answerQuestion, answerTyped } from "../answers-server";
 import { bookPrice, type Question } from "../tools";
 
@@ -226,5 +226,55 @@ describe("a typed number, straight onto its line", () => {
     readSession.mockResolvedValue({ id: "s1", turnId: null });
     readLines.mockResolvedValue([cab, { ...trk, qty: 4 }]);
     expect(await answerTyped("org", "job", "u", `${trunk} 3`, asked)).toBeNull();
+  });
+});
+
+/* 3627, 2 December 2026: "250" typed to "What do you allow for decommissioning?"
+   became 250 of a $0 line, and a tap after it meant she never looked */
+describe("a typed price, onto a line still to price", () => {
+  const removal = "What do you allow for decommissioning and removal of the old Toshiba?";
+  const asked = [
+    { id: 40, kind: "question" as const, author: "tiff", at: "", turnId: "t1", body: { question: removal, put: "$0, not priced", answers: [], fills: { lineId: "dec", times: 1, each: null, was: 1, sets: "price" } } },
+  ];
+  const dec = line({ id: "dec", version: 1, name: "Decommissioning and removal of old system", source: "unknown", costCents: 0, qty: 1 });
+
+  it("sets its price, not its quantity, and says it in dollars", async () => {
+    readSession.mockResolvedValue({ id: "s1", turnId: null });
+    readLines.mockResolvedValue([dec]);
+    changeLine.mockClear();
+    addEvents.mockClear();
+    expect(await answerTyped("org", "job", "u-isaac", "250", asked)).toEqual({ ok: true, left: 0 });
+    expect(changeLine).toHaveBeenCalledWith("org", "job", "dec", 1, { costCents: 25000, source: "said" }, "u-isaac", `“250”, to “${removal}”`);
+    expect(addEvents).toHaveBeenCalledWith("org", "s1", null, [
+      { kind: "message", author: "u-isaac", body: { text: "250", answered: 40, index: -1, question: removal, typed: true, landed: "Decommissioning and removal of old system: $250", had: "$0, not priced" } },
+    ]);
+  });
+
+  it("leaves it to her once the line has a price", async () => {
+    readSession.mockResolvedValue({ id: "s1", turnId: null });
+    readLines.mockResolvedValue([{ ...dec, costCents: 30000, source: "said" as const }]);
+    expect(await answerTyped("org", "job", "u", "250", asked)).toBeNull();
+  });
+
+  it("says dollars as a person would", () => {
+    expect([250, 1250.5, 0.5].map(dollarsOf)).toEqual(["$250", "$1,250.50", "$0.50"]);
+  });
+
+  it("has her check when the last answer is a tap after a typed number", () => {
+    const ev = (id: number, kind: string, author: string, body: Record<string, unknown>) => ({ id, kind, author, at: `t${id}`, body });
+    const base = [
+      ev(1, "question", "tiff", { question: removal, answers: [] }),
+      ev(2, "question", "tiff", { question: "Is one person for 10 hours right?", answers: [{ label: "Keep", changes: [] }] }),
+      ev(3, "message", "tiff", { text: "Option 1 is built." }),
+      ev(4, "message", "u1", { text: "250", answered: 1, index: -1, typed: true }),
+    ];
+    /* one still open: not yet */
+    expect(typedUnchecked(base)).toBe(false);
+    /* the tap answers the last: she checks */
+    expect(typedUnchecked([...base, ev(5, "message", "u1", { text: "Keep", answered: 2, index: 0 })])).toBe(true);
+    /* taps alone: nothing for her to check */
+    expect(typedUnchecked([...base.slice(0, 3), ev(4, "message", "u1", { text: "x", answered: 1, index: 0 }), ev(5, "message", "u1", { text: "Keep", answered: 2, index: 0 })])).toBe(false);
+    /* she has checked since */
+    expect(typedUnchecked([...base, ev(5, "message", "u1", { text: "Keep", answered: 2, index: 0 }), ev(6, "message", "tiff", { text: "Checked." })])).toBe(false);
   });
 });

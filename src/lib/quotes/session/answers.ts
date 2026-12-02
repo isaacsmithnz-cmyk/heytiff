@@ -147,6 +147,24 @@ export function filledQty(fills: Fills, n: number): number {
   return fills.each ? Math.ceil(said / fills.each - 1e-9) : Math.round(said * 100) / 100;
 }
 
+/** A typed price as the thread says it landed: "$250", "$1,250.50". */
+export const dollarsOf = (n: number): string =>
+  `$${n.toLocaleString("en-AU", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+
+/** A tap that answers the last of her open questions starts her check when a
+    number typed to one of them went straight onto its line since she last
+    worked: the typed path checks only when it's the last answer, so a typed
+    answer followed by a tap was never looked at (3627, 2 December 2026:
+    "250" stood as a quantity of 250 at $0). */
+export function typedUnchecked(events: readonly (AnyEvent & { id: number })[]): boolean {
+  if (openQuestionsOf(events).length > 0) return false;
+  let hers = -1;
+  events.forEach((e, i) => {
+    if (e.author === "tiff") hers = i;
+  });
+  return events.slice(hers + 1).some((e) => e.kind === "message" && e.body.typed === true && typeof e.body.answered === "number");
+}
+
 type OpenAsked = { id: number; question: string; fills?: Fills };
 
 /** The open question their words answer with a plain number, and the

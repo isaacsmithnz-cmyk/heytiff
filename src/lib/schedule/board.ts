@@ -277,9 +277,10 @@ export function stackDay(blocks: readonly Pick<DayBlock, "key" | "startMin" | "e
 export type BoardGroup = { key: string; rows: PersonRow[] };
 
 /** The board's people in the order it draws them, grouped where their days
-    are the same. Teams first, the largest first (then the earliest, then by
-    job number); then everyone else with something booked, A to Z; then
-    whoever has nothing booked, A to Z.
+    are the same. EVERYONE KEEPS THEIR PLACE (Isaac, 2 December 2026: "all
+    staff should keep thier position in the top, as moving them around by
+    booking group is annoying. they change postions every day"): A to Z, as
+    the board's people are, a team standing where its first person would.
 
     Only bookings group people: someone with time off or a block out on the
     board stands alone, as that is theirs, and so does someone with nothing
@@ -296,19 +297,10 @@ export function sameDays(people: readonly PersonRow[]): BoardGroup[] {
     if (k === null) alone.push(r);
     else bySig.set(k, [...(bySig.get(k) ?? []), r]);
   }
-  const first = (r: PersonRow) => r.days.flatMap((d) => d.blocks).sort((x, y) => x.startMin - y.startMin)[0];
-  const num = (r: PersonRow) => Number(first(r)?.number ?? Infinity);
-  const byName = (x: PersonRow, y: PersonRow) => x.name.localeCompare(y.name);
-  const teams: PersonRow[][] = [];
-  for (const rows of bySig.values()) {
-    if (rows.length > 1) teams.push([...rows].sort(byName));
-    else alone.push(rows[0]);
-  }
-  teams.sort((x, y) => y.length - x.length || (first(x[0])?.startMin ?? 0) - (first(y[0])?.startMin ?? 0) || num(x[0]) - num(y[0]));
-  const booked = (r: PersonRow) => r.days.some((d) => d.blocks.length > 0);
-  const rest = [...alone].sort(byName);
-  const groups = [...teams, ...rest.filter(booked).map((r) => [r]), ...rest.filter((r) => !booked(r)).map((r) => [r])];
-  return groups.map((rows) => ({ key: rows[0].staffUuid, rows }));
+  const place = new Map(people.map((r, i) => [r.staffUuid, i]));
+  const at = (r: PersonRow) => place.get(r.staffUuid) ?? 0;
+  const groups = [...bySig.values(), ...alone.map((r) => [r])].map((rows) => [...rows].sort((x, y) => at(x) - at(y)));
+  return groups.sort((x, y) => at(x[0]) - at(y[0])).map((rows) => ({ key: rows[0].staffUuid, rows }));
 }
 
 /** "Ben", "Ben and Gus", "Ben, Gus and Hamish": a team's people by first name. */

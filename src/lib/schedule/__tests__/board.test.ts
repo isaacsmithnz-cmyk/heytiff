@@ -253,7 +253,7 @@ describe("people whose board is the same share a column or a row (the calendar, 
   const person = (staffUuid: string, name: string, ...days: DayBlock[][]): PersonRow => ({ staffUuid, name, days: days.map((blocks, i) => ({ day: `2026-11-${27 + i}`, blocks, away: [] })) });
   const on = (key: string, job: string, startMin: number, endMin: number) => blk(startMin, endMin, { key, jobUuid: job, number: job });
 
-  it("puts the people on one job for the same hours together, the largest team first, then the booked, then the free", () => {
+  it("puts the people on one job for the same hours together, everyone in their own place, A to Z (Isaac, 2 December 2026)", () => {
     const people = [
       person("a", "Ava Fake", [on("a1", "3517", 420, 930)]),
       person("b", "Ben Fake", [on("b1", "2472", 420, 900)]),
@@ -264,7 +264,7 @@ describe("people whose board is the same share a column or a row (the calendar, 
       person("g", "Gus Fake", [on("g1", "3517", 420, 930)]),
     ];
     const groups = sameDays(people);
-    expect(groups.map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["a", "d", "g"], ["b", "f"], ["e"], ["c"]]);
+    expect(groups.map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["a", "d", "g"], ["b", "f"], ["c"], ["e"]]);
     expect(groups[0].key).toBe("a");
     expect(firstNames(groups[0].rows.map((r) => r.name))).toBe("Ava, Dan and Gus");
   });
@@ -286,7 +286,7 @@ describe("people whose board is the same share a column or a row (the calendar, 
       { staffUuid: "c", name: "Cal Fake", days: [{ day: "2026-11-27", blocks: [on("c1", "3517", 420, 600)], away: [off] }] },
       { staffUuid: "d", name: "Dan Fake", days: [{ day: "2026-11-27", blocks: [on("d1", "3517", 420, 600)], away: [off] }] },
     ];
-    expect(sameDays(people).map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["c"], ["d"], ["a"], ["b"]]);
+    expect(sameDays(people).map((g) => g.rows.map((r) => r.staffUuid))).toEqual([["a"], ["b"], ["c"], ["d"]]);
   });
 
   it("over a week, groups only the people whose every day is the same", () => {

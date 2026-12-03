@@ -19,7 +19,7 @@ import { fullNameOf } from "@/lib/staff/name";
 import { aliasesByStaff } from "@/lib/staff/aliases-query";
 import type { BookCompany, BookJob } from "./find-job";
 import type { TeamMember } from "./people";
-import type { DayBooking } from "./tools";
+import type { DayBooking, UsedFound } from "./tools";
 
 const PAGE = 1000;
 const MOST = 20_000;
@@ -115,4 +115,10 @@ export async function bookingsOn(orgId: string, staffId: string, day: string): P
       ? [{ job: number.get((r.job_uuid ?? "").toLowerCase()) ?? null, start: r.start_date.slice(11, 16), end: r.end_date.slice(11, 16) }]
       : [],
   );
+}
+
+/** What was said used, found in the price book through the phone's Used finder (loaded when asked, as above). */
+export async function usedFound(orgId: string, words: string, jobUuid: string): Promise<UsedFound[] | null> {
+  const { readUsedWords } = await import("@/lib/mobile/used-read");
+  return readUsedWords(orgId, words, jobUuid);
 }

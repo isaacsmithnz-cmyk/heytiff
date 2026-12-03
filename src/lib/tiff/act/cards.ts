@@ -14,7 +14,12 @@ import { ACTION_KINDS, type Action, type ActionKind } from "@/lib/tiff/action-ev
 
 export type CardJob = { uuid: string; number: string | null; client: string | null; address: string | null };
 export type CardPerson = { id: string; name: string };
-export type UsedItem = { what: string; qty: number; unit: string };
+/** One thing used, as the business's price book has it when it's found there (Isaac, 2 December 2026: "she should
+    just show you the item from price book, and it knows quantity there"): its name and code, counted by the metre
+    ("m") or as a count (""), the book deciding which; `qty` null until how long or how many is said. Not found,
+    it's the words as said; found as more than one item, `choices` to pick from (the job's Used keeps them too). */
+export type UsedChoice = { supplierKey: string; code: string; name: string; hint: string; unit?: string | null };
+export type UsedItem = { what: string; qty: number | null; unit: string; said?: string; supplierKey?: string | null; code?: string | null; choices?: UsedChoice[] | null };
 
 export type Card = {
   /** "c1", "c2": one turn's cards, in the order drafted. */
@@ -86,7 +91,7 @@ export function cardLines(c: Card): string[] {
     reminder: [`Remind ${who}`, when, c.text ?? "", job],
     task: [`Task for ${who}`, c.text ?? "", c.day ? `due ${fmtAuWeekdayDayMonth(c.day)}` : "", job],
     status: [`Job goes to ${c.status ?? ""}`, job],
-    used: ["Used on the job", job, ...(c.items ?? []).map((i) => `${i.qty} ${i.unit} ${i.what}`)],
+    used: ["Used on the job", job, ...(c.items ?? []).map(usedLine)],
     time: [`Time on the job for ${who}`, job, when],
     leave: [`Leave for ${who}`, [c.day ? fmtAuWeekdayDayMonth(c.day) : "", c.untilDay && c.untilDay !== c.day ? `to ${fmtAuWeekdayDayMonth(c.untilDay)}` : ""].join(" ").trim(), c.text ?? ""],
     block_out: [`Block out ${who}`, when, c.text ?? ""],
@@ -95,6 +100,9 @@ export function cardLines(c: Card): string[] {
   };
   return lines[c.kind].filter((l) => l && l.trim());
 }
+
+/** "3 m PAIR COIL 1/4 3/8", "2 wall brackets", "? m PAIR COIL" while its length isn't said. */
+export const usedLine = (i: UsedItem) => [i.qty ?? "?", i.unit, i.what].filter((x) => x !== "" && x != null).join(" ");
 
 export const jobLine = (j: CardJob) => [j.number ? `#${j.number}` : "", j.client ?? "", j.address ?? ""].filter(Boolean).join(", ");
 
@@ -114,7 +122,7 @@ export function cardActions(c: Card): Action[] {
     c.kind === "new_job"
       ? [c.text, c.address].filter(Boolean).join(" ")
       : c.kind === "used"
-        ? (c.items ?? []).map((i) => `${i.qty} ${i.unit} ${i.what}`).join("; ")
+        ? (c.items ?? []).map(usedLine).join("; ")
         : c.kind === "contact"
           ? c.contact?.name
           : c.text;
@@ -173,8 +181,28 @@ export function cardFrom(raw: unknown): Card | null {
     ? r.items.slice(0, 20).flatMap((i): UsedItem[] => {
         const o = (i && typeof i === "object" ? i : {}) as Record<string, unknown>;
         const what = txt(o.what, 200);
-        const qty = typeof o.qty === "number" && o.qty > 0 ? o.qty : 0;
-        return what && qty ? [{ what, qty, unit: txt(o.unit, 20) }] : [];
+        const qty = typeof o.qty === "number" && o.qty > 0 && o.qty <= 9999 ? o.qty : null;
+        const code = txt(o.code, 80);
+        const choices = Array.isArray(o.choices)
+          ? o.choices.slice(0, 4).flatMap((x): UsedChoice[] => {
+              const ch = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+              return txt(ch.code, 80) && txt(ch.supplierKey, 80)
+                ? [{ supplierKey: txt(ch.supplierKey, 80), code: txt(ch.code, 80), name: txt(ch.name, 200), hint: txt(ch.hint, 60), unit: txt(ch.unit, 10) || null }]
+                : [];
+            })
+          : [];
+        return what
+          ? [
+              {
+                what,
+                qty,
+                unit: txt(o.unit, 20),
+                ...opt("said", txt(o.said, 300)),
+                ...(code && txt(o.supplierKey, 80) ? { supplierKey: txt(o.supplierKey, 80), code } : {}),
+                ...(choices.length && !code ? { choices } : {}),
+              },
+            ]
+          : [];
       })
     : [];
   const c = (r.contact && typeof r.contact === "object" ? r.contact : null) as Record<string, unknown> | null;

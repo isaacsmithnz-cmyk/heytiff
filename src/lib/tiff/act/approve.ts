@@ -19,6 +19,9 @@ import { siteMatchOf } from "@/lib/email/proposal-server";
 import { doSkill, undoSkill, type SkillCtx } from "@/lib/workboard/note-skills-file";
 import type { ProposedSkill, SkillMade } from "@/lib/workboard/note-skills";
 import { jobHref } from "@/lib/shell/links";
+import { addUsed, dayFor } from "@/lib/mobile/used";
+import { unitOfItem, type Ready } from "@/lib/mobile/used-plan";
+import { currentItemsByCode } from "@/lib/quotes/price-book-server";
 import { cardLines, type Card } from "./cards";
 import { undoFrom, undoToken, type ActUndo } from "./undo-token";
 
@@ -217,14 +220,36 @@ export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key
     }
 
     case "used": {
-      if (!c.items?.length) return no("Nothing on the card was used.");
-      const made: SkillMade[] = [];
-      for (const [i, it] of c.items.entries()) {
-        const step = await doSkill(r.skill, { kind: "used", what: it.what, qty: it.qty, unit: it.unit }, i, { kind: "job", id: c.job!.uuid }, opts(r, c));
-        if (!step.made) return made.length ? { ok: true, line: `Partly on the job's Used. ${step.line}`, undo: signed({ do: "skills", made }) } : no(step.line);
-        made.push(step.made);
+      /* written as the phone's Used writes it (addUsed), each item as the price book has it: a book item's unit is
+         read again from the book (unitOfItem), never taken from the card, as the Used route does for units "book" */
+      const items = c.items ?? [];
+      if (!items.length) return no("Nothing on the card was used.");
+      const short = items.find((i) => !i.qty);
+      if (short) return no(`${short.unit === "m" ? "How long" : "How many"} for ${short.what}?`);
+      const codes = [...new Set(items.flatMap((i) => (i.code ? [i.code] : [])))];
+      const book = codes.length ? await currentItemsByCode(who.orgId, codes).catch(() => []) : [];
+      const ready: Ready[] = items.map((i) => {
+        const item = i.code ? (book.find((b) => b.code === i.code && b.supplierKey === i.supplierKey) ?? book.find((b) => b.code === i.code)) : undefined;
+        return {
+          said: i.said ?? i.what,
+          name: item?.name ?? i.what,
+          qty: i.qty!,
+          unit: i.code ? unitOfItem(item ? { name: item.name, uom: item.uom } : { name: i.what, uom: null }) : i.unit === "m" ? "m" : null,
+          supplierKey: i.code ? (i.supplierKey ?? null) : null,
+          code: i.code ?? null,
+          choices: i.code ? null : (i.choices ?? null),
+        };
+      });
+      const day = await dayFor(who.orgId, r.today);
+      if (!day) return no("The job's Used list for today couldn't be opened.");
+      const res = await addUsed(await scheduleCtx(who), c.job!.uuid, day, items.map((i) => i.said ?? i.what).join("; "), ready);
+      if (!res.added.length) {
+        const a = res.asks[0];
+        return no(a ? `${a.name} is on the job's Used already (${a.had}${a.unit ? ` ${a.unit}` : ""}). Change it there if it's more.` : "Nothing was put on the job's Used.");
       }
-      return { ok: true, line: "On the job's Used", undo: signed({ do: "skills", made }) };
+      const line = res.added.length < ready.length ? "Partly on the job's Used: some were there already" : "On the job's Used";
+      const made: SkillMade = { index: 0, kind: "used", line, undo: { do: "used", job: c.job!.uuid, ids: res.added.map((l) => l.id) }, undone: false };
+      return { ok: true, line, undo: signed({ do: "skills", made: [made] }) };
     }
 
     case "time": {

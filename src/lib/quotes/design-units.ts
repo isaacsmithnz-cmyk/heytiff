@@ -705,6 +705,31 @@ export function answersOf(designId: string, q: JoinQuestion, book: Book): Answer
   ];
 }
 
+/* TIFF TOOK THE DESIGN'S UNIT OFF ON THE PERSON'S WORD (3581, 2 December
+   2026). She took the attic console off the quote as Isaac said; the
+   design still had it, so the join asked "the design's one or the quote's
+   none?", "The design's one" was tapped and the console came back, and the
+   quote and the design argued till Isaac gave up ("It's arguing between the
+   design and the quote"). A unit line she took off this turn already says
+   the quote's side: where the join then asks only to take her units out of
+   the design (or leave its whole system off), that answer is hers, carried
+   as she ends the turn, never one that adds or swaps anything. Pure. */
+
+/** The answer Tiff's removals give a question, `gone` the design's units
+    whose lines she took off this turn; null where they don't answer it. */
+export function answerOfRemoved(designId: string, q: JoinQuestion, book: Book, gone: ReadonlySet<string>): Answer | null {
+  const answers = answersOf(designId, q, book);
+  if (q.kind === "design-only") {
+    return q.system.units.length > 0 && q.system.units.every((u) => gone.has(u.id)) ? (answers.find((a) => a.key === "leave") ?? null) : null;
+  }
+  if (q.kind !== "heads") return null;
+  const quote = answers.find((a) => a.key === "quote");
+  if (!quote) return null;
+  const drops = quote.steps.filter((s): s is Extract<Step, { step: "drop" }> => s.step === "drop");
+  if (drops.length === 0 || !drops.every((s) => gone.has(s.unitId))) return null;
+  return quote.steps.every((s) => s.step === "drop" || s.step === "join") ? quote : null;
+}
+
 const NUMBER_WORDS = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const countWord = (n: number) => NUMBER_WORDS[n] ?? String(n);
 

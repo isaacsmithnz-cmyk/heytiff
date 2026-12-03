@@ -30,7 +30,17 @@ jest.mock("../store-server", () => ({
 }));
 const answerQuestion = jest.fn(async (..._a: unknown[]): Promise<{ ok: true; goOn: boolean } | { ok: false; reason: string }> => ({ ok: true, goOn: false }));
 jest.mock("../answers-server", () => ({ answerQuestion: (...a: unknown[]) => (answerQuestion as jest.Mock)(...a) }));
-jest.mock("../tools-server", () => ({ sessionTools: () => async () => ({ ok: true, value: null, label: "x" }) }));
+/* a tool run takes the design's units of a unit line off, as remove_line does (3581) */
+let removedOnRun: string[] = [];
+jest.mock("../tools-server", () => ({
+  TIFF: "tiff",
+  sessionTools: (_o: string, _j: string, _origin: unknown, removed?: (ids: string[]) => void) => async () => {
+    if (removedOnRun.length) removed?.(removedOnRun);
+    return { ok: true, value: null, label: "x" };
+  },
+}));
+const followRemovedUnits = jest.fn(async (..._a: unknown[]) => 1);
+jest.mock("../../design-units-server", () => ({ followRemovedUnits: (...a: unknown[]) => (followRemovedUnits as jest.Mock)(...a) }));
 const readJobSources = jest.fn(async () => ({ sources: [] as { id: string; kind: string; label: string; text: string; at: string | null }[], left: 0 }));
 jest.mock("../job-sources-server", () => ({ readJobSources: (...a: unknown[]) => (readJobSources as jest.Mock)(...a) }));
 jest.mock("../model-server", () => ({
@@ -328,4 +338,35 @@ describe("a person's Stop", () => {
     /* her turn over, there's nothing here to stop */
     expect(stopHere("t1")).toBe(false);
   });
+});
+
+/* 3581, 2 December 2026: the console she took off came back through the design's question */
+it("follows the design's units whose lines she took off, as her turn ends", async () => {
+  removedOnRun = ["obj_console"];
+  followRemovedUnits.mockClear();
+  const model = scripted([
+    { content: [{ type: "tool_use", id: "c1", name: "remove_line", input: { id: "l1", version: 1, why: "later" } }], stopReason: "tool_use" },
+    { content: [{ type: "text", text: "Taken off." }], stopReason: "end_turn" },
+  ]);
+  const started = await startTurn("org", "job", "u1", "Take the study off", { modelName: "m", model });
+  if (!started.ok) throw new Error("not started");
+  await started.run();
+  expect(followRemovedUnits).toHaveBeenCalledWith("org", "job", ["obj_console"], "tiff");
+  removedOnRun = [];
+});
+
+/* 3581: "1. Is 2 people right for the return visit?" in her words, never asked */
+it("sends her back once with a question in her words that isn't on the job's questions", async () => {
+  followRemovedUnits.mockClear();
+  readOpenQuestions.mockResolvedValue([]);
+  const model = scripted([
+    { content: [{ type: "text", text: "Done.\n\n1. Is 2 people right for the return visit?" }], stopReason: "end_turn" },
+    { content: [{ type: "text", text: "Done." }], stopReason: "end_turn" },
+  ]);
+  const started = await startTurn("org", "job", "u1", "Price the return visit", { modelName: "m", model });
+  if (!started.ok) throw new Error("not started");
+  await started.run();
+  expect(model.calls).toHaveLength(2);
+  expect(JSON.stringify(model.calls[1])).toContain("without asking (ask)");
+  expect(followRemovedUnits).not.toHaveBeenCalled();
 });

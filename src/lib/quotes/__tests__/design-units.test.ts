@@ -2,7 +2,7 @@
    what Tiff asks where they don't (design-units.ts). The shapes are 3406's
    and 3423's, the names made up. */
 import type { DesignDocument } from "@/lib/studio/document";
-import { answersOf, designRowOf, joinOf, questionWords, quoteGroups, readJoin, roomWordsOf, type Book, type UnitLine } from "../design-units";
+import { answerOfRemoved, answersOf, designRowOf, joinOf, questionWords, quoteGroups, readJoin, roomWordsOf, type Book, type UnitLine } from "../design-units";
 
 const book: Book = {
   idu: ["PEFY-P20VMX-E", "PEFY-P25VMX-E", "PEFY-P32VMX-E", "PEFY-P40VMX-E", "PEFY-P15VMX-E", "PEFY-P63VMX-E", "PEFY-P71VMA-E4", "MSZ-AP42VGD2", "MSZ-AP25VGD2", "MSZ-AP50VGD2", "PEA-M125HAA"],
@@ -333,5 +333,64 @@ describe("whose change it was, once they're joined", () => {
     expect(r.follow).toEqual([{ kind: "gone", lineId: "s", units: [], left: 0 }]);
     expect(r.lines.s).toEqual({ from: "design", units: [], gone: 1 });
     expect(r.questions).toEqual([]);
+  });
+});
+
+describe("a unit Tiff took off the quote is taken out of the design as her turn ends (3581)", () => {
+  /* the shape of 3581's System 2, the names made up: a multi with the master's
+     head and a head for a study still being built */
+  const d = doc(
+    [
+      {
+        id: "s2",
+        name: "System 2",
+        type: "multi",
+        allocations: [
+          { id: "o2", role: "odu", model: "MXZ-4F80VGD", roomId: null },
+          { id: "hm", role: "idu", model: "MSZ-AP42VGD2", roomId: "rM" },
+          { id: "hs", role: "idu", model: "MSZ-AP25VGD2", roomId: "rS" },
+        ],
+      },
+    ],
+    { rM: "Master", rS: "Study" }
+  );
+  const kept = [line("System 2", "Outdoor unit", "MXZ-4F80VGD"), line("System 2", "Indoor unit, Master", "MSZ-AP42VGD2")];
+
+  test("the study's line gone, the join asks only to take it out of the design: that's her answer", () => {
+    const r = readJoin({ doc: d, lines: kept, accepted: [], book })!;
+    const q = r.questions.find((x) => x.kind === "heads")!;
+    expect(q).toBeDefined();
+    const a = answerOfRemoved("dsn_1", q, book, new Set(["hs"]))!;
+    expect(a.label).toBe("Take them out of the design");
+    expect(a.steps).toContainEqual({ step: "drop", unitId: "hs" });
+    expect(a.steps.every((s) => s.step === "drop" || s.step === "join")).toBe(true);
+  });
+
+  test("a unit she never took off is still the person's to answer", () => {
+    const r = readJoin({ doc: d, lines: kept, accepted: [], book })!;
+    const q = r.questions.find((x) => x.kind === "heads")!;
+    expect(answerOfRemoved("dsn_1", q, book, new Set())).toBeNull();
+    expect(answerOfRemoved("dsn_1", q, book, new Set(["hm"]))).toBeNull();
+  });
+
+  test("swapped for another model in the same room, nothing is taken out of the design", () => {
+    const swapped = [...kept, line("System 2", "Indoor unit, Study", "MSZ-AP50VGD2")];
+    const r = readJoin({ doc: d, lines: swapped, accepted: [], book })!;
+    for (const q of r.questions) expect(answerOfRemoved("dsn_1", q, book, new Set(["hs"]))).toBeNull();
+  });
+
+  test("every unit of a system gone, the system is left off the quote", () => {
+    const two = doc(
+      [
+        { id: "s1", name: "System 1", type: "split", allocations: [{ id: "o1", role: "odu", model: "MUZ-AP42VG2", roomId: null }, { id: "hl", role: "idu", model: "MSZ-AP42VGD2", roomId: "rL" }] },
+        { id: "s2", name: "System 2", type: "multi", allocations: [{ id: "o2", role: "odu", model: "MXZ-4F80VGD", roomId: null }, { id: "hm", role: "idu", model: "MSZ-AP42VGD2", roomId: "rM" }, { id: "hs", role: "idu", model: "MSZ-AP25VGD2", roomId: "rS" }] },
+      ],
+      { rL: "Lounge", rM: "Master", rS: "Study" }
+    );
+    const r = readJoin({ doc: two, lines: [line("System 1", "Outdoor unit", "MUZ-AP42VG2"), line("System 1", "Indoor unit, Lounge", "MSZ-AP42VGD2")], accepted: [], book })!;
+    const q = r.questions.find((x) => x.kind === "design-only")!;
+    expect(q).toBeDefined();
+    expect(answerOfRemoved("dsn_1", q, book, new Set(["o2", "hm", "hs"]))?.steps).toEqual([{ step: "leave-off", systemId: "s2" }]);
+    expect(answerOfRemoved("dsn_1", q, book, new Set(["hs"]))).toBeNull();
   });
 });

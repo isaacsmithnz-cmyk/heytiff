@@ -11,6 +11,7 @@ import { pricedLinks, readUnitChoices } from "./links-server";
 import type { QuoteLine } from "./lines";
 import type { LineJoin } from "./design-join";
 import {
+  answerOfRemoved,
   answersOf,
   bookOf,
   designRowOf,
@@ -191,6 +192,27 @@ export async function answerDesignJoin(orgId: string, jobUuid: string, questionI
     if (!r.ok) return r;
   }
   return { ok: true };
+}
+
+/** The design's units whose lines Tiff took off this turn, followed on
+    the join as she ends it (design-units.ts answerOfRemoved): each
+    question her removals answer is answered so, as her. The number carried. */
+export async function followRemovedUnits(orgId: string, jobUuid: string, unitIds: readonly string[], by: string): Promise<number> {
+  if (unitIds.length === 0) return 0;
+  const now = await readNow(orgId, jobUuid);
+  if (!now) return 0;
+  const gone = new Set(unitIds);
+  const line = (id: string) => now.lines.find((l) => l.id === id);
+  let carried = 0;
+  for (const q of now.read.questions) {
+    const answer = answerOfRemoved(now.read.design.id, q, now.book, gone);
+    if (!answer) continue;
+    const said = `${why(q, answer.label)}: the quote's units were taken off as asked`;
+    let ok = true;
+    for (const s of answer.steps) ok = ok && (await carry(orgId, jobUuid, now.read.option, s, line, new Map(), by, said)).ok;
+    if (ok) carried++;
+  }
+  return carried;
 }
 
 async function carry(

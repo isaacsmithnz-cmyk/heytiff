@@ -51,8 +51,9 @@ export type TurnDeps = {
       and the turn ends where it is, saved (STOP_NOTE). */
   signal?: AbortSignal;
   /** As she goes to answer, what sends her back once with what she missed
-      (send-back.ts), given the person's message and the tools run this turn. */
-  sendBack?: (message: string, ran: readonly string[]) => string | null;
+      (send-back.ts), given the person's message, the tools run this turn
+      and the words she's answering with. */
+  sendBack?: (message: string, ran: readonly string[], said: string) => string | null | Promise<string | null>;
   /** When, ms since the epoch, she's told to answer with what she has, as at
       the round cap: the turn runs inside a function that is stopped at its
       maxDuration, and a stopped turn says nothing at all. */
@@ -272,7 +273,7 @@ export async function runTurn(start: SessionState, message: string, deps: TurnDe
          of the working-notes mocks: "Worked through it · 26 steps") */
       /* going to answer with something missed, she's sent back once: what
          she said is then her working, and the note never reaches the thread */
-      const back = calls.length === 0 && !atCap && !sentBack ? (deps.sendBack?.(message, ran) ?? null) : null;
+      const back = calls.length === 0 && !atCap && !sentBack ? ((await deps.sendBack?.(message, ran, said)) ?? null) : null;
       if (said) events.push({ kind: "reply", author: "tiff", body: { text: said, ...(calls.length || back ? { working: true } : {}) } });
       state = { ...state, messages: [...state.messages, { role: "assistant", content }] };
       if (back) {

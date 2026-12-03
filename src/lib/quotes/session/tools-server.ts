@@ -32,8 +32,10 @@ import { readLatestWriteUp, readOpenQuestions, readSession } from "./store-serve
 export const TIFF = "tiff";
 
 /** `origin`: where the headless browser draws a plan's pages, for a plan
-    she has read from a turn; without it she uses the plans already read. */
-export function dbStore(orgId: string, jobUuid: string, origin: string | null = null): QuoteStore {
+    she has read from a turn; without it she uses the plans already read.
+    `removedUnits`: told the design's units of each unit line she takes off,
+    for the join to follow as her turn ends (followRemovedUnits). */
+export function dbStore(orgId: string, jobUuid: string, origin: string | null = null, removedUnits?: (unitIds: string[]) => void): QuoteStore {
   let products: Promise<Product[]> | null = null;
   let hour: Promise<number | null> | null = null;
   let supplier: Promise<string | null> | null = null;
@@ -41,7 +43,13 @@ export function dbStore(orgId: string, jobUuid: string, origin: string | null = 
     readLines: () => readLines(orgId, jobUuid),
     addLine: (row, why) => addLine(orgId, jobUuid, row, TIFF, why),
     changeLine: (id, version, patch, why) => changeLine(orgId, jobUuid, id, version, patch, TIFF, why),
-    removeLine: (id, version, why) => removeLine(orgId, jobUuid, id, version, TIFF, why),
+    removeLine: async (id, version, why) => {
+      const was = removedUnits ? (await readLines(orgId, jobUuid)).find((l) => l.id === id) : undefined;
+      const res = await removeLine(orgId, jobUuid, id, version, TIFF, why);
+      const units = was?.kind === "unit" ? (was.design?.units ?? []) : [];
+      if (res.ok && units.length) removedUnits?.(units);
+      return res;
+    },
     copyOption: (from, to) => copyOption(orgId, jobUuid, from, to, TIFF),
     nameOption: (option, name) => nameOption(orgId, jobUuid, option, name, TIFF),
     research: async (lineId, what) => {
@@ -110,6 +118,6 @@ export function linePricer(orgId: string, jobUuid = "") {
   };
 }
 
-export function sessionTools(orgId: string, jobUuid: string, origin: string | null = null) {
-  return makeTools(dbStore(orgId, jobUuid, origin));
+export function sessionTools(orgId: string, jobUuid: string, origin: string | null = null, removedUnits?: (unitIds: string[]) => void) {
+  return makeTools(dbStore(orgId, jobUuid, origin, removedUnits));
 }

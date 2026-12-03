@@ -348,8 +348,12 @@ function makeToolRun(store: QuoteStore) {
         const version = typeof input.version === "number" ? input.version : -1;
         const why = typeof input.why === "string" ? input.why.slice(0, 400) : "";
         if (!id || !why) return fail("Name the line by its id and version, and say why.");
+        /* what it was, from the line itself, for a figure said of it after (3581: a $2,190 console that was $940.80) */
+        const was = (await store.readLines()).find((l) => l.id === id);
         const res = await store.removeLine(id, version, why);
-        return res.ok ? { ok: true, label, value: { removed: id } } : fail(res.reason);
+        return res.ok
+          ? { ok: true, label, value: { removed: id, ...(was ? { was: { name: was.name, code: was.code, qty: was.qty, unit: was.unit, cost_each_cents: was.costCents, ...(was.sellCents != null ? { sell_each_cents: was.sellCents } : {}) } } : {}) } }
+          : fail(res.reason);
       }
       case "add_kit": {
         const k = kitAskOf(input);

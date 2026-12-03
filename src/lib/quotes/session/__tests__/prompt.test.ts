@@ -91,7 +91,15 @@ it("checks every system's outdoor takes its indoors before its units go on", () 
 
 /* the bench, 15 October: "please confirm" in her words, never asked, though the crew and days moved every quote they were given for */
 it("asks the crew and days she worked out as a question, not in passing", () => {
-  expect(sessionSystemPrompt()).toMatch(/Then ask the crew and days as a question \(ask\), every visit's in it and what you worked out its put: nothing moves a quote more\./);
+  expect(sessionSystemPrompt()).toMatch(/Then ask the team and days as one question \(ask\), for the whole job start to finish, with each visit you worked out in its put: nothing moves a quote more\./);
+});
+
+/* 3581, 2 December 2026: "3 people, 2 days" given to each visit, 120 h for 40; a $2,190 console that was $1,175 */
+it("takes a team and days as the whole job, and says only figures a tool gave", () => {
+  const p = sessionSystemPrompt();
+  expect(p).toMatch(/is the whole job, start to finish, unless they name a visit: share it across the visits the job takes, never give the same to each visit\./);
+  expect(p).toMatch(/comes off that option's lines whole: the unit, its pipe, cable, drain and its visit\./);
+  expect(p).toMatch(/Every figure you say \(a price, a cost, a length, hours\) is one a tool gave you in this turn/);
 });
 
 /* Isaac, 2026-10-17, on 27 Proident ("check design tool"): "I think Tiff can

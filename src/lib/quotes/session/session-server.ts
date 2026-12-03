@@ -8,9 +8,10 @@ import { answerQuestion } from "./answers-server";
 import { briefOf } from "./job-sources";
 import { readJobSources } from "./job-sources-server";
 import { SESSION_TOOLS } from "./tools";
-import { sessionTools } from "./tools-server";
+import { sessionTools, TIFF } from "./tools-server";
+import { followRemovedUnits } from "../design-units-server";
 import { ANSWER_BY_S, runTurn, type TurnEnd } from "./turn";
-import { sendBack } from "./send-back";
+import { sendBack, unasked, unaskedSendBack } from "./send-back";
 import { MONEY_WORDS, NO_MONEY_WORDS } from "../money-hidden";
 
 /* A PERSON'S MESSAGE TO TIFF, ON A QUOTE (slice 4.1): the turn is taken
@@ -166,6 +167,8 @@ export async function startTurn(
           looking = false;
         });
     }, STOP_LOOK_MS);
+    /* the design's units whose lines she takes off, followed on the join as she ends (3581) */
+    const removed: string[] = [];
     try {
       return await runTurn({ messages: session.messages, summary: session.summary }, message, {
         model,
@@ -173,8 +176,15 @@ export async function startTurn(
         system: sessionSystemPrompt({ writeUpFirst: writeUpFirst() }),
         tools: SESSION_TOOLS,
         effort: chosenEffort(),
-        runTool: sessionTools(orgId, jobUuid, opts.origin ?? null),
-        sendBack,
+        runTool: sessionTools(orgId, jobUuid, opts.origin ?? null, (ids) => removed.push(...ids)),
+        /* the load's room_load, then a question in her words alone (3581) */
+        sendBack: async (m, ran, words) => {
+          const load = sendBack(m, ran);
+          if (load) return load;
+          const open = await readOpenQuestions(orgId, session.id).catch(() => null);
+          const qs = open ? unasked(words, open) : [];
+          return qs.length ? unaskedSendBack(qs) : null;
+        },
         answerBy,
         save: (state, events, spent) => saveRound(orgId, session.id, turnId, state, session.spentUsd + spent, events),
         live: live.put,
@@ -183,6 +193,7 @@ export async function startTurn(
     } finally {
       clearInterval(look);
       running.delete(turnId);
+      if (removed.length) await followRemovedUnits(orgId, jobUuid, removed, TIFF).catch((err) => console.error("[quote-session] design not followed:", err));
       await live.done();
       await endTurn(session.id, turnId);
     }

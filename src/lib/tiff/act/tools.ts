@@ -15,7 +15,7 @@
 import type { Capability } from "@/lib/permissions";
 import type { ActionKind } from "@/lib/tiff/action-evals/grade";
 import type { Viewer } from "@/lib/tiff/registry";
-import { cardLines, jobLine, type Card, type CardJob, type CardPerson, type Pick } from "./cards";
+import { cardLines, jobLine, type Card, type CardJob, type CardPerson, type Pick, type UsedItem } from "./cards";
 import { findJobs, type Found, type JobAsk, type JobBook } from "./find-job";
 import { keptPlace, placeAlike, saidPlace } from "./place";
 import { findPeople, type TeamMember } from "./people";
@@ -34,6 +34,8 @@ export type TurnState = {
   customers: (name: string) => Promise<{ name: string; via: string; client: string | null; address: string | null; job: { number: string } | null }[]>;
   /** The job on the screen, when there is one. */
   screenJob: CardJob | null;
+  /** What was used, found in the business's price book (lib/mobile/used-read's readUsedWords): null when it couldn't be read. */
+  usedFind?: (words: string, jobUuid: string) => Promise<UsedFound[] | null>;
   /** A person's bookings on a day, for what a new booking runs into. */
   bookings?: (staffId: string, day: string) => Promise<DayBooking[]>;
   cards: Card[];
@@ -43,6 +45,34 @@ export type TurnState = {
   /** Jobs find_job has shown this turn, by number: only these go on a card. */
   seen: Map<string, CardJob>;
 };
+
+/** One thing found in the price book, as lib/mobile/used-plan's Found has it. */
+export type UsedFound = {
+  said: string;
+  name: string;
+  qty: number | null;
+  unit: string | null;
+  supplierKey: string | null;
+  code: string | null;
+  choices: { supplierKey: string; code: string; name: string; hint: string; unit?: string | null }[] | null;
+};
+
+/** The card's items from what the book found: its name and its count, by the metre or not, as the book has it. */
+export function usedItemsOf(found: readonly UsedFound[]): UsedItem[] {
+  return found.map((f) => {
+    /* still to pick, but every choice is by the metre (a coil of each make): it's metres, and a count said isn't one */
+    const metres = !f.code && !!f.choices?.length && f.choices.every((c) => c.unit === "m");
+    const qty = f.qty && f.qty > 0 ? f.qty : null;
+    return {
+      what: f.name || f.said,
+      qty: metres && f.unit !== "m" ? null : qty,
+      unit: f.unit === "m" || metres ? "m" : "",
+      said: f.said,
+      ...(f.supplierKey && f.code ? { supplierKey: f.supplierKey, code: f.code } : {}),
+      ...(!f.code && f.choices?.length ? { choices: f.choices.slice(0, 4) } : {}),
+    };
+  });
+}
 
 /** One booking on someone's day: its job's number, and "HH:MM" start and end. */
 export type DayBooking = { job: string | null; start: string; end: string };
@@ -420,20 +450,44 @@ export const ACT_TOOLS: readonly ActTool[] = [
     label: "Drafting what was used",
     needs: "workboard",
     section: "jobs",
-    description: "Draft materials used on a job: each item as said, how many, and its unit (each, m).",
+    description: "Draft materials used on a job: each item as said, how many, and its unit (each, m). Each is looked up in the price book and counted as the book has it; the card asks how long or how many when it wasn't said.",
     inputSchema: withJob(
       {
         items: {
           type: "array",
-          items: { type: "object", properties: { what: { type: "string" }, qty: { type: "number" }, unit: { type: "string" } }, required: ["what", "qty", "unit"], additionalProperties: false },
+          items: {
+            type: "object",
+            properties: {
+              what: { type: "string" },
+              qty: { type: "number", description: "How many or how long, as said; 0 when not said" },
+              unit: { type: "string", description: "m when said in metres, else each" },
+              said: { type: "string", description: "The words said for this one, with its amount, as said ('3 metres of off cut pipe 1/4 3/8')" },
+            },
+            required: ["what", "qty", "unit", "said"],
+            additionalProperties: false,
+          },
         },
       },
       ["items"]
     ),
     run: async (st, input) => {
-      const items = (Array.isArray(input.items) ? input.items : []).map((i) => i as Record<string, unknown>).map((i) => ({ what: s(i.what), qty: Number(i.qty) || 0, unit: s(i.unit) || "each" })).filter((i) => i.what && i.qty > 0);
-      if (!items.length) refuse("What was used, and how many?");
-      return draft(st, { kind: "used", job: await jobByNumber(st, s(input.job)), items }, input);
+      const said = (Array.isArray(input.items) ? input.items : [])
+        .map((i) => i as Record<string, unknown>)
+        .map((i) => ({ what: s(i.what), qty: Number(i.qty) > 0 ? Number(i.qty) : null, unit: s(i.unit), words: s(i.said) }))
+        .filter((i) => i.what);
+      if (!said.length) refuse("What was used?");
+      const job = await jobByNumber(st, s(input.job));
+      /* THE PRICE BOOK DECIDES (Isaac, 2 December 2026: "need this to be bulletproof across orgs"): each thing found
+         in the business's own book, as the phone's Used finds it, and counted as the book counts it: an off cut of
+         pipe is the pair coil, How long? in metres. Not read, the words stand as said. */
+      const words = said.map((i) => i.words || [i.qty, /^(each|ea|x)$/i.test(i.unit) ? "" : i.unit, i.what].filter(Boolean).join(" ")).join("; ");
+      const found = st.usedFind ? await st.usedFind(words, job.uuid).catch(() => null) : null;
+      const items: UsedItem[] = found?.length
+        ? usedItemsOf(found)
+        : said.map((i) => ({ what: i.what, qty: i.qty, unit: /^(m|metres?|meters?)$/i.test(i.unit) ? "m" : "", said: i.words || i.what }));
+      /* an amount not said is asked on the card itself, in its box */
+      const out = draft(st, { kind: "used", job, items }, input);
+      return { ...out, from_price_book: !!found?.length, ...(items.some((i) => i.qty == null) ? { amounts_to_say: "The card asks how long or how many." } : {}) };
     },
   },
   {

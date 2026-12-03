@@ -2,7 +2,7 @@
 import { cardFrom, type Card } from "../cards";
 import { isActUser } from "../switch";
 import { undoFrom, undoToken } from "../undo-token";
-import { clashLines } from "../tools";
+import { clashLines, usedItemsOf } from "../tools";
 
 const who = { orgId: "org-1", userId: "auth0|abc" };
 const SECRET = "test-secret";
@@ -68,9 +68,22 @@ describe("a card back from the phone", () => {
     expect(c.text).toHaveLength(4000);
   });
 
-  it("keeps what was used, and drops an item with no amount", () => {
-    const c = cardFrom({ kind: "used", job: card.job, items: [{ what: "pair coil 1/4 3/8", qty: 3, unit: "m" }, { what: "tape", qty: 0, unit: "" }] })!;
-    expect(c.items).toEqual([{ what: "pair coil 1/4 3/8", qty: 3, unit: "m" }]);
+  it("keeps what was used: a book item with its code, a length still to say, and choices", () => {
+    const c = cardFrom({
+      kind: "used",
+      job: card.job,
+      items: [
+        { what: "PAIR COIL 1/4 3/8 X20M", qty: 3, unit: "m", said: "off cut of pipe", supplierKey: "sup-a", code: "PC1438" },
+        { what: "tape", qty: 0, unit: "" },
+        { what: "wall bracket", qty: 2, unit: "", choices: [{ supplierKey: "sup-a", code: "WB1", name: "WALL BRACKET 450", hint: "450" }, { code: "no-supplier" }] },
+        { qty: 1 },
+      ],
+    })!;
+    expect(c.items).toEqual([
+      { what: "PAIR COIL 1/4 3/8 X20M", qty: 3, unit: "m", said: "off cut of pipe", supplierKey: "sup-a", code: "PC1438" },
+      { what: "tape", qty: null, unit: "" },
+      { what: "wall bracket", qty: 2, unit: "", choices: [{ supplierKey: "sup-a", code: "WB1", name: "WALL BRACKET 450", hint: "450", unit: null }] },
+    ]);
   });
 });
 
@@ -88,5 +101,25 @@ describe("what a booking runs into", () => {
   it("says one that starts as it ends, and nothing when it's clear", () => {
     expect(clashLines("Leo Ipsum", false, "12:00", 60, day)).toEqual(["Leo's on #1006 from 13:00."]);
     expect(clashLines("Leo Ipsum", false, "15:00", 60, day)).toEqual([]);
+  });
+});
+
+describe("what was used, as the price book has it", () => {
+  it("is metres, with its length to say, when every choice is a coil", () => {
+    const [i] = usedItemsOf([
+      { said: "an off cut of pipe", name: "Pipe 1/4 3/8", qty: 1, unit: null, supplierKey: null, code: null, choices: [{ supplierKey: "a", code: "C5", name: "PAIRED COIL X 5M", hint: "5 m", unit: "m" }, { supplierKey: "a", code: "C20", name: "PAIRED COIL X 20M", hint: "20 m", unit: "m" }] },
+    ]);
+    expect([i!.qty, i!.unit]).toEqual([null, "m"]);
+  });
+  it("is the book's item, by the metre when the book says so, with no length until it's said", () => {
+    expect(
+      usedItemsOf([
+        { said: "off cut of pipe 1/4 3/8", name: "PAIR COIL 1/4 3/8 X20M", qty: null, unit: "m", supplierKey: "sup-a", code: "PC1438", choices: null },
+        { said: "2 wall brackets", name: "wall brackets", qty: 2, unit: null, supplierKey: null, code: null, choices: [{ supplierKey: "sup-a", code: "WB1", name: "WALL BRACKET 450", hint: "450" }] },
+      ]),
+    ).toEqual([
+      { what: "PAIR COIL 1/4 3/8 X20M", qty: null, unit: "m", said: "off cut of pipe 1/4 3/8", supplierKey: "sup-a", code: "PC1438" },
+      { what: "wall brackets", qty: 2, unit: "", said: "2 wall brackets", choices: [{ supplierKey: "sup-a", code: "WB1", name: "WALL BRACKET 450", hint: "450" }] },
+    ]);
   });
 });

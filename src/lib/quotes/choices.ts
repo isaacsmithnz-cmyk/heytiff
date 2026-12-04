@@ -385,3 +385,31 @@ export function approvalTimes(
     ...choices.flatMap((c) => (c.editedAt ? [c.editedAt] : [])),
   ];
 }
+
+/* AN OPTION THAT'S ONLY A SMALL CHANGE BECOMES A CHOICE (3607, 2 December
+   2026). Tiff had no way to make a choice, her rule said "each option is a
+   whole job", and 3607 came out as four whole copies of one underfloor
+   ducted job: on/off or linear zones, by one kitchen outlet or a second
+   kicker (Isaac: "It's created 4 different options, and some of them are
+   just minor changes. I thought we tidied this section up"). What one
+   option has that another hasn't is the choice: the base's own lines that
+   differ are the alternative in the price, the other's the one out of it. */
+
+/** A line as two options are compared: everything that prices or names it. */
+const signature = (l: Pick<LineFields, "kind" | "code" | "name" | "qty" | "unit" | "costCents" | "sellCents" | "system" | "group">) =>
+  JSON.stringify([l.kind, (l.code ?? "").toUpperCase(), l.name.trim().toLowerCase(), l.qty, l.unit, l.costCents, l.sellCents ?? null, l.system.trim().toLowerCase(), l.group.trim().toLowerCase()]);
+
+/** What `base` has that `other` hasn't (its rows, by id) and what `other`
+    has that `base` hasn't (as lines an alternative keeps); a line the same
+    on both is matched once each, so two of a thing against one leaves one. */
+export function optionDiff(base: readonly QuoteLine[], other: readonly QuoteLine[]): { only: QuoteLine[]; extra: LineFields[] } {
+  const left = new Map<string, QuoteLine[]>();
+  for (const l of base) left.set(signature(l), [...(left.get(signature(l)) ?? []), l]);
+  const extra: LineFields[] = [];
+  for (const l of other) {
+    const same = left.get(signature(l));
+    if (same?.length) same.shift();
+    else extra.push(keptLine(l)!);
+  }
+  return { only: [...left.values()].flat(), extra };
+}

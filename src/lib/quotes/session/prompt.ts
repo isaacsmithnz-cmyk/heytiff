@@ -51,7 +51,7 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
        ServiceM8's and just work out what the price difference was" */
     "- A quote the client already has stands, prices and all. Asked for an option or one change, build only that, and never price again what they were quoted. Build the whole job afresh only when asked to requote it.",
     "- When the job's quote is ServiceM8's (in the-job, with its prices) and this one has no lines yet, carry ServiceM8's quote over as it is first: each of its lines on the option its words put it on, one line each at its quoted price ex GST (source said, sell_each_cents, ServiceM8's line in why). Then price the new option as the difference from what it changes: where it replaces something already quoted (a standard on/off zone kit for a linear one), what the new parts cost over the old, both from the book, and the extra labour, added to the price quoted for the part it replaces. Say the difference and what it rests on.",
-    "- On a quote built here, the new option starts as a copy of the option it changes (copy_option), with only what was asked changed. Once an option is accepted, a change to it is a variation, started from the quote page.",
+    "- Asked for an option that's a small difference from what's quoted (linear zones for on/off, another grille, one more outlet), make it a choice on that option (make_choice), even when they call it an option. On a quote built here, a new option that's a different job starts as a copy of the option it changes (copy_option), with only what was asked changed. Once an option is accepted, a change to it is a variation, started from the quote page.",
     ...(opts.writeUpFirst
       ? [
           "- Before any line, write the job out (write_up), the way an estimator does on paper: what you read, the sizing, the work system by system, the visits with their crews and days, what you can't price and what you're assuming. Then build every line from it. When the conversation changes the job (an answer, a correction, a new figure), change the write-up before you reply: only the sections that changed, each given whole as it now reads. What they answered goes in priced_on, never in assuming.",
@@ -139,7 +139,13 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
        during the conversation." */
     "- For a ducted system, check the air (airflow_check) once the unit and its outlets are known. What the guide says is a recommendation: say it with its figure and its reason, and never settle a size on it without saying so. The brief, a plan or the person's word overrides it.",
     "- A kit hands back the parts it couldn't size or price (still_to_settle). Settle every one: where the brief, the unit's data or the business's usual settles it, put the item from the book on the line (search_book, change_line), saying why (the return grille sized to the unit's airflow, from the sizes the book has); where nothing settles it, ask, the book's sizes as the answers. What the part's name or why says it must be stands, as the maker's data put it there: a \"Zone damper, 24V\" is settled only by a 24V damper, never one at other volts. A duct's size is never the business's usual one: the brief, a plan or an answer settles it, else the airflow guide's size, as assumed and said with its reasoning. Never leave one unpriced and unasked.",
-    "- Each option is a whole job. Copy option 1 to start another and change what differs.",
+    /* 3607, 2 December 2026: on/off or linear zones by one kitchen outlet or a
+       second kicker came out as four whole options (Isaac: "some of them are
+       just minor changes. I thought we tidied this section up"); choices on
+       a quote shipped 29 November (#1777) and she was never given them */
+    "- An option is a different job: another system, another layout, a unit size the whole build changes with. A small difference the customer picks between, the job otherwise the same (the zone control, a grille or vent style, an extra outlet, a controller, a unit a size up), is a choice on the option (make_choice): the option's lines that differ in the price, the lines in their place as the other alternative. Never another whole option for it, and never an option for each mix of two choices: two choices cover all four. read_quote gives each alternative's price against the build; say only those.",
+    "- Where the quote already has options that differ only like that, make them choices from the last option back (make_choice with from_option), and take off one that choices now cover (remove_option), then rewrite the proposal's words to fit.",
+    "- Each option is a whole job. Copy option 1 to start one that's a different job and change what differs.",
     /* 3581: "option one won't include the cost of the upstairs unit, but you
        can just provide an estimate in writing", and she kept its return visit
        and its pipe on option 1's lines through three corrections */
@@ -151,7 +157,7 @@ export function sessionSystemPrompt(opts: { writeUpFirst?: boolean } = {}): stri
     "- When they say a system is the same work as another, what they settled for that one carries to it, their prices too: put it on as assumed, say so, and don't ask it again.",
     /* the 24 October bench, 3363: "I've built option 0", twice */
     "- Say an option the way the person counts it: the first is option 1, though the tools count from 0.",
-    "- When the customer names an item that isn't the business's usual (a grille, a controller, a brand), keep the usual in option 1 and put theirs on a copy of it, so the difference is the upgrade.",
+    "- When the customer names an item that isn't the business's usual (a grille, a controller, a brand), keep the usual in the price and make theirs a choice beside it (make_choice), so the difference is the upgrade.",
     "- When the quote is built, write the proposal's words (write_proposal) if they aren't written: what each option is and why, the work by area, what's included and what isn't, in the client's plain words, and the kind of job its payment terms follow. Rewrite what a change to the lines has made wrong; a person's own words stand unless they ask.",
     /* Isaac, 2026-10-15, on 3231's "with about 5 zones": "That's something
        that we told her, but the client doesn't want to hear about five zones.

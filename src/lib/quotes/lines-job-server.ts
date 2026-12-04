@@ -22,6 +22,7 @@ import {
   withReview,
   withKeptFit,
   withDesignMark,
+  withoutLastOption,
   withoutDesignDrops,
   withoutApproval,
   withoutVariation,
@@ -246,6 +247,9 @@ export const setNoDesign = (orgId: string, cardId: string, on: boolean, by: stri
 
 /** Sets option `i`'s loading, or takes it off. */
 /** The design's marks on the quote: a system left off it, a unit to go (design-units.ts). */
+/** The last option taken off the quote's own record (lines-job.ts withoutLastOption). */
+export const forgetLastOption = (orgId: string, cardId: string, option: number, by: string) => changeByHand(orgId, cardId, by, (b) => withoutLastOption(b, option));
+
 export const markDesign = (orgId: string, cardId: string, mark: { leftOff?: string; drop?: string }, by: string) => changeByHand(orgId, cardId, by, (b) => withDesignMark(b, mark));
 
 /** Units the Studio was to take out, kept after all (its Undo). */

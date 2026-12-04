@@ -153,7 +153,16 @@ it("keeps the quote the client already has, and prices a new option as the diffe
   expect(p).toContain("A quote the client already has stands, prices and all.");
   expect(p).toContain("carry ServiceM8's quote over as it is first");
   expect(p).toContain("what the new parts cost over the old, both from the book, and the extra labour");
-  expect(p).toContain("the new option starts as a copy of the option it changes (copy_option)");
+  expect(p).toContain("a new option that's a different job starts as a copy of the option it changes (copy_option)");
+});
+
+/* 3607, 2 December 2026: four whole options for two small differences */
+it("makes a small difference a choice on the option, never another whole option", () => {
+  const p = sessionSystemPrompt();
+  expect(p).toContain("make it a choice on that option (make_choice), even when they call it an option");
+  expect(p).toMatch(/is a choice on the option \(make_choice\)/);
+  expect(p).toContain("never an option for each mix of two choices: two choices cover all four");
+  expect(p).toContain("make them choices from the last option back (make_choice with from_option)");
 });
 
 /* Isaac, 2026-10-24: "ok" to the VRF kit */

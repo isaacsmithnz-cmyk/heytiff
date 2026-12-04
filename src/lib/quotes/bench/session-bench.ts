@@ -139,6 +139,11 @@ export function memoryStore(opts: {
     lastWriteUp: async () => opts.writeUp ?? null,
     airflowGuide: async () => opts.airflowGuide ?? null,
     design: async (id) => (opts.design ? opts.design(id) : { found: false, reason: NO_DESIGN }),
+    /* the bench keeps whole options: a choice is made only in the app */
+    choices: async () => [],
+    makeChoice: async () => ({ ok: false, reason: "Choices aren't made on the bench." }),
+    choiceFromOption: async () => ({ ok: false, reason: "Choices aren't made on the bench." }),
+    removeOption: async () => ({ ok: false, reason: "Options aren't taken off on the bench." }),
   };
 }
 

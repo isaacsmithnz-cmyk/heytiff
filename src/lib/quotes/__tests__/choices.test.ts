@@ -14,6 +14,7 @@ import {
   dropChoice,
   edited,
   keptLine,
+  optionDiff,
   priceChoices,
   putInPrice,
   renameChoice,
@@ -323,5 +324,35 @@ describe("an approval, through a swap to what the customer ticked", () => {
   it("comes off with a change to what a choice offers: an alternative added, named or taken off", () => {
     expect(approvalStands(approved, approvalTimes(before, [unit, { ...vents, editedAt: "2026-11-29T02:30:00Z" }]))).toBe(false);
     expect(approvalStands(approved, approvalTimes(before, [unit, { ...vents, editedAt: "2026-11-29T00:45:00Z" }]))).toBe(true);
+  });
+});
+
+/* 3607, 2 December 2026: two options the same job but for the zone control */
+describe("an option that's a small change from another, as a choice", () => {
+  const onOff = line({ optionIndex: 0, group: "Pipe, power and controls", name: "Zone interface, on/off", code: "ZC-S", costCents: 50000 });
+  const damper = line({ optionIndex: 0, group: "Ductwork and grilles", name: "Zone damper, 24V", code: "ZD", qty: 5, costCents: 7500 });
+  const unitA = line({ optionIndex: 0, name: "Ducted indoor", code: "PEA-M125", kind: "unit", costCents: 300000 });
+  const linear = line({ optionIndex: 1, group: "Pipe, power and controls", name: "Zone interface, linear", code: "ZC-L", costCents: 57800 });
+  const sensors = line({ optionIndex: 1, group: "Pipe, power and controls", name: "Wireless sensor", code: "ZR-S", qty: 5, costCents: 5500 });
+  const other = [{ ...damper, id: "d2", optionIndex: 1 }, { ...unitA, id: "u2", optionIndex: 1 }, linear, sensors];
+
+  test("what the base has that the other hasn't is in the price; the other's in its place", () => {
+    const d = optionDiff([onOff, damper, unitA], other);
+    expect(d.only.map((l) => l.id)).toEqual([onOff.id]);
+    expect(d.extra.map((f) => f.name)).toEqual(["Zone interface, linear", "Wireless sensor"]);
+    expect(d.extra.every((f) => !("id" in f) && !f.choice)).toBe(true);
+  });
+
+  test("a line the other only adds leaves nothing of the base's in the price", () => {
+    const kicker = line({ optionIndex: 1, name: "Second kitchen kicker (allowance)", sellCents: 40000 });
+    const d = optionDiff([onOff, damper], [{ ...onOff, id: "o2", optionIndex: 1 }, { ...damper, id: "d3", optionIndex: 1 }, kicker]);
+    expect(d.only).toEqual([]);
+    expect(d.extra.map((f) => f.name)).toEqual(["Second kitchen kicker (allowance)"]);
+  });
+
+  test("a count that differs is a difference; one the same on both is matched once each", () => {
+    const d = optionDiff([damper, { ...damper, id: "d9" }], [{ ...damper, id: "d2", optionIndex: 1, qty: 6 }, { ...damper, id: "d4", optionIndex: 1 }]);
+    expect(d.only).toHaveLength(1);
+    expect(d.extra.map((f) => f.qty)).toEqual([6]);
   });
 });

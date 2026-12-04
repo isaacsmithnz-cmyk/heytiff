@@ -3,7 +3,7 @@
    beside the switch. */
 import { readingFromQuote } from "@/lib/certs/from-quote";
 import type { QuoteLine } from "../lines";
-import { byHandOf, fitKept, fitPrint, withKeptFit, sentStands, variationInSm8, variationMaterials, variationUntouched, withVariation, withVariationSent, withoutVariation, labourTasks, labourVisits, stageNamed, linesDraft, linesHours, linesMaterials, linesUnits, toggleAccepted, withApproval, withWorkOrderSent, withoutApproval, withSent, withLoading, withName, withNoDesign, withProposal } from "../lines-job";
+import { byHandOf, fitKept, fitPrint, withKeptFit, sentStands, variationInSm8, variationMaterials, variationUntouched, withVariation, withVariationSent, withoutVariation, labourTasks, labourVisits, stageNamed, linesDraft, linesHours, linesMaterials, linesUnits, toggleAccepted, withApproval, withWorkOrderSent, withoutApproval, withSent, withLoading, withName, withNoDesign, withProposal, withoutLastOption } from "../lines-job";
 import type { UnitSpecs } from "../lookups";
 import { acceptedOptions } from "../proposal";
 
@@ -407,5 +407,39 @@ describe("a quote's choices, as the draft keeps them", () => {
   it("has none where the draft keeps none", () => {
     expect(byHandOf({ byHand: {} })).not.toHaveProperty("choices");
     expect(byHandOf({ byHand: { choices: "nonsense" } })).not.toHaveProperty("choices");
+  });
+});
+
+/* 3607, 2 December 2026: an option made a choice is taken off, its words and all */
+describe("the last option taken off the quote's own record", () => {
+  test("its name, words, what was typed of them, loading, choices and yes go; the rest stay", () => {
+    const b = byHandOf({
+      byHand: {
+        names: ["On/off", "Linear"],
+        accepted: [],
+        loading: { 0: { pct: 10, why: "access" }, 1: { pct: 5, why: "x" } },
+        proposal: {
+          title: "Ducted",
+          intro: "",
+          options: [{ summary: "A", areas: [], included: [] }, { summary: "B", areas: [], included: [] }],
+          notIncluded: [],
+          choice: "one",
+          payment: { preset: "standard", stages: [] },
+          notes: [],
+          breakdown: false,
+          breakdownWords: { "0:units": { name: "Units", detail: "" }, "1:units": { name: "Units", detail: "" } },
+          updatedAt: "",
+          approvedAt: null,
+          approvedBy: null,
+          typed: ["title", "summary-0", "summary-1", "work-1"],
+        },
+      },
+    });
+    const a = withoutLastOption(b, 1);
+    expect(a.names).toEqual(["On/off"]);
+    expect(a.proposal!.options).toHaveLength(1);
+    expect(a.proposal!.typed).toEqual(["title", "summary-0"]);
+    expect(Object.keys(a.proposal!.breakdownWords).some((k) => k.startsWith("1:"))).toBe(false);
+    expect(Object.keys(a.loading)).toEqual(["0"]);
   });
 });

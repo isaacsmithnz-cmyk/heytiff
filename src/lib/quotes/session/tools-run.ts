@@ -1,7 +1,9 @@
 import type { Product } from "../families";
 import { unitFeatures } from "../features";
 import { KIT_WORD, normaliseKitFacts, type KitFacts, type KitKey } from "../kits";
-import type { QuoteLine } from "../lines";
+import type { LineFields, QuoteLine } from "../lines";
+import { keptLine, type QuoteChoice } from "../choices";
+import type { Made } from "../choices-tiff-server";
 import { stillUnknown } from "../lines-price";
 import { findInBook, offerFor, supplierOffer, type UnitLookup } from "../lookups";
 import type { TaskKey } from "../settings";
@@ -71,7 +73,12 @@ export type QuoteStore = {
   /** the refrigerant to add to a system, by its maker's book */
   charge: (brand: string, ask: ChargeAsk) => Promise<Charge>;
   /** each option's total ex GST, cents; not ok when pricing isn't set up */
-  totals: () => Promise<{ ok: true; options: number[] } | { ok: false }>;
+  totals: () => Promise<{ ok: true; options: number[]; choices?: Record<string, number[]> } | { ok: false }>;
+  /** the quote's choices: each a pick-one group of lines on an option (choices.ts) */
+  choices: () => Promise<QuoteChoice[]>;
+  makeChoice: (p: { option: number; name: string; inName: string; lineIds: string[]; altName: string; alt: LineFields[] }) => Promise<Made>;
+  choiceFromOption: (p: { option: number; from: number; name: string; inName: string; altName: string }) => Promise<Made>;
+  removeOption: (option: number, why: string) => Promise<{ ok: true; removed: number } | { ok: false; reason: string }>;
   /** the supplier the job buys from, where it sells the item; null: any */
   supplier: () => Promise<string | null>;
   /** people's changes to her lines on past quotes, this kind of job's or every kind's (13.1) */
@@ -147,7 +154,7 @@ const visitRead = (v: LineVisit) => ({
     stand, so the figure she says is the figure on the page. On 3423 she said
     "about $207 ex GST so far" from a read taken before the units and labour
     went on, and made up a reason for it (Isaac, 30 October 2026). */
-const CHANGES_MONEY = new Set(["add_lines", "change_line", "remove_line", "add_kit", "copy_option", "build_labour"]);
+const CHANGES_MONEY = new Set(["add_lines", "change_line", "remove_line", "add_kit", "copy_option", "build_labour", "make_choice", "remove_option"]);
 
 /** Who goes or how long it takes, on the client's paper: they'd hold the
     business to it if one person goes or it's done sooner (3423, Isaac, 30
@@ -201,7 +208,17 @@ function makeToolRun(store: QuoteStore) {
     const fail = (error: string): ToolOutcome => ({ ok: false, error, label });
     switch (name) {
       case "read_quote": {
-        const [lines, price, tasks] = await Promise.all([store.readLines(), store.totals(), store.taskHours()]);
+        const [lines, price, tasks, choices] = await Promise.all([store.readLines(), store.totals(), store.taskHours(), store.choices()]);
+        const choiceName = new Map(choices.map((c) => [c.key, c.name]));
+        /* each choice with each alternative's price against the build as it stands, from the pricing (3607) */
+        const choicesOn = (i: number) =>
+          choices
+            .filter((c) => c.option === i)
+            .map((c) => ({
+              choice: c.name,
+              in_price: c.alts[c.inPrice]?.name ?? "",
+              alternatives: c.alts.map((a, k) => ({ name: a.name, ...(price.ok && price.choices?.[c.key] ? { ex_gst_cents_vs_built: price.choices[c.key]![k] ?? null } : {}), ...(a.lines ? { lines: a.lines.map((l) => `${l.qty} ${l.name}`) } : {}) })),
+            }));
         const options = Math.max(1, ...lines.map((l) => l.optionIndex + 1));
         const set = Object.fromEntries(Object.entries(tasks.hours).filter(([, h]) => h != null));
         return {
@@ -216,6 +233,7 @@ function makeToolRun(store: QuoteStore) {
                  option's labour: what assumed labour rests on */
               ...(Object.keys(set).length ? { your_task_hours: set, by_your_task_hours: taskCheck(lines.filter((l) => l.optionIndex === i), tasks.hours, tasks.dayHours) } : {}),
               still_to_price: lines.filter((l) => l.optionIndex === i && stillUnknown(l)).map((l) => l.name),
+              ...(choicesOn(i).length ? { choices: choicesOn(i) } : {}),
               lines: lines
                 .filter((l) => l.optionIndex === i)
                 .map((l) => ({
@@ -231,6 +249,7 @@ function makeToolRun(store: QuoteStore) {
                   cost_each_cents: l.costCents,
                   source: l.source,
                   ...(l.estimate ? { estimate: true } : {}),
+                  ...(l.choice && choiceName.has(l.choice) ? { choice: choiceName.get(l.choice) } : {}),
                   ...(l.visit ? { visit: visitRead(l.visit) } : { why: l.why }),
                 })),
             })),
@@ -383,6 +402,36 @@ function makeToolRun(store: QuoteStore) {
         const n = (v: unknown) => (typeof v === "number" ? Math.max(0, Math.min(19, Math.round(v))) : -1);
         const res = await store.copyOption(n(input.from), n(input.to));
         return res.ok ? { ok: true, label, value: { copied: true } } : fail(res.reason);
+      }
+      case "make_choice": {
+        const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(19, Math.round(v))) : -1);
+        const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 60) : "");
+        const option = n(input.option);
+        const name = words(input.name);
+        const inName = words(input.in_price_name);
+        const altName = words(input.alt_name);
+        if (option < 0 || !name || !inName || !altName) return fail("Name the option, the choice, the alternative in the price and the other.");
+        const said = (m: Made) => (m.ok ? { ok: true as const, label, said: name, value: { choice: name, in_price: { name: inName, lines: m.inPrice }, other: { name: altName, lines: m.alt }, read_quote: "for each alternative's price against the build" } } : fail(m.reason));
+        if (input.from_option != null) return said(await store.choiceFromOption({ option, from: n(input.from_option), name, inName, altName }));
+        const ids = Array.isArray(input.line_ids) ? input.line_ids.filter((x): x is string => typeof x === "string").slice(0, 60) : [];
+        const alt: LineFields[] = [];
+        for (const r of Array.isArray(input.alt_lines) ? input.alt_lines.slice(0, 40) : []) {
+          const l = newLineOf({ ...(r && typeof r === "object" ? r : {}), option });
+          if (isErr(l)) return fail(l.error);
+          const row = await lineFor(store, l);
+          if (typeof row === "string") return fail(row);
+          const f = keptLine({ ...row, why: l.why });
+          if (!f) return fail(`${l.name} couldn't be made a line.`);
+          alt.push(f);
+        }
+        return said(await store.makeChoice({ option, name, inName, lineIds: ids, altName, alt }));
+      }
+      case "remove_option": {
+        const option = typeof input.option === "number" ? Math.round(input.option) : -1;
+        const why = typeof input.why === "string" ? input.why.slice(0, 300) : "";
+        if (option < 0 || !why) return fail("Name the option and say why.");
+        const res = await store.removeOption(option, why);
+        return res.ok ? { ok: true, label, value: { removed_option: option, lines: res.removed } } : fail(res.reason);
       }
       case "compare_with": {
         const lineId = typeof input.line_id === "string" ? input.line_id.slice(0, 60) : "";

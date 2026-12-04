@@ -697,6 +697,31 @@ export const SESSION_TOOLS: ToolDef[] = [
     description: "Start an option as a copy of another's lines, to change from there.",
     input_schema: { type: "object", properties: { from: { type: "integer" }, to: { type: "integer" } }, required: ["from", "to"], additionalProperties: false },
   },
+  /* 3607, 2 December 2026: four whole options for two small differences */
+  {
+    name: "make_choice",
+    description:
+      "Make a choice on an option: a small difference the customer picks (on/off or linear zones, one kitchen outlet or two, a grille style), one build with each alternative's price against it, in place of another whole option. Either name the option's lines that differ (line_ids: the alternative in the price; none where it adds nothing) and the lines in their place (alt_lines, as add_lines takes them), or name from_option: another option that's this job but for that change, which becomes the alternative and is taken off. from_option must be the last option: make the last first.",
+    input_schema: {
+      type: "object",
+      properties: {
+        option: { type: "integer", description: "The option the choice is on, counted from 0." },
+        name: { type: "string", description: "What the customer chooses, in their words: \"Zone control\", \"Kitchen outlets\"." },
+        in_price_name: { type: "string", description: "The alternative in the price as it's built: \"On/off zones\"." },
+        alt_name: { type: "string", description: "The other alternative: \"Linear zones with wireless sensors\"." },
+        from_option: { type: "integer", description: "Another option, the last, that's this job but for the change: it becomes alt_name and is taken off." },
+        line_ids: { type: "array", items: { type: "string" }, maxItems: 60 },
+        alt_lines: { type: "array", maxItems: MAX_ADD, items: { type: "object", properties: lineFields, required: ["option", "group", "name", "kind", "qty", "source", "why"], additionalProperties: false } },
+      },
+      required: ["option", "name", "in_price_name", "alt_name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "remove_option",
+    description: "Take the last option off the quote, every line of it and its words: one that's the same job as another, or what choices on another now cover (both of two choices picked). Only the last; never an accepted one.",
+    input_schema: { type: "object", properties: { option: { type: "integer" }, why: { type: "string" } }, required: ["option", "why"], additionalProperties: false },
+  },
   {
     name: "ask",
     description:
@@ -791,6 +816,8 @@ export const TOOL_LABELS: Record<string, string> = {
   remove_line: "Took a line off",
   add_kit: "Added a kit",
   copy_option: "Copied an option",
+  make_choice: "Made a choice",
+  remove_option: "Took an option off",
   name_option: "Named an option",
   write_proposal: "Wrote the proposal",
   plan_parts: "Planned the quote",

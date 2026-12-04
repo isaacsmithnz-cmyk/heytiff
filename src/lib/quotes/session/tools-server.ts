@@ -5,6 +5,7 @@ import type { Product } from "../families";
 import { addKit } from "../kits-server";
 import { addLine, changeLine, copyOption, readLines, removeLine } from "../lines-server";
 import { addCompared, nameOption, readByHand, saveProposal } from "../lines-job-server";
+import { choiceFromOption, makeChoice, removeLastOption } from "../choices-tiff-server";
 import { jobKind, readCorrections } from "../corrections-server";
 import { jobFiles, lookAt, planPickOf } from "./job-files-server";
 import { jobPlanRooms } from "@/lib/jobs/plans-server";
@@ -99,8 +100,12 @@ export function dbStore(orgId: string, jobUuid: string, origin: string | null = 
     },
     totals: async () => {
       const p = await readQuotePrice(orgId, jobUuid);
-      return p.ok ? { ok: true, options: p.options.map((o) => o.build.exGstCents) } : { ok: false };
+      return p.ok ? { ok: true, options: p.options.map((o) => o.build.exGstCents), ...(p.choices ? { choices: p.choices.diffs } : {}) } : { ok: false };
     },
+    choices: () => (jobUuid ? readByHand(orgId, jobUuid).then((b) => b.choices ?? []) : Promise.resolve([])),
+    makeChoice: (p) => makeChoice(orgId, jobUuid, p, TIFF),
+    choiceFromOption: (p) => choiceFromOption(orgId, jobUuid, p, TIFF),
+    removeOption: (option, why) => removeLastOption(orgId, jobUuid, option, why, TIFF),
   };
 }
 

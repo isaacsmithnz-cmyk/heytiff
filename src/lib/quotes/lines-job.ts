@@ -438,6 +438,31 @@ export function toggleAccepted(b: ByHand, i: number, by = "", now = ""): ByHand 
 /** The accepted quote sent to ServiceM8 as a work order, and what it carried. */
 export const withWorkOrderSent = (b: ByHand, by: string, now: string, content: string): ByHand => ({ ...b, workOrderSent: { at: now, by, content } });
 
+/** The last option taken off the quote's own record (its lines go through
+    removeLine): its name, its words on the proposal and what a person typed
+    of them, its breakdown words, its loading, its choices and its yes. Only
+    the last, so no other option's number moves. */
+export function withoutLastOption(b: ByHand, option: number): ByHand {
+  const block = /^(?:summary|work|included)-(\d{1,2})$/;
+  const loading = Object.fromEntries(Object.entries(b.loading).filter(([k]) => Number(k) < option));
+  const proposal = b.proposal
+    ? {
+        ...b.proposal,
+        options: b.proposal.options.slice(0, option),
+        typed: b.proposal.typed.filter((k) => !(block.test(k) && Number(block.exec(k)![1]) >= option)),
+        breakdownWords: Object.fromEntries(Object.entries(b.proposal.breakdownWords ?? {}).filter(([k]) => Number(k.split(":")[0]) < option)),
+      }
+    : b.proposal;
+  return {
+    ...b,
+    names: b.names.slice(0, option),
+    proposal,
+    loading,
+    accepted: b.accepted.filter((i) => i < option),
+    ...(b.choices ? { choices: b.choices.filter((c) => c.option < option) } : {}),
+  };
+}
+
 /** Option `i` named; blank takes the name off. */
 export function withName(b: ByHand, i: number, name: unknown): ByHand {
   const names = [...b.names];

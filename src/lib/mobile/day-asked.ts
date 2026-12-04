@@ -13,3 +13,13 @@
 export function onDayServes(onDate: string, asked: string, today: string): boolean {
   return asked === today || onDate === asked;
 }
+
+/** The day a read is for: `on`, a day already over, for its wrap-up the morning after or any day after that it's
+    still owed; else today. It was a week back at most, and an older day owed was read as TODAY: the wrap-up asked
+    after today's jobs under that day's name and kept the answers there, so the old day was never wrapped up and came
+    round again after today's Done (Isaac, 4 December 2026: "the wrap up is a shit show. Its bringin me around in
+    circles and mixing days up", 24 November owed, 10 days back, wrapped with today's jobs). A day with no clock on
+    reads as nothing, which wraps it up. */
+export function dayAsked(on: string | null | undefined, realToday: string): string {
+  return on && /^\d{4}-\d{2}-\d{2}$/.test(on) && !Number.isNaN(Date.parse(`${on}T12:00:00Z`)) && on <= realToday ? on : realToday;
+}

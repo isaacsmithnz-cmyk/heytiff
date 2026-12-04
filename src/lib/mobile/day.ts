@@ -23,7 +23,7 @@ import { joinDay, type Away } from "./day-join";
 import { forgetPosition } from "./where";
 import { blockOf, BLOCK_WORDS, gapsOf, offThePay, type DayBlock, type DayGap } from "./day-blocks";
 import { HOLD_MS, isLeftOn, lastSeen, mayRestart, settlesNow, shiftEnd, SHIFT_AFTER_MS, SHIFT_BEFORE_MS, sm8Wall, stopHoursOf, stopsAt, type Seen } from "./day-stop";
-import { onDayServes } from "./day-asked";
+import { dayAsked, onDayServes } from "./day-asked";
 
 export { AWAY_KEPT_MS, joinDay, type Away } from "./day-join";
 
@@ -452,8 +452,7 @@ export async function readDay(ctx: MobileCtx, now: number = Date.now(), until?: 
   const nowIso = new Date(now).toISOString();
   const thinking = until && !Number.isNaN(Date.parse(until)) && Date.parse(until) <= now ? new Date(Date.parse(until)).toISOString() : null;
   const realToday = wallMinute(nowIso, zone)?.slice(0, 10) ?? nowIso.slice(0, 10);
-  /* a day already over, for its wrap-up the morning after: a week back at most */
-  const today = on && /^\d{4}-\d{2}-\d{2}$/.test(on) && on <= realToday && Date.parse(`${realToday}T12:00:00Z`) - Date.parse(`${on}T12:00:00Z`) <= 7 * 86_400_000 ? on : realToday;
+  const today = dayAsked(on, realToday);
   const [row, normal, { settings }] = await Promise.all([dayRow(ctx, today, now, realToday), normalOf(ctx), getPaySettings(ctx.orgId)]);
   const officeClocksOn = paidTimeOf(settings.paidTime).officeClocksOn;
   const stopped = await stoppedDay(ctx, now).catch(() => null);

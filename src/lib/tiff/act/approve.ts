@@ -198,9 +198,28 @@ export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key
     case "new_job": {
       const client = c.existingClient?.name ?? c.client ?? "";
       if (!c.existingClient && !client && !c.address) return no("Who's the job for, and where?");
+      /* on the client's site at that address, or a new site under the client: a site named on the card must still be theirs */
+      if (c.existingClient && c.site?.uuid) {
+        const { data } = await supabaseAdmin
+          .from("sm8_companies")
+          .select("uuid")
+          .eq("org_id", who.orgId)
+          .eq("uuid", c.site.uuid)
+          .eq("parent_company_uuid", c.existingClient.uuid)
+          .eq("active", 1)
+          .maybeSingle();
+        if (!data) return no(`That site isn't ${c.existingClient.name}'s any more. Ask Tiff again.`);
+      }
+      if (c.existingClient && c.site && !c.site.uuid && !c.address) return no("Where's the new site?");
       const site = c.address ? await siteMatchOf(who.orgId, c.address).catch(() => null) : null;
       const res = await createNewJob({
-        client: c.existingClient ? { kind: "existing", uuid: c.existingClient.uuid } : { kind: "new", name: client || c.address || "", address: c.address ?? "" },
+        client: c.existingClient
+          ? c.site?.uuid
+            ? { kind: "existing", uuid: c.site.uuid }
+            : c.site
+              ? { kind: "site", parentUuid: c.existingClient.uuid, address: c.address ?? "" }
+              : { kind: "existing", uuid: c.existingClient.uuid }
+          : { kind: "new", name: client || c.address || "", address: c.address ?? "" },
         jobAddress: site?.address ?? c.address ?? "",
         description: c.text ?? "",
         categoryUuid: null,

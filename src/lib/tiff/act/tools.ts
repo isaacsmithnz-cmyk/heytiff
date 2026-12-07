@@ -18,6 +18,7 @@ import type { Viewer } from "@/lib/tiff/registry";
 import { cardLines, jobLine, type Card, type CardJob, type CardPerson, type Pick, type UsedItem } from "./cards";
 import { findJobs, type Found, type JobAsk, type JobBook } from "./find-job";
 import { keptPlace, placeAlike, saidPlace } from "./place";
+import { SAME_PLACE, whoAndWhere, whoAndWhereForModel } from "./client-site";
 import { findPeople, type TeamMember } from "./people";
 
 /** The sections of the business a tool belongs to (the per-plan switches). */
@@ -342,31 +343,46 @@ export const ACT_TOOLS: readonly ActTool[] = [
     needs: "workboard_manage",
     section: "jobs",
     description:
-      "Draft a new ServiceM8 job (a quote unless it's work to do). It looks the client and the address up first and says on the card when they're already a customer, " +
-      "and returns any open job already at that address: when there is one, also offer it with offer_jobs (new_job true) so they can use it instead.",
+      "Draft a new ServiceM8 job. It finds the client and which of their sites the address is (a client can have several sites, each its own account), " +
+      "puts the job on that site, or on a new site under the client when none is at that address, and says on the card when they're already a customer. " +
+      "Stage: a Work Order for work to do (a service call, a fault, checking an issue, going there now); a Quote when a price is asked for. " +
+      "When the client has several sites and no address was said, or two clients answer to the name, it says so: ask which. " +
+      "It returns any open job already at that site: offer it with offer_jobs (new_job true), unless they said it's unrelated to earlier work.",
     inputSchema: {
       type: "object",
       properties: {
         client: str("The client as said"),
         address: str("The site's address as said, if said"),
         work: str("What the job is for"),
-        stage: { type: "string", enum: ["Quote", "Work Order"] },
+        stage: { type: "string", enum: ["Quote", "Work Order"], description: "Work Order for work to do; Quote for a price" },
         replaces: str("The id of a card from earlier this conversation that this one changes"),
       },
-      required: ["client", "work"],
+      required: ["client", "work", "stage"],
       additionalProperties: false,
     },
     run: async (st, input) => {
       const client = s(input.client);
       const address = s(input.address);
-      const f = findJobs(await st.book(), { client, place: address });
+      const book = await st.book();
+      const w = whoAndWhere(book, { client, place: address });
+      if (w.several.length) refuse(`More than one client answers to "${client}": ${w.several.map((c) => `${c.name}${c.address ? ` (${c.address})` : ""}`).join("; ")}. Ask which.`);
+      if (w.whichSite) refuse(`${w.client!.name} has ${w.client!.sites.length} sites: ${w.client!.sites.map((x) => `${x.name}${x.address ? `, ${x.address}` : ""}`).join("; ")}. Ask which site, unless one was said.`);
+      const f = findJobs(book, { client, place: address });
       for (const j of f.jobs) if (j.number) st.seen.set(j.number.toUpperCase(), { uuid: j.uuid, number: j.number, client: j.client, address: j.address });
-      const existing = f.customers.find((c) => c.uuid) ?? null;
-      const here = address
-        ? f.jobs.filter((j) => j.open && placeAlike(saidPlace(address)!, keptPlace(j.address)) >= 0.8)
+      const existing = w.client;
+      const lastJob = existing ? f.customers.find((c) => c.uuid === existing.uuid)?.lastJob ?? null : null;
+      const siteAddress = w.site?.address ?? null;
+      /* a site found is its own address as kept, not the address as heard */
+      const at = siteAddress || address || existing?.address || "";
+      const said = saidPlace(at);
+      const here = said
+        ? f.jobs.filter((j) => j.open && placeAlike(said, keptPlace(j.address)) >= SAME_PLACE)
         : f.jobs.filter((j) => j.open && j.by.includes("client"));
       const notes: string[] = [];
-      if (existing) notes.push(`${existing.name} is already a customer${existing.lastJob ? ` (last job #${existing.lastJob})` : ""}.`);
+      if (existing) notes.push(`${existing.name} is already a customer${lastJob ? ` (last job #${lastJob})` : ""}.`);
+      if (w.site) notes.push(`On their site ${w.site.name}.`);
+      if (w.newSite) notes.push(`A new site under ${existing!.name}, at ${address}.`);
+      if (w.elsewhere) notes.push(`${address} is ${w.elsewhere.site ? `${w.elsewhere.site}, a site of ${w.elsewhere.client}` : `${w.elsewhere.client}'s`}.`);
       if (here.length) notes.push(`Open already: ${here.map((j) => `#${j.number} (${j.status})`).join(", ")}.`);
       const out = draft(
         st,
@@ -374,15 +390,16 @@ export const ACT_TOOLS: readonly ActTool[] = [
           kind: "new_job",
           client: existing?.name ?? client,
           existingClient: existing ? { uuid: existing.uuid, name: existing.name } : null,
-          ...(address || existing?.address ? { address: address || existing?.address || "" } : {}),
+          ...(existing && (w.site || w.newSite) ? { site: w.site ? { uuid: w.site.uuid, name: w.site.name, address: w.site.address } : { uuid: null, name: address, address } } : {}),
+          ...(at ? { address: at } : {}),
           text: s(input.work),
-          status: s(input.stage) || "Quote",
+          status: s(input.stage) === "Work Order" ? "Work Order" : "Quote",
           notes,
           ...(here.length ? { useInstead: here.slice(0, 4).map((j) => ({ uuid: j.uuid, number: j.number, client: j.client, address: j.address, status: j.status })) } : {}),
         },
         input
       );
-      return { ...out, ...(here.length ? { open_jobs_here: here.map((j) => ({ number: j.number, status: j.status, client: j.client, address: j.address })) } : {}) };
+      return { ...out, ...whoAndWhereForModel(w), ...(here.length ? { open_jobs_here: here.map((j) => ({ number: j.number, status: j.status, client: j.client, address: j.address })) } : {}) };
     },
   },
   {

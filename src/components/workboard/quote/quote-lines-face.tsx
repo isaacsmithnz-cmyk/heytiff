@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import type { UnitCard } from "@/lib/quotes/unit-card";
 import type { LineChange } from "@/lib/quotes/lines-server";
 import { againstFirst, missingFromFirst, type QuoteLine } from "@/lib/quotes/lines";
 import { labourHoursIn } from "@/lib/quotes/lines-price";
@@ -102,6 +103,8 @@ export type LinesView = {
   fits?: Fit[];
   /** each unit line's cooling kW off its maker's pack, else its book name (fit-server.ts coolingOf) */
   coolKw?: Record<string, number>;
+  /** each unit line's specs off its maker's pack, by line id; null: no pack names it (bug 103) */
+  cards?: Record<string, UnitCard | null>;
   /** lines a person kept past their fit check, as they stood then (lines-job.ts fitPrint) */
   keptFits?: Record<string, string>;
   /** the option the client took, marked by a person (lines-job.ts) */

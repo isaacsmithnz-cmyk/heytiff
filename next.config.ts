@@ -160,6 +160,9 @@ const nextConfig: NextConfig = {
        2026) and the file was kept as one that couldn't be read */
     "/dashboard/**": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
     "/api/mobile/jobs/**": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
+    /* the phone's quote reads each unit line's specs off its maker's pack
+       (unit-card-server.ts, bug 103), as the web's quote-lines does */
+    "/api/mobile/jobs/[id]/quote": ["./data/packs/**/*"],
     // the print page builds the same sheet the live link does, off the packs
     "/print/design": ["./data/packs/**/*"],
   },

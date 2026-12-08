@@ -8,6 +8,7 @@ import "server-only";
 import { bookingsOn, usedFound, clientsOf, customersNamed, jobsOf, teamOf } from "./doors";
 import type { ActTurnInput } from "./brain";
 import type { JobBook } from "./find-job";
+import { priceAfter, quoteNow } from "./quote-door";
 
 const KEPT_MS = 60_000;
 const books = new Map<string, { at: number; book: Promise<JobBook> }>();
@@ -28,5 +29,6 @@ export function actDeps(orgId: string): ActTurnInput["deps"] {
     customers: (name) => customersNamed(orgId, name),
     bookings: (staffId, day) => bookingsOn(orgId, staffId, day),
     usedFind: (words, jobUuid) => usedFound(orgId, words, jobUuid),
+    quote: { now: (jobUuid) => quoteNow(orgId, jobUuid), after: (jobUuid, now, things, options) => priceAfter(orgId, jobUuid, now, things, options) },
   };
 }

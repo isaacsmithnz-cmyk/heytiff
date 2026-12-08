@@ -19,7 +19,18 @@ export type CardPerson = { id: string; name: string };
     ("m") or as a count (""), the book deciding which; `qty` null until how long or how many is said. Not found,
     it's the words as said; found as more than one item, `choices` to pick from (the job's Used keeps them too). */
 export type UsedChoice = { supplierKey: string; code: string; name: string; hint: string; unit?: string | null };
-export type UsedItem = { what: string; qty: number | null; unit: string; said?: string; supplierKey?: string | null; code?: string | null; choices?: UsedChoice[] | null };
+export type UsedItem = {
+  what: string;
+  qty: number | null;
+  unit: string;
+  said?: string;
+  supplierKey?: string | null;
+  code?: string | null;
+  choices?: UsedChoice[] | null;
+  /** On a quote: how much of it the option has already (this raises that line), and the group it goes in. */
+  already?: number | null;
+  group?: string | null;
+};
 
 export type Card = {
   /** "c1", "c2": one turn's cards, in the order drafted. */
@@ -56,6 +67,9 @@ export type Card = {
   replaces?: string;
   /** A new job's open jobs at the same site, any one of which can be used instead. */
   useInstead?: (CardJob & { status: string | null })[];
+  /** Adding to a quote: the options it goes on (by index, with their names), each one's price inc GST before and after (null
+      unpriced), and when the quote went to the customer. */
+  quote?: { options: number[]; names: string[]; prices: { before: number | null; after: number | null }[]; sentAt: string | null };
   /** A new job's next step, on the job it makes: a booking, done on the same Approve once the job is made
       (Isaac, 7 December 2026, "1" to one Approve for linked steps, then "Yes, build it" to the mock). */
   then?: Card;
@@ -107,6 +121,7 @@ export function cardLines(c: Card): string[] {
     block_out: [`Block out ${who}`, when, c.text ?? ""],
     contact: ["Contact on the job", job, [c.contact?.name, c.contact?.role, c.contact?.phone, c.contact?.email].filter(Boolean).join(", ")],
     site_info: ["Kept for the site", job, c.text ?? ""],
+    quote_add: [`Add to the quote on ${(c.quote?.names ?? []).join(" and ") || "it"}`, job, ...(c.items ?? []).map((i) => `${usedLine(i)}${i.already ? ` (${i.already} on it already)` : ""}`)],
   };
   const out = lines[c.kind].filter((l) => l && l.trim());
   /* the step on the job it makes, read as the new job's */
@@ -134,7 +149,7 @@ export function cardActions(c: Card): Action[] {
   const text =
     c.kind === "new_job"
       ? [c.text, c.address].filter(Boolean).join(" ")
-      : c.kind === "used"
+      : c.kind === "used" || c.kind === "quote_add"
         ? (c.items ?? []).map(usedLine).join("; ")
         : c.kind === "contact"
           ? c.contact?.name
@@ -216,6 +231,8 @@ export function cardFrom(raw: unknown, depth = 0): Card | null {
                 ...opt("said", txt(o.said, 300)),
                 ...(code && txt(o.supplierKey, 80) ? { supplierKey: txt(o.supplierKey, 80), code } : {}),
                 ...(choices.length && !code ? { choices } : {}),
+                ...(typeof o.already === "number" && o.already > 0 && o.already <= 100_000 ? { already: o.already } : {}),
+                ...opt("group", txt(o.group, 60)),
               },
             ]
           : [];
@@ -264,6 +281,25 @@ export function cardFrom(raw: unknown, depth = 0): Card | null {
       ? { contact: { name: txt(c.name, 120), ...opt("phone", txt(c.phone, 40)), ...opt("email", txt(c.email, 200)), ...opt("role", txt(c.role, 60)) } }
       : {}),
     ...(then ? { then: { ...then, id: `${txt(r.id, 20) || "c1"}b` } } : {}),
+    ...(kind === "quote_add" ? quoteOf(r.quote) : {}),
     notes: [],
   };
+}
+
+/** A quote card's options and prices, as a caller could send them: options a few small numbers, the rest shaped. */
+function quoteOf(raw: unknown): { quote?: NonNullable<Card["quote"]> } {
+  const q = (raw && typeof raw === "object" ? raw : null) as Record<string, unknown> | null;
+  if (!q || !Array.isArray(q.options)) return {};
+  const options = [...new Set(q.options.filter((o): o is number => Number.isInteger(o) && (o as number) >= 0 && (o as number) < 20))].slice(0, 4);
+  if (!options.length) return {};
+  const cents = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 1e11 ? Math.round(v) : null);
+  const names = Array.isArray(q.names) ? q.names.slice(0, 4).map((n) => txt(n, 120)) : [];
+  const prices = Array.isArray(q.prices)
+    ? q.prices.slice(0, 4).map((p) => {
+        const o = (p && typeof p === "object" ? p : {}) as Record<string, unknown>;
+        return { before: cents(o.before), after: cents(o.after) };
+      })
+    : [];
+  const sentAt = txt(q.sentAt, 40);
+  return { quote: { options, names, prices, sentAt: sentAt && Number.isFinite(Date.parse(sentAt)) ? sentAt : null } };
 }

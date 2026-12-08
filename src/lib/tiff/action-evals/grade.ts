@@ -25,6 +25,7 @@ export const ACTION_KINDS = [
   "block_out",
   "contact",
   "site_info",
+  "quote_add",
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 

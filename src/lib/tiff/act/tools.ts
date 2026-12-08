@@ -22,6 +22,8 @@ import { SAME_PLACE, whoAndWhere, whoAndWhereForModel } from "./client-site";
 import { findPeople, type TeamMember } from "./people";
 import { DAY_PARTS, isDayPart, partOfDay, untilPartEnds } from "./day-parts";
 import { DAY_ENDS, TRAVEL, firstFree, fitFrom } from "./fit";
+import { lineAlreadyOn, placeFor, type ThingToAdd } from "./quote-add";
+import type { QuoteNow } from "./quote-door";
 
 /** The sections of the business a tool belongs to (the per-plan switches). */
 export type Section = "jobs" | "schedule" | "tasks" | "team" | "timesheets";
@@ -39,6 +41,11 @@ export type TurnState = {
   screenJob: CardJob | null;
   /** What was used, found in the business's price book (lib/mobile/used-read's readUsedWords): null when it couldn't be read. */
   usedFind?: (words: string, jobUuid: string) => Promise<UsedFound[] | null>;
+  /** The job's quote, and its prices once things are added (./quote-door): absent where quotes can't be read. */
+  quote?: {
+    now: (jobUuid: string) => Promise<QuoteNow | null>;
+    after: (jobUuid: string, now: QuoteNow, things: (ThingToAdd & { qty: number })[], options: number[]) => Promise<(number | null)[]>;
+  };
   /** A person's bookings on a day, for what a new booking runs into. */
   bookings?: (staffId: string, day: string) => Promise<DayBooking[]>;
   cards: Card[];
@@ -150,6 +157,12 @@ async function jobByNumber(st: TurnState, said: string): Promise<CardJob> {
   return card;
 }
 
+/** "3 Dec" from a stamp. */
+const fmtDay = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10) : d.toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Sydney" });
+};
+
 /** The people named, each one of the team, or a refusal saying who they might be. */
 async function peopleNamed(st: TurnState, said: unknown): Promise<CardPerson[]> {
   const names = Array.isArray(said) ? said.map(s).filter(Boolean) : [];
@@ -212,6 +225,7 @@ const KIND_TOOL: Record<ActionKind, string> = {
   book: "propose_booking", move: "propose_move", cancel: "propose_cancel", new_job: "propose_new_job", note: "propose_note",
   reminder: "propose_reminder", task: "propose_task", status: "propose_status", used: "propose_used", time: "propose_time",
   leave: "propose_leave", block_out: "propose_block_out", contact: "propose_contact", site_info: "propose_site_info",
+  quote_add: "propose_add_to_quote",
 };
 export const PROPOSE_TOOLS = new Set(Object.values(KIND_TOOL));
 
@@ -558,6 +572,83 @@ export const ACT_TOOLS: readonly ActTool[] = [
       /* an amount not said is asked on the card itself, in its box */
       const out = draft(st, { kind: "used", job, items }, input);
       return { ...out, from_price_book: !!found?.length, ...(items.some((i) => i.qty == null) ? { amounts_to_say: "The card asks how long or how many." } : {}) };
+    },
+  },
+  {
+    name: KIND_TOOL.quote_add,
+    label: "Drafting what goes on the quote",
+    needs: "workboard",
+    section: "jobs",
+    description:
+      "Draft adding parts to a job's quote ('add 15 m of power cable and a 20 amp breaker to the 1001 quote'). Give `words` as said, with each " +
+      "amount. Each is found in the price book (the card asks which when the book has several) and goes on the option beside what's like it; " +
+      "one the option has already raises that line. When the quote has several options and none was said, it puts up a list to pick from: " +
+      "draft nothing more for it. `option` is 1, 2… or 'both'.",
+    inputSchema: withJob(
+      {
+        words: str("The parts with their amounts, as said: '15 m of power cable, a 20 amp breaker'"),
+        option: str("The option as said: '1', '2', 'both'; leave out when none was said"),
+      },
+      ["words"],
+    ),
+    run: async (st, input) => {
+      const job = await jobByNumber(st, s(input.job));
+      if (!st.quote) return refuse("Quotes can't be read from here.");
+      const now = await st.quote.now(job.uuid);
+      if (!now) return refuse(`#${job.number ?? ""} has no quote lines yet: building a quote is done on its quote page. Say so.`);
+      if (now.accepted) return refuse("That quote has been accepted, so a change now is a variation, which can't be made from here yet. Say so.");
+      const price = (c: number | null) => (c == null ? "unpriced" : `$${Math.round(c / 100).toLocaleString("en-AU")}`);
+      /* which option: said, the only one, or a list to pick from */
+      const said = s(input.option).toLowerCase();
+      let options: number[];
+      if (/^(both|all|each|every)/.test(said)) options = now.options.map((o) => o.index);
+      else if (/^[0-9]+$/.test(said) && now.options.some((o) => o.index === Number(said) - 1)) options = [Number(said) - 1];
+      else if (now.options.length === 1) options = [0];
+      else {
+        const list = now.options.map((o) => `Option ${o.index + 1}, ${o.name} (${price(o.incGstCents)})`);
+        if (st.pick) return refuse(`It has ${now.options.length} options: ${list.join("; ")}. Ask which, or both, in words.`);
+        st.pick = {
+          question: "Which option do they go on?",
+          then: `Add ${s(input.words)} to it`,
+          options: [
+            ...now.options.map((o, k) => ({ uuid: `${job.uuid}:o${o.index}`, number: null, label: list[k]!, client: null, address: null, status: null, work: null })),
+            { uuid: `${job.uuid}:all`, number: null, label: "Both options", client: null, address: null, status: null, work: "The same things on each" },
+          ],
+          newJob: false,
+        };
+        return { offered: list, waiting: "They pick an option; nothing is drafted until then. Ask which in one short sentence." };
+      }
+      /* each thing as the price book has it, placed beside what's like it on the (first) option */
+      const found = st.usedFind ? await st.usedFind(s(input.words), job.uuid).catch(() => null) : null;
+      if (!found) return refuse("The price book couldn't be read just now. Say so.");
+      if (!found.length) return refuse("Nothing to add was heard. Ask what goes on.");
+      const items: UsedItem[] = usedItemsOf(found).map((i) => {
+        const t: ThingToAdd = { what: i.what, code: i.code ?? null, supplierKey: i.supplierKey ?? null, unit: i.unit };
+        const on = options.length === 1 ? lineAlreadyOn(t, now.lines, options[0]!) : null;
+        return { ...i, group: placeFor(t, now.lines, options[0]!).group, ...(on ? { already: on.qty } : {}) };
+      });
+      const priced = items.filter((i) => i.code && i.qty).map((i) => ({ what: i.what, code: i.code ?? null, supplierKey: i.supplierKey ?? null, unit: i.unit, qty: i.qty! }));
+      const after = priced.length ? await st.quote.after(job.uuid, now, priced, options).catch(() => null) : null;
+      const notes: string[] = [];
+      if (now.sentAt) notes.push(`This quote went to the customer on ${fmtDay(now.sentAt)}. It changes now; send it again for them to see the new price.`);
+      for (const i of items) if (!i.code && !i.choices?.length) notes.push(`${i.what} isn't in your price book: it goes on unpriced.`);
+      const out = draft(
+        st,
+        {
+          kind: "quote_add",
+          job,
+          items,
+          quote: {
+            options,
+            names: options.map((o) => `Option ${o + 1}, ${now.options[o]?.name ?? ""}`.replace(/, $/, "")),
+            prices: options.map((o) => ({ before: now.options[o]?.incGstCents ?? null, after: after?.[o] ?? null })),
+            sentAt: now.sentAt,
+          },
+          notes,
+        },
+        input,
+      );
+      return { ...out, prices: options.map((o) => `${now.options[o]?.name}: ${price(now.options[o]?.incGstCents ?? null)} now, ${price(after?.[o] ?? null)} with these`) };
     },
   },
   {

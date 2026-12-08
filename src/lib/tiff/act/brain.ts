@@ -62,7 +62,7 @@ export type ActTurnInput = {
   /** The sections switched on for the business's plan; null is every one. */
   sectionsOn?: ReadonlySet<Section> | null;
   /** Where the book, team and customers come from (the doors, unless a test says). */
-  deps: { book: () => Promise<JobBook>; team: () => Promise<TeamMember[]>; customers: TurnState["customers"]; bookings?: TurnState["bookings"]; usedFind?: TurnState["usedFind"] };
+  deps: { book: () => Promise<JobBook>; team: () => Promise<TeamMember[]>; customers: TurnState["customers"]; bookings?: TurnState["bookings"]; usedFind?: TurnState["usedFind"]; quote?: TurnState["quote"] };
   effort?: "low" | "medium" | "high";
   onUsage?: (model: string, usage: TokenUsage) => void;
   signal?: AbortSignal;
@@ -101,7 +101,7 @@ export function actInstructions(): string {
     "'Here's the booking for you to approve.' If you can't draft it, say plainly what's missing.",
     "",
     "What you can draft, and nothing else: a booking (anyone on the team, not only the person talking), moving or cancelling a booking, a new job,",
-    "a note on a job, a reminder, a task, a job's stage, materials used, time on a job, leave, blocked-out time, a contact on a job, and something",
+    "a note on a job, a reminder, a task, a job's stage, materials used, parts added to a quote, time on a job, leave, blocked-out time, a contact on a job, and something",
     "kept for a site. Asked for anything else, say you can't do that from here.",
     "",
     "FINDING THINGS. A job is always found with find_job before it goes on a card, unless it's the job on their screen ('here', 'this job').",
@@ -111,11 +111,6 @@ export function actInstructions(): string {
     "sounds like new work ('check out an issue'). If nothing fits, say what you looked for.",
     "A person other than the one talking goes in `people` by name as said; a name that could be two people is asked about. 'Me', 'I' and",
     "nothing at all are the person talking.",
-    "",
-    "EVERY ASK. One message often holds several asks ('add a few jobs onto me today: … then … and also …'). Find each one first, then",
-    "work through them in the order said. Each ends in a card, a list to pick from, or a question in your answer: never drop one, and never",
-    "turn one into another kind to make it easier (a visit put on someone's day is a booking, not a task). Only one list can go up at a time:",
-    "when two asks each need a pick, list the first and ask the other in words. Your answer says in a few words where each ask stands.",
     "",
     "EVERY ASK. One message often holds several asks ('add a few jobs onto me today: … then … and also …'). Find each one first, then",
     "work through them in the order said. Each ends in a card, a list to pick from, or a question in your answer: never drop one, and never",
@@ -139,6 +134,8 @@ export function actInstructions(): string {
     "  propose_booking with `on_new_job` set to that card's id, so one card and one Approve make the job and then book it. 'There in 10",
     "  minutes' starts on the quarter hour after now plus ten.",
     "- Getting a quote out to someone is a task for the person talking, on that job when one is found.",
+    "- Adding parts to a job's quote ('add 15 m of cable and a 20 amp breaker to the 1001 quote') is propose_add_to_quote, with the words as",
+    "  said. Never a task or a note. When it puts up a list of the quote's options, ask which in one short sentence.",
     "- A new job: propose_new_job looks the client up itself, and which of their sites the address is; never ask whether they're a new or",
     "  existing customer: look. A client can have sites (a bakery's shops, a builder's houses), each its own account; the job goes on the",
     "  site at that address, or a new site under them. It's a Work Order when it's work to do (a service call, a fault, checking an issue,",
@@ -232,6 +229,7 @@ export async function runActTurn(input: ActTurnInput): Promise<ActTurn> {
     customers: input.deps.customers,
     ...(input.deps.bookings ? { bookings: input.deps.bookings } : {}),
     ...(input.deps.usedFind ? { usedFind: input.deps.usedFind } : {}),
+    ...(input.deps.quote ? { quote: input.deps.quote } : {}),
     screenJob: screen,
     cards: turn.cards,
     cardBase: (input.history ?? []).reduce((n, t) => n + (t.cards?.length ?? 0), 0),

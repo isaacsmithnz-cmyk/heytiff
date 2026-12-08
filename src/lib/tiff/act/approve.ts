@@ -22,7 +22,10 @@ import { jobHref } from "@/lib/shell/links";
 import { addUsed, dayFor } from "@/lib/mobile/used";
 import { unitOfItem, type Ready } from "@/lib/mobile/used-plan";
 import { currentItemsByCode } from "@/lib/quotes/price-book-server";
+import { addLine, changeLine, undoChange } from "@/lib/quotes/lines-server";
 import { cardLines, type Card } from "./cards";
+import { lineAlreadyOn, placeFor } from "./quote-add";
+import { bookCosts, quoteNow } from "./quote-door";
 import { undoFrom, undoToken, type ActUndo } from "./undo-token";
 
 /* APPROVE: A CARD, WRITTEN — server only, run as the person who pressed it
@@ -116,7 +119,7 @@ async function checked(c: Card, orgId: string): Promise<string | null> {
   return null;
 }
 
-const NEEDS_JOB = new Set(["book", "move", "cancel", "note", "status", "used", "time", "contact", "site_info"]);
+const NEEDS_JOB = new Set(["book", "move", "cancel", "note", "status", "used", "time", "contact", "site_info", "quote_add"]);
 
 type Signed = (u: ActUndo | null) => string | null;
 
@@ -271,6 +274,60 @@ export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key
       return { ok: true, line, undo: null, open: jobHref(res.jobUuid), made, ...(then ? { then } : {}) };
     }
 
+    case "quote_add": {
+      /* ON THE QUOTE, AS ITS OWN PAGE WRITES IT (lines-server): each thing read again from the price book, placed
+         beside what's like it, and one the option has already raises that line (Isaac, 8 December 2026, "Yes, my picks") */
+      const options = c.quote?.options ?? [];
+      const items = (c.items ?? []).filter((i) => i.qty && i.qty > 0);
+      if (!options.length) return no("Which option does it go on?");
+      if (items.length !== (c.items ?? []).length || !items.length) return no("Say how many or how long for each first.");
+      if ((c.items ?? []).some((i) => !i.code && i.choices?.length)) return no("Pick which one for each first.");
+      if (!(await can("workboard"))) return no("You can't change quotes.");
+      const now = await quoteNow(who.orgId, c.job!.uuid);
+      if (!now) return no("That job's quote has no lines any more.");
+      if (now.accepted) return no("That quote has been accepted since, so a change now is a variation. Make it on the quote page.");
+      if (options.some((o) => !now.options.some((x) => x.index === o))) return no("That option isn't on the quote any more. Ask Tiff again.");
+      const costs = await bookCosts(who.orgId, items.map((i) => ({ what: i.what, code: i.code ?? null, supplierKey: i.supplierKey ?? null, unit: i.unit })));
+      const changes: number[] = [];
+      for (const o of options) {
+        for (const i of items) {
+          const t = { what: i.what, code: i.code ?? null, supplierKey: i.supplierKey ?? null, unit: i.unit };
+          const on = lineAlreadyOn(t, now.lines, o);
+          const res = on
+            ? await changeLine(who.orgId, c.job!.uuid, on.id, on.version, { qty: on.qty + i.qty! }, who.userId, `Said to Tiff: ${i.said ?? i.what}`)
+            : await addLine(
+                who.orgId,
+                c.job!.uuid,
+                {
+                  optionIndex: o,
+                  ...placeFor(t, now.lines, o),
+                  name: i.what,
+                  code: i.code ?? null,
+                  supplierKey: i.supplierKey ?? null,
+                  kind: "material",
+                  qty: i.qty,
+                  unit: i.unit === "m" ? "m" : "",
+                  costCents: i.code ? (costs.get(`${i.supplierKey}:${i.code}`) ?? 0) : 0,
+                  source: i.code ? "said" : "unknown",
+                  why: i.code ? `Said to Tiff: ${i.said ?? i.what}` : "Not in the price book",
+                },
+                who.userId,
+                "Said to Tiff",
+              );
+          if (!res.ok) {
+            /* part way: take back what went on, so the quote is as it was */
+            for (const id of [...changes].reverse()) await undoChange(who.orgId, c.job!.uuid, id, who.userId).catch(() => null);
+            return no(res.reason);
+          }
+          if (res.changeId != null) changes.push(res.changeId);
+        }
+      }
+      const after = await quoteNow(who.orgId, c.job!.uuid).catch(() => null);
+      const total = options.map((o) => after?.options[o]?.incGstCents).filter((x): x is number => x != null);
+      const line = `Added to the quote${total.length === 1 ? `. Now $${Math.round(total[0]! / 100).toLocaleString("en-AU")}` : ""}`;
+      return { ok: true, line, undo: signed({ do: "quote", job: c.job!.uuid, changes }), open: jobHref(c.job!.uuid) };
+    }
+
     case "used": {
       /* written as the phone's Used writes it (addUsed), each item as the price book has it: a book item's unit is
          read again from the book (unitOfItem), never taken from the card, as the Used route does for units "book" */
@@ -381,6 +438,14 @@ export async function undoApproved(token: unknown, who: Who, press: Sm8Press | n
   if (!u) return { ok: false, error: "That can't be undone any more." };
   const r = await runOf(who, press);
   switch (u.do) {
+    case "quote": {
+      /* each line change taken back, the last first */
+      for (const id of [...(Array.isArray(u.changes) ? (u.changes as number[]) : [])].reverse()) {
+        const res = await undoChange(who.orgId, String(u.job), Number(id), who.userId);
+        if (!res.ok) return { ok: false, error: res.reason };
+      }
+      return { ok: true };
+    }
     case "book": {
       for (const rowId of Array.isArray(u.rows) ? (u.rows as string[]) : []) {
         const res = await takeBackBooking({ jobUuid: String(u.job), rowId });

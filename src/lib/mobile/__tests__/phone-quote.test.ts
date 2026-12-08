@@ -28,6 +28,18 @@ test("the figures are the web's, and a buy price never crosses", () => {
   expect(q.ready).toBe(true);
 });
 
+test("a unit line carries its specs off its maker's pack, and no other line does (bug 103)", () => {
+  const card = { role: "outdoor" as const, model: "MUZ", kind: "Outdoor", rows: [{ label: "Weight", value: "32 kg" }] };
+  const lines = [line({}), line({ id: "l2", name: "Indoor", code: "NOPE" }), line({ id: "l9", kind: "labour", group: "Labour", name: "Install", qty: 8, unit: "h" })];
+  const q = phoneQuoteOf(view({ lines, cards: { l1: card, l2: null } }), price, [], 0, false, {});
+  const all = q.options[0]!.groups.flatMap((g) => g.lines);
+  expect(all.find((l) => l.id === "l1")!.specs).toEqual(card);
+  expect(all.find((l) => l.id === "l2")!.specs).toBeNull();
+  expect("specs" in all.find((l) => l.id === "l9")!).toBe(false);
+  /* a server without the cards sends none */
+  expect("specs" in phoneQuoteOf(view(), price, [], 0, false, {}).options[0]!.groups[0]!.lines[0]!).toBe(false);
+});
+
 test("labour's hours are its crew's and the duct contingency's, once each, as the web's card counts them (bug 174)", () => {
   const crew = [line({ id: "l1" }), line({ id: "l2", kind: "labour", name: "Install: 5 people, 1 day", qty: 40, unit: "h", costCents: 11569 }), line({ id: "l3", kind: "labour", name: "Return: 1 person, 1 day", qty: 8, unit: "h", costCents: 11569 })];
   const ducted = { ...price, options: [{ ...(price as unknown as { options: Record<string, unknown>[] }).options[0]!, build: { ...build, contingency: { buyCents: 0, sellCents: 0, hours: 3 }, labour: { personDays: 0, hours: 3, sellCents: 739500, visits: [] } } }] } as unknown as QuotePrice;

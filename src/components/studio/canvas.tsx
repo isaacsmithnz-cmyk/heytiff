@@ -110,7 +110,7 @@ import {
 } from "@/lib/studio/duct-draw";
 import { DUCT_LABEL_STYLE, ductLabel, ductWidth, plenumInkOf, riserMark } from "@/lib/studio/duct-size";
 import { ductLinesOn, fittingKey, fittingLabelIn, fittingName, linePathD } from "@/lib/studio/duct-fitting";
-import { ductFreeEnds, ductJunctions, isCurvedRun, legsProp, legsWithoutDot, nextDot, runLengthUnits, straightLegsOf, type StraightLegs } from "@/lib/studio/run-legs";
+import { ductFreeEnds, ductJunctions, isCurvedRun, legsProp, legsWithoutDot, movedJunctionEnds, nextDot, runLengthUnits, straightLegsOf, type DuctJunction, type StraightLegs } from "@/lib/studio/run-legs";
 import { GRILLE_SIZES, grille, grilleSize, grilleSplit, grilleStream, halfOf, hitGrille, isGrille, pulledGrille, splitSideOff, type Grille, type GrilleMount, type GrilleSize, type GrilleStyle } from "@/lib/studio/grilles";
 import { device, deviceHalf, deviceLetter, isDevice, type Device, type DeviceKind } from "@/lib/studio/devices";
 
@@ -807,6 +807,9 @@ type Drag =
   /* `free`: a joint or riser dragged off its pipe's line stops sliding along
      it for the rest of the drag (joints.ts slideOnRun) */
   | { kind: "point"; id: string; startWorld: Point; orig: Point; free?: boolean }
+  /** a fitting picked up: a click until it travels past the slop, then the
+      ends on it follow the pointer; `to` is where it is now */
+  | { kind: "fitting"; j: DuctJunction; startScreen: Point; startWorld: Point; to?: Point }
   | { kind: "crop"; sheetId: string; start: Point }
   | { kind: "split"; sheetId: string; start: Point }
   | { kind: "north-move"; startWorld: Point; orig: { x: number; y: number } }
@@ -1046,6 +1049,8 @@ export function StudioCanvas({
      plan itself. Hit-tested from the same footprint the click uses, so what
      names itself is exactly what would select. */
   const [hoverUnitId, setHoverUnitId] = useState<string | null>(null);
+  /* a fitting under the resting pointer in Select: the hand says it can be picked up */
+  const [hoverFitting, setHoverFitting] = useState(false);
   /* live geometry override while dragging, committed on pointer-up so the
      autosave/history pipeline sees one mutation per gesture */
   const [liveGeom, setLiveGeom] = useState<{
@@ -2647,6 +2652,22 @@ export function StudioCanvas({
       return null;
     };
 
+  /** the fitting under the pointer: within its biggest duct's half width of
+      where the ends meet, never less than the edge a duct is grabbed by */
+  const hitFitting = (w: Point): DuctJunction | null => {
+    let best: DuctJunction | null = null;
+    let bestD = Infinity;
+    for (const j of ductJunctions(runs)) {
+      const d = dist(j.at, w);
+      const r = Math.max(ductWidth(j.diasMm[0], floor.scaleMmPerUnit ?? 10, 1 / vp.zoom) / 2, HIT_EDGE_PX / vp.zoom);
+      if (d <= r && d < bestD) {
+        best = j;
+        bestD = d;
+      }
+    }
+    return best;
+  };
+
   /* ── notes (the markup layer) ────────────────────────────────────────────
      Every measurement of a note — where its words sit, what you can click,
      what has to fit on paper — goes through the note's OWN size, in world
@@ -3424,6 +3445,14 @@ export function StudioCanvas({
           break;
         }
         const sys = hitSystemObject(w);
+        /* a fitting is picked up where its ducts meet (bug 156): pressed, it
+           selects the duct as before; dragged, the ends on it go with it */
+        const fit = !sys || sys.kind === "pipe-run" ? hitFitting(w) : null;
+        if (fit) {
+          onSelect(sys?.id ?? fit.ends[0].runId ?? null);
+          setDrag({ kind: "fitting", j: fit, startScreen: { x: e.clientX, y: e.clientY }, startWorld: w });
+          break;
+        }
         if (sys) {
           onSelect(sys.id);
           // plenums are anchored (their position derives from the AHU) and
@@ -3738,6 +3767,7 @@ export function StudioCanvas({
        work in hand — and during sim that corner is the sim's own readout. */
     const hit = drag || tool !== "select" || sim ? null : hitSystemObject(w);
     setHoverUnitId(hit?.kind === "unit" ? hit.id : null);
+    setHoverFitting(!drag && tool === "select" && !sim && (!hit || hit.kind === "pipe-run") && hitFitting(w) != null);
     if (!drag) return;
     switch (drag.kind) {
       case "pan": {
@@ -3902,6 +3932,13 @@ export function StudioCanvas({
           y: drag.orig.y + (w.y - drag.startWorld.y),
         });
         break;
+      case "fitting": {
+        if (!drag.to && Math.abs(e.clientX - drag.startScreen.x) <= TAP_SLOP_PX && Math.abs(e.clientY - drag.startScreen.y) <= TAP_SLOP_PX) break;
+        const to = { x: drag.j.at.x + (w.x - drag.startWorld.x), y: drag.j.at.y + (w.y - drag.startWorld.y) };
+        setDrag({ ...drag, to });
+        setLiveSlide(movedJunctionEnds(runs, drag.j, to));
+        break;
+      }
       case "point": {
         const want = {
           x: drag.orig.x + (w.x - drag.startWorld.x),
@@ -4236,6 +4273,27 @@ export function StudioCanvas({
         }));
       }
       setLiveCallout(null);
+    }
+    /* a fitting let go: its ends written where it went, one undo step */
+    if (drag.kind === "fitting") {
+      const { j, to } = drag;
+      if (to) {
+        onMutate((d) => {
+          const moved = movedJunctionEnds(
+            d.objects.filter((o): o is DesignObject & { geometry: { kind: "polyline"; points: Point[] } } => o.geometry.kind === "polyline"),
+            j,
+            to
+          );
+          return {
+            ...d,
+            objects: d.objects.map((o) => {
+              const pts = moved.get(o.id);
+              return pts && o.geometry.kind === "polyline" ? { ...o, geometry: { ...o.geometry, points: pts } } : o;
+            }),
+          };
+        });
+      }
+      setLiveSlide(null);
     }
     if (drag.kind === "point" && livePoint && liveSlide) {
       /* slid along its pipe: the same slide on the document, then its
@@ -4968,10 +5026,12 @@ export function StudioCanvas({
   };
 
   const cursorClass =
-    drag?.kind === "pan"
+    drag?.kind === "pan" || (drag?.kind === "fitting" && drag.to)
       ? "ds-cur-grabbing"
       : tool === "select"
-        ? ""
+        ? hoverFitting || drag?.kind === "fitting"
+          ? "ds-cur-grab"
+          : ""
         : tool === "erase"
           ? "ds-cur-erase"
           : tool === "set-north"
@@ -5106,8 +5166,16 @@ export function StudioCanvas({
           touches.current.delete(e.pointerId);
           if (drag?.kind === "duct-stroke") ductStrokeDropped(drag);
           if (drag?.kind === "duct-stroke" || drag?.kind === "two-finger") setDrag(null);
+          /* a fitting taken away mid-drag goes back where it was */
+          if (drag?.kind === "fitting") {
+            setLiveSlide(null);
+            setDrag(null);
+          }
         }}
-        onPointerLeave={() => setHoverUnitId(null)}
+        onPointerLeave={() => {
+          setHoverUnitId(null);
+          setHoverFitting(false);
+        }}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
         onDragOver={onDragOver}

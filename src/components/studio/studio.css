@@ -2018,6 +2018,10 @@ html[data-ds-display] .dstudio.editing {
       4 18,
     crosshair;
 }
+/* Select over a fitting: it can be picked up (bug 156) */
+.dstudio .ds-cur-grab svg {
+  cursor: grab;
+}
 .dstudio .ds-cur-grabbing svg {
   cursor: grabbing;
 }

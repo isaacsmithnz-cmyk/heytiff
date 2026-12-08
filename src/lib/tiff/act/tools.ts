@@ -20,6 +20,7 @@ import { findJobs, type Found, type JobAsk, type JobBook } from "./find-job";
 import { keptPlace, placeAlike, saidPlace } from "./place";
 import { SAME_PLACE, whoAndWhere, whoAndWhereForModel } from "./client-site";
 import { findPeople, type TeamMember } from "./people";
+import { DAY_PARTS, isDayPart, partOfDay, untilPartEnds } from "./day-parts";
 
 /** The sections of the business a tool belongs to (the per-plan switches). */
 export type Section = "jobs" | "schedule" | "tasks" | "team" | "timesheets";
@@ -112,6 +113,7 @@ export type ActTool = {
 const str = (description: string) => ({ type: "string", description }) as const;
 const DAY = str("YYYY-MM-DD, the business's own date, worked out from today's");
 const TIME = str("HH:MM, 24-hour, on the business's clock");
+const PART = { type: "string", enum: DAY_PARTS, description: "When a part of the day was said: 'morning', 'afternoon', 'tonight' (or 'this evening'). With no time said, leave start out: the part sets it." };
 const JOB = str("The job's number, exactly as find_job gave it (\"2041\", \"1475B\")");
 const PEOPLE = {
   type: "array",
@@ -158,13 +160,18 @@ async function peopleNamed(st: TurnState, said: unknown): Promise<CardPerson[]> 
   return out;
 }
 
-function when(input: Record<string, unknown>, { needTime }: { needTime: boolean }) {
+function when(st: TurnState, input: Record<string, unknown>, { needTime }: { needTime: boolean }) {
   const day = s(input.day);
-  const start = s(input.start);
   if (!isDay(day)) refuse("Which day? Give it as YYYY-MM-DD.");
+  /* a part of the day said with no time is the rule book's, never the model's guess (./day-parts) */
+  const part = !s(input.start) && isDayPart(input.part) ? partOfDay(input.part, { day, today: st.viewer.today, now: st.nowTime }) : null;
+  const start = part?.start ?? s(input.start);
   if (needTime && !isTime(start)) refuse("What time? Ask, unless it was said.");
   if (start && !isTime(start)) refuse("A time is HH:MM, 24-hour.");
-  const minutes = typeof input.minutes === "number" && input.minutes > 0 ? Math.round(input.minutes) : undefined;
+  const minutes =
+    typeof input.minutes === "number" && input.minutes > 0
+      ? Math.round(input.minutes)
+      : part?.minutes ?? (isDayPart(input.part) && isTime(start) ? untilPartEnds(input.part, start) : undefined);
   return { day, ...(start ? { start } : {}), ...(minutes ? { minutes } : {}) };
 }
 
@@ -298,7 +305,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
     run: async (st, input) => {
       const job = await jobByNumber(st, s(input.job));
       const people = await peopleNamed(st, input.people);
-      const w = when(input, { needTime: true });
+      const w = when(st, input, { needTime: true });
       const notes: string[] = [];
       if (st.bookings && w.start) {
         for (const p of people) {
@@ -320,7 +327,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
       const job = await jobByNumber(st, s(input.job));
       const people = await peopleNamed(st, input.people);
       if (!isDay(s(input.from_day))) refuse("Which booking? Find it with schedule_days.");
-      return draft(st, { kind: "move", job, people, fromDay: s(input.from_day), ...(isTime(s(input.from_start)) ? { fromStart: s(input.from_start) } : {}), ...when(input, { needTime: true }) }, input);
+      return draft(st, { kind: "move", job, people, fromDay: s(input.from_day), ...(isTime(s(input.from_start)) ? { fromStart: s(input.from_start) } : {}), ...when(st, input, { needTime: true }) }, input);
     },
   },
   {
@@ -421,17 +428,18 @@ export const ACT_TOOLS: readonly ActTool[] = [
     section: "tasks",
     description:
       "Draft a reminder: a task that rings the person's phone at a day and time. 'Remind me…' is always this, never a note. " +
-      "With no time said, 07:00 on the next morning (today if it's before 7). For someone else, it's theirs. A job is optional.",
+      "With no time said, 07:00 on the next morning (today if it's before 7). 'Morning' or 'tonight' with no time goes in `part`. " +
+      "For someone else, it's theirs. A job is optional.",
     inputSchema: {
       type: "object",
-      properties: { people: PEOPLE, day: DAY, start: TIME, text: str("What to do, short: 'Ring the builder about the quote'"), job: JOB, replaces: str("A card this changes") },
-      required: ["day", "start", "text"],
+      properties: { people: PEOPLE, day: DAY, start: TIME, part: PART, text: str("What to do, short: 'Ring the builder about the quote'"), job: JOB, replaces: str("A card this changes") },
+      required: ["day", "text"],
       additionalProperties: false,
     },
     run: async (st, input) => {
       if (!s(input.text)) refuse("Remind about what?");
       const job = s(input.job) ? await jobByNumber(st, s(input.job)) : undefined;
-      return draft(st, { kind: "reminder", people: await peopleNamed(st, input.people), ...when(input, { needTime: true }), text: s(input.text), ...(job ? { job } : {}) }, input);
+      return draft(st, { kind: "reminder", people: await peopleNamed(st, input.people), ...when(st, input, { needTime: true }), text: s(input.text), ...(job ? { job } : {}) }, input);
     },
   },
   {
@@ -516,7 +524,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
     inputSchema: withJob({ people: PEOPLE, day: DAY, start: TIME, minutes: { type: "integer" } }, ["day", "minutes"]),
     run: async (st, input) => {
       if (!(typeof input.minutes === "number" && input.minutes > 0)) refuse("How long?");
-      return draft(st, { kind: "time", job: await jobByNumber(st, s(input.job)), people: await peopleNamed(st, input.people), ...when(input, { needTime: false }) }, input);
+      return draft(st, { kind: "time", job: await jobByNumber(st, s(input.job)), people: await peopleNamed(st, input.people), ...when(st, input, { needTime: false }) }, input);
     },
   },
   {
@@ -543,14 +551,20 @@ export const ACT_TOOLS: readonly ActTool[] = [
     label: "Drafting the time blocked out",
     needs: null,
     section: "schedule",
-    description: "Draft blocking out time on someone's diary for something that isn't a job (a dentist, a supplier run): the day, start, minutes, and what for.",
+    description:
+      "Draft blocking out time on someone's diary for something that isn't a job (a dentist, a supplier run, admin): the day, start, minutes, " +
+      "and what for. 'Morning' or 'afternoon' with no time goes in `part`, which sets the start and how long.",
     inputSchema: {
       type: "object",
-      properties: { people: PEOPLE, day: DAY, start: TIME, minutes: { type: "integer" }, what: str("What for"), replaces: str("A card this changes") },
+      properties: { people: PEOPLE, day: DAY, start: TIME, part: PART, minutes: { type: "integer" }, what: str("What for"), replaces: str("A card this changes") },
       required: ["day", "what"],
       additionalProperties: false,
     },
-    run: async (st, input) => draft(st, { kind: "block_out", people: await peopleNamed(st, input.people), ...when(input, { needTime: false }), text: s(input.what) }, input),
+    run: async (st, input) => {
+      const w = when(st, input, { needTime: true });
+      if (!w.minutes) refuse("How long, or till when? Ask, unless it was said.");
+      return draft(st, { kind: "block_out", people: await peopleNamed(st, input.people), ...w, text: s(input.what) }, input);
+    },
   },
   {
     name: KIND_TOOL.contact,

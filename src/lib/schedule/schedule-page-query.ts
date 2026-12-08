@@ -26,6 +26,7 @@ import { readRegularDaysOff, sm8StaffByProfile } from "@/lib/team/regular-days-o
 import { daysFor, isDay, type ScheduleView } from "./board";
 import { expectedOn, scheduledPeople, type WorksAs } from "./who-works";
 import { readCountedSwitch, readWhoWorks } from "./who-works-query";
+import { newJobOffered } from "@/lib/workboard/new-job-offer";
 import type { ScheduleAway } from "@/lib/workboard/away";
 
 /** A job the panel offers: a ServiceM8 job, which is what Book in books. */
@@ -64,6 +65,8 @@ export type SchedulePage = {
   canTeam: boolean;
   /** may block out time: make blocks in Jobs and put them on people (lib/schedule/blocks) */
   canBlock: boolean;
+  /** New job on the Schedule, where the sidebar's New offers one: ServiceM8 takes new jobs from here and you may run the board */
+  newJob: boolean;
 };
 
 async function mayPressBookings(): Promise<boolean> {
@@ -165,10 +168,10 @@ export async function loadSchedulePage(params: Record<string, string | string[] 
       closed: new Set(team.filter((t) => t.holiday).map((t) => t.dayISO)),
     });
     const shown = new Set(days);
-    return { view, day, today, days, payloads: [], canBook: false, capacity: all.filter((d) => shown.has(d.dayISO)), team, profiles: {}, canTeam: false, canBlock: false };
+    return { view, day, today, days, payloads: [], canBook: false, capacity: all.filter((d) => shown.has(d.dayISO)), team, profiles: {}, canTeam: false, canBlock: false, newJob: false };
   }
 
-  const [mayPress, rules, links, canTeam, canBlock, read, active, who, counted] = await Promise.all([
+  const [mayPress, rules, links, canTeam, canBlock, read, active, who, counted, newJob] = await Promise.all([
     booking ? mayPressBookings() : Promise.resolve(false),
     readRegularDaysOff(orgId),
     sm8StaffByProfile(orgId),
@@ -178,6 +181,9 @@ export async function loadSchedulePage(params: Record<string, string | string[] 
     readActiveStaff(orgId),
     readWhoWorks(orgId),
     readCountedSwitch(orgId),
+    can("workboard_manage")
+      .then((manage) => newJobOffered(orgId, manage))
+      .catch(() => false),
   ]);
   /* WHO HAS A ROW, FROM ONE SETTING (Isaac, 29 November 2026: "there are
      staff here that are in active or contractors/part time", then "fix it
@@ -209,6 +215,7 @@ export async function loadSchedulePage(params: Record<string, string | string[] 
     profiles,
     canTeam,
     canBlock,
+    newJob,
   };
 }
 

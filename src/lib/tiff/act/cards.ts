@@ -43,8 +43,10 @@ export type Card = {
   /** A new job's client and site. */
   client?: string;
   address?: string;
-  /** The customer a new job is for, when they're already in the book. */
+  /** The customer a new job is for, when they're already in the book: the client, never one of its sites. */
   existingClient?: { uuid: string; name: string } | null;
+  /** Which of that client's sites the new job goes on; `uuid` null is a new site under the client, at `address`. */
+  site?: { uuid: string | null; name: string; address: string | null } | null;
   status?: string;
   items?: UsedItem[];
   contact?: { name: string; phone?: string; email?: string; role?: string };
@@ -86,7 +88,12 @@ export function cardLines(c: Card): string[] {
     book: [`Book ${who}`, job, when, c.text ?? ""],
     move: [`Move ${who}'s booking`, job, `from ${[c.fromDay ? fmtAuWeekdayDayMonth(c.fromDay) : "", c.fromStart ?? ""].join(" ").trim()}`, `to ${when}`],
     cancel: [`Take ${who} off`, job, [c.fromDay ? fmtAuWeekdayDayMonth(c.fromDay) : "", c.fromStart ?? ""].join(" ").trim()],
-    new_job: [`New job for ${c.existingClient ? `${c.existingClient.name} (already a customer)` : c.client ?? ""}`, c.address ?? "", c.text ?? ""],
+    new_job: [
+      `New ${c.status === "Work Order" ? "Work Order" : "Quote"} for ${c.existingClient ? `${c.existingClient.name} (already a customer)` : c.client ?? ""}`,
+      c.site ? (c.site.uuid ? `at their site ${c.site.name}` : "at a new site of theirs") : "",
+      c.address ?? "",
+      c.text ?? "",
+    ],
     note: ["Note on the job", job, c.text ?? ""],
     reminder: [`Remind ${who}`, when, c.text ?? "", job],
     task: [`Task for ${who}`, c.text ?? "", c.day ? `due ${fmtAuWeekdayDayMonth(c.day)}` : "", job],
@@ -207,6 +214,12 @@ export function cardFrom(raw: unknown): Card | null {
     : [];
   const c = (r.contact && typeof r.contact === "object" ? r.contact : null) as Record<string, unknown> | null;
   const ex = (r.existingClient && typeof r.existingClient === "object" ? r.existingClient : null) as Record<string, unknown> | null;
+  /* a site is one of the client's (its uuid), or a new one (null) at the card's address */
+  const si = (r.site && typeof r.site === "object" ? r.site : null) as Record<string, unknown> | null;
+  const site =
+    si && (si.uuid === null || UUID_RE.test(txt(si.uuid, 80)))
+      ? { uuid: si.uuid === null ? null : txt(si.uuid, 80), name: txt(si.name, 200), address: txt(si.address, 300) || null }
+      : null;
   if (day && !DAY_RE.test(day)) return null;
   if (start && !TIME_RE.test(start)) return null;
   const untilDay = txt(r.untilDay, 10);
@@ -227,6 +240,7 @@ export function cardFrom(raw: unknown): Card | null {
     ...opt("client", txt(r.client, 200)),
     ...opt("address", txt(r.address, 300)),
     ...(ex && UUID_RE.test(txt(ex.uuid, 80)) ? { existingClient: { uuid: txt(ex.uuid, 80), name: txt(ex.name, 200) } } : {}),
+    ...(ex && UUID_RE.test(txt(ex.uuid, 80)) && site ? { site } : {}),
     ...opt("status", txt(r.status, 40)),
     ...(Array.isArray(r.useInstead)
       ? {

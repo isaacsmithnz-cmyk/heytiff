@@ -29,7 +29,7 @@ describe("a card", () => {
   it("gives a new job its client as the book has it", () => {
     const nj: Card = { id: "c2", kind: "new_job", client: "sam du pont", existingClient: { uuid: "c", name: "Samantha Du Pont" }, text: "ducted", address: "2/26 Kudgong St", notes: [] };
     expect(cardActions(nj)[0]).toMatchObject({ kind: "new_job", client: "Samantha Du Pont", text: "ducted 2/26 Kudgong St" });
-    expect(cardLines(nj)[0]).toBe("New job for Samantha Du Pont (already a customer)");
+    expect(cardLines(nj)[0]).toBe("New Quote for Samantha Du Pont (already a customer)");
   });
 });
 

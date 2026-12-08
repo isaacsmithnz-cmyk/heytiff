@@ -47,6 +47,8 @@ export async function POST(request: Request) {
     note?: unknown;
     /** the stints joined onto the one being changed */
     joined?: unknown;
+    /** the new time cuts the jobs it runs over (bug 178): a phone that shows the cut sends it */
+    cut?: unknown;
   } | null;
   let answer: DayAnswer;
   if (body?.do === "on") answer = await clockOnDay(ctx, body.at, body.where, Date.now(), body.arrived, await sm8PressFromMobile(ctx));
@@ -55,8 +57,8 @@ export async function POST(request: Request) {
   else if (body?.do === "leave") answer = await leave(ctx, body.jobUuid, body.at);
   else if (body?.do === "office") answer = await atOffice(ctx, body.at);
   else if (body?.do === "reason") answer = await setReason(ctx, body.jobUuid, body.reason);
-  else if (body?.do === "stint") answer = await changeStint(ctx, body.id, body.from, body.until, body.remove === true, Date.now(), body.joined, await sm8PressFromMobile(ctx));
-  else if (body?.do === "add") answer = await addStint(ctx, body.jobUuid, body.from, body.until, Date.now(), await sm8PressFromMobile(ctx));
+  else if (body?.do === "stint") answer = await changeStint(ctx, body.id, body.from, body.until, body.remove === true, Date.now(), body.joined, await sm8PressFromMobile(ctx), body.cut === true);
+  else if (body?.do === "add") answer = await addStint(ctx, body.jobUuid, body.from, body.until, Date.now(), await sm8PressFromMobile(ctx), body.cut === true);
   else if (body?.do === "off") answer = await clockOffDay(ctx, await sm8PressFromMobile(ctx), body.at);
   else if (body?.do === "carry") answer = await carryOnDay(ctx, await sm8PressFromMobile(ctx));
   else if (body?.do === "home") answer = await homeAt(ctx, body.at);

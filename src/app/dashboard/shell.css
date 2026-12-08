@@ -3702,6 +3702,18 @@ button.wb2-ajr.as-btn.on, button.wb2-ajr.as-btn.on:hover { background:var(--tint
 /* compare on a unit line (slice 10.2, the mock-up of 8 October) */
 .fg .ql-cmpbtn { margin-left:8px; padding:0; border:0; background:none; font:inherit; font-size:12px; font-weight:600; color:var(--info-t); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .fg .ql-cmpbtn:focus-visible { outline:none; box-shadow:var(--ring); border-radius:var(--r-control); }
+/* A UNIT LINE'S SPECS (unit-specs.tsx; bug 103, Isaac, 8 December 2026:
+   "Just have the specs for now"): under its line, a group on a hairline as
+   a labour line's tasks hang (rule 35), what its maker's book says of it */
+.fg .ql-lt .ql-sp td { padding:0 16px 16px 24px; border-top:0; }
+.fg .ql-spec { max-width:560px; padding:8px 0 4px 12px; border-left:1px solid var(--hd-rule); }
+.fg .ql-spec h3 { margin:0 0 4px; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .ql-spec dl { margin:0; display:flex; flex-direction:column; }
+.fg .ql-spec dl > div { display:grid; grid-template-columns:96px minmax(0, 1fr); gap:12px; padding:4px 0; border-top:1px solid var(--line); }
+.fg .ql-spec dl > div:first-child { border-top:0; }
+.fg .ql-spec dt { font-size:13px; line-height:20px; font-weight:500; color:var(--q); }
+.fg .ql-spec dd { margin:0; font-size:14px; line-height:20px; color:var(--ink); font-variant-numeric:tabular-nums; }
+.fg .ql-spec-none { margin:0; font-size:14px; line-height:20px; color:var(--q); }
 .fg .ql-cmpw { flex:none; display:flex; flex-direction:column; gap:8px; margin-top:16px; padding:16px; border:1px solid var(--ink); border-radius:var(--r-button); background:var(--paper); box-shadow:var(--ring); }
 .fg .ql-cmpw-h b { font-size:16px; font-weight:600; color:var(--hd-ink); }
 .fg .ql-cmpx { overflow-x:auto; }

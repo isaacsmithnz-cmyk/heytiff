@@ -5,6 +5,7 @@ import { labourOf, unitsOf } from "@/lib/quotes/quote-sum";
 import { plainWords, type LinesProposal } from "@/lib/quotes/lines-proposal";
 import { PAYMENT_PRESETS, PAYMENT_PRESET_KEYS, type PaymentPreset } from "@/lib/quotes/payment";
 import type { QuoteLine } from "@/lib/quotes/lines";
+import type { UnitCard } from "@/lib/quotes/unit-card";
 import { labourHoursIn, stillUnknown } from "@/lib/quotes/lines-price";
 import { twinsOf } from "@/lib/quotes/line-twins";
 import { answeredOf, settledIn } from "@/lib/quotes/session/answers";
@@ -41,6 +42,9 @@ export type PhoneLine = {
   unknown: boolean;
   swap: boolean;
   twins: { id: string; version: number; option: number }[];
+  /** a unit line's specs off its maker's pack (bug 103); null: no pack
+      names it; absent on any other line */
+  specs?: UnitCard | null;
 };
 export type PhoneGroup = { name: string; cents: number | null; lines: PhoneLine[] };
 export type PhoneOption = {
@@ -77,6 +81,8 @@ export type LinesView = {
   /** the job in ServiceM8, and whether this person is an owner, who may decline it there */
   sm8Job?: string;
   owner?: boolean;
+  /** each unit line's specs off its maker's pack, by line id (bug 103) */
+  cards?: Record<string, UnitCard | null>;
 };
 
 /* THE QUOTE'S STAGES ON THE PHONE, AS THE WEB'S (Isaac, 2 December 2026,
@@ -294,7 +300,7 @@ export function scopeOf(events: readonly Thread[], lines: readonly QuoteLine[], 
   };
 }
 
-function groupsOf(lines: readonly QuoteLine[], price: OptionPrice | null, all: readonly QuoteLine[], skip: ReadonlySet<number>, money: boolean): PhoneGroup[] {
+function groupsOf(lines: readonly QuoteLine[], price: OptionPrice | null, all: readonly QuoteLine[], skip: ReadonlySet<number>, money: boolean, cards?: Record<string, UnitCard | null>): PhoneGroup[] {
   const names = [...new Set(lines.map((l) => l.group))];
   const sold = new Map((price?.build.groups ?? []).flatMap((g) => g.lines.map((l) => [l.key, l.sellCents] as const)));
   return names.map((name) => {
@@ -319,6 +325,7 @@ function groupsOf(lines: readonly QuoteLine[], price: OptionPrice | null, all: r
         unknown: stillUnknown(l),
         swap: money && l.kind !== "labour",
         twins: skip.has(l.optionIndex) ? [] : twinsOf(l, all, skip).map((t) => ({ id: t.id, version: t.version, option: t.optionIndex })),
+        ...(l.kind === "unit" && cards && l.id in cards ? { specs: cards[l.id] ?? null } : {}),
       })),
     };
   });
@@ -350,7 +357,8 @@ function optionOf(i: number, view: LinesView, price: OptionPrice | null): PhoneO
       price,
       view.lines,
       new Set((view.variations ?? []).map((v) => v.option)),
-      view.money
+      view.money,
+      view.cards
     ),
     summary: words?.summary ?? "",
     areas: words?.areas ?? [],

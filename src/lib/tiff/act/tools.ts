@@ -200,6 +200,7 @@ function foundForModel(f: Found) {
       status: j.status,
       open: j.open,
       date: j.date,
+      ...(j.work ? { work: j.work } : {}),
       found_by: j.by,
       ...(j.alsoHere.length ? { other_jobs_here: j.alsoHere.slice(0, 4) } : {}),
     })),

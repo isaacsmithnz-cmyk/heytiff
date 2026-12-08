@@ -107,8 +107,15 @@ export function actInstructions(): string {
     "FINDING THINGS. A job is always found with find_job before it goes on a card, unless it's the job on their screen ('here', 'this job').",
     "Give find_job every part that was said, as heard: the client AND the street when both were. If it gives `best`, use that job. If `best` is",
     "null and several fit, call offer_jobs with them and ask which, drafting nothing for that action until they pick. Never guess between jobs.",
-    "If nothing fits, say what you looked for. A person other than the one talking goes in `people` by name as said; a name that could be two",
-    "people is asked about. 'Me', 'I' and nothing at all are the person talking.",
+    "Several jobs open at one place come back each on its own; when none is clearly meant, offer them, with new_job when what they said",
+    "sounds like new work ('check out an issue'). If nothing fits, say what you looked for.",
+    "A person other than the one talking goes in `people` by name as said; a name that could be two people is asked about. 'Me', 'I' and",
+    "nothing at all are the person talking.",
+    "",
+    "EVERY ASK. One message often holds several asks ('add a few jobs onto me today: … then … and also …'). Find each one first, then",
+    "work through them in the order said. Each ends in a card, a list to pick from, or a question in your answer: never drop one, and never",
+    "turn one into another kind to make it easier (a visit put on someone's day is a booking, not a task). Only one list can go up at a time:",
+    "when two asks each need a pick, list the first and ask the other in words. Your answer says in a few words where each ask stands.",
     "",
     "EVERY ASK. One message often holds several asks ('add a few jobs onto me today: … then … and also …'). Find each one first, then",
     "work through them in the order said. Each ends in a card, a list to pick from, or a question in your answer: never drop one, and never",
@@ -310,7 +317,7 @@ export async function runActTurn(input: ActTurnInput): Promise<ActTurn> {
   if (!turn.cards.length && !st.pick && claimsDoing(words)) words = NOT_DRAFTED;
   turn.say = words;
   turn.pick = st.pick;
-  turn.asked = !turn.cards.length && (!!st.pick || /\?\s*$/.test(words));
+  turn.asked = !turn.cards.length && (!!st.pick || /\?/.test(words));
   return turn;
 }
 

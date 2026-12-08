@@ -293,6 +293,7 @@ function AirField({ label, many, children }: { label: string; many?: boolean; ch
 
 export function AirScreen({
   air,
+  armed = true,
   onAir,
   picked,
   supplyMm,
@@ -301,6 +302,11 @@ export function AirScreen({
   onBack,
 }: {
   air: AirState;
+  /** something is about to go down. Air opens with nothing (bug 158, Isaac,
+      8 December 2026: "air tool arms mouse straightaway"): no kind is
+      chosen and no choices show until one is picked, and the last one's
+      settings wait in `air` for it */
+  armed?: boolean;
   onAir: (next: AirState) => void;
   /** a grille picked on the plan: its own choices, under its own name, and no kinds */
   picked?: boolean;
@@ -312,12 +318,12 @@ export function AirScreen({
   onBack: () => void;
 }) {
   const set = (patch: Partial<AirState>) => onAir({ ...air, ...patch });
-  const isGrille = air.kind === "grille";
+  const isGrille = armed && air.kind === "grille";
   const grilleStyle = air.stream === "supply" ? air.style : null;
   const sizes = sizesFor(air.stream, grilleStyle);
   /* a duct is whatever it touches (duct-draw.ts): only what goes on a duct's end says */
-  const isDuct = air.kind === "duct" || air.kind === "flex";
-  const streams = air.kind !== "sensor" && air.kind !== "controller" && !isDuct;
+  const isDuct = armed && (air.kind === "duct" || air.kind === "flex");
+  const streams = armed && air.kind !== "sensor" && air.kind !== "controller" && !isDuct;
   const stream = air.both ? "both" : air.stream;
   const kindWord = KINDS.find(([k]) => k === air.kind)?.[1] ?? "";
   const name = picked ? "Grille" : "Air";
@@ -332,9 +338,9 @@ export function AirScreen({
                 key={k}
                 type="button"
                 role="radio"
-                aria-checked={air.kind === k}
+                aria-checked={armed && air.kind === k}
                 className="ds-air-kind"
-                onClick={() => air.kind !== k && set({ kind: k })}
+                onClick={() => (!armed || air.kind !== k) && set({ kind: k })}
               >
                 <Icon name={icon} size={16} />
                 {word}

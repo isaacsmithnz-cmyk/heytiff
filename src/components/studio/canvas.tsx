@@ -3483,6 +3483,11 @@ export function StudioCanvas({
         break;
       }
       case "component": {
+        // Air open with nothing picked yet: a click puts nothing down, a drag pans (bug 158)
+        if (!component) {
+          tap(() => {});
+          break;
+        }
         // a sensor or a controller goes where it is clicked, and stays armed
         if (component?.kind === "zone-sensor" || component?.kind === "wall-controller") {
           const kind: DeviceKind = component.kind;
@@ -4970,7 +4975,7 @@ export function StudioCanvas({
   const cursorClass =
     drag?.kind === "pan"
       ? "ds-cur-grabbing"
-      : tool === "select"
+      : tool === "select" || (tool === "component" && !component)
         ? ""
         : tool === "erase"
           ? "ds-cur-erase"

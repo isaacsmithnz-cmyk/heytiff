@@ -2013,7 +2013,8 @@ function Editor({
     flow === "next" &&
     (tool === "duct" ||
       tool === "airflow" ||
-      (tool === "component" && airComp != null) ||
+      /* with nothing armed yet too: Air opens on its kinds (bug 158) */
+      tool === "component" ||
       (tool === "select" && doc.objects.some((o) => o.id === selectedId && isGrille(o))));
 
   /* spec-§2 gate: the air tools need ≥1 served room AND an air-capable
@@ -4717,7 +4718,8 @@ function DesignPanel({
      view state: what the NEXT line is, never what a drawn one was */
   const [draw, setDraw] = useState<DrawOptions>(DEFAULT_DRAW);
   /* the next flow's Air bar: what goes down next on the air side, kept
-     between arms so the bench button picks up where it left off */
+     between arms so a kind picked again comes up as it was left; the bench
+     button arms none of it (bug 158) */
   const [air, setAir] = useState<AirState>(DEFAULT_AIR);
   const armAirRef = useRef<(a: AirState) => void>(() => {});
   const airRef = useRef(air);
@@ -4746,7 +4748,12 @@ function DesignPanel({
     armAirRef.current = armAir;
     airRef.current = air;
   });
-  const airOn = next && (tool === "duct" || tool === "airflow" || (tool === "component" && airComp != null));
+  const airOn = next && (tool === "duct" || tool === "airflow" || tool === "component");
+  /* Air opens with nothing armed, the component tool with no component:
+     nothing follows the pointer and a click puts nothing down until a kind
+     is picked on the Air screen (bug 158, Isaac, 8 December 2026: "air tool
+     arms mouse straightaway") */
+  const airArmed = tool === "duct" || tool === "airflow" || airComp != null;
   /* the Air screen asked for a grille: the bar comes up on Grille */
   const armedFor = useRef(airArm ?? 0);
   useEffect(() => {
@@ -4914,7 +4921,7 @@ function DesignPanel({
                   className={`ds-tool${airOn ? " on" : ""}`}
                   aria-label="Air"
                   disabled={!activeSystemId}
-                  onClick={() => (airOn ? onTool("select") : armAir(air))}
+                  onClick={() => onTool(airOn ? "select" : "component")}
                 >
                   <Icon name="wind" size={15} />
                   Air
@@ -5078,7 +5085,7 @@ function DesignPanel({
             while a tool with options is armed (Step 2: the plenum variant) */}
         {airOn &&
           airSlot &&
-          createPortal(<AirScreen air={air} onAir={armAir} back={airBack ?? "Systems"} onBack={() => onTool("select")} />, airSlot)}
+          createPortal(<AirScreen air={air} armed={airArmed} onAir={armAir} back={airBack ?? "Systems"} onBack={() => onTool("select")} />, airSlot)}
         {!next && tool === "component" && airComp?.kind === "grille" && (
           <GrilleHud
             stream={airComp.stream}

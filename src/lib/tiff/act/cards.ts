@@ -56,6 +56,9 @@ export type Card = {
   replaces?: string;
   /** A new job's open jobs at the same site, any one of which can be used instead. */
   useInstead?: (CardJob & { status: string | null })[];
+  /** A new job's next step, on the job it makes: a booking, done on the same Approve once the job is made
+      (Isaac, 7 December 2026, "1" to one Approve for linked steps, then "Yes, build it" to the mock). */
+  then?: Card;
 };
 
 export type PickOption = {
@@ -105,7 +108,10 @@ export function cardLines(c: Card): string[] {
     contact: ["Contact on the job", job, [c.contact?.name, c.contact?.role, c.contact?.phone, c.contact?.email].filter(Boolean).join(", ")],
     site_info: ["Kept for the site", job, c.text ?? ""],
   };
-  return lines[c.kind].filter((l) => l && l.trim());
+  const out = lines[c.kind].filter((l) => l && l.trim());
+  /* the step on the job it makes, read as the new job's */
+  if (c.then) out.push(`then ${cardLines({ ...c.then, job: undefined }).join(", ").replace(/^Book/, "book")} on it`);
+  return out;
 }
 
 /** "3 m PAIR COIL 1/4 3/8", "2 wall brackets", "? m PAIR COIL" while its length isn't said. */
@@ -139,7 +145,7 @@ export function cardActions(c: Card): Action[] {
     ...(c.kind === "new_job" ? { client: c.existingClient?.name ?? c.client } : {}),
   };
   const people = c.people ?? [];
-  return people.length ? people.map((p) => ({ ...withWords, who: p.name })) : [withWords];
+  return [...(people.length ? people.map((p) => ({ ...withWords, who: p.name })) : [withWords]), ...(c.then ? cardActions(c.then) : [])];
 }
 
 /** Words that say something is done or under way: she may say them only
@@ -167,8 +173,11 @@ const UUID_RE = /^[0-9a-f-]{8,80}$/i;
 const txt = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const opt = <K extends string, V>(k: K, v: V | "" | undefined | null): Partial<Record<K, V>> => (v === "" || v == null ? {} : ({ [k]: v } as Record<K, V>));
 
-export function cardFrom(raw: unknown): Card | null {
+export function cardFrom(raw: unknown, depth = 0): Card | null {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  /* a new job's booking on it: a booking, one deep, with no job of its own (the new job is its job) */
+  const thenCard = depth === 0 && r.kind === "new_job" && r.then ? cardFrom(r.then, 1) : null;
+  const then = thenCard?.kind === "book" ? { ...thenCard, job: undefined } : null;
   const kind = r.kind;
   if (!(ACTION_KINDS as readonly unknown[]).includes(kind)) return null;
   const j = (r.job && typeof r.job === "object" ? r.job : null) as Record<string, unknown> | null;
@@ -254,6 +263,7 @@ export function cardFrom(raw: unknown): Card | null {
     ...(c && txt(c.name, 120)
       ? { contact: { name: txt(c.name, 120), ...opt("phone", txt(c.phone, 40)), ...opt("email", txt(c.email, 200)), ...opt("role", txt(c.role, 60)) } }
       : {}),
+    ...(then ? { then: { ...then, id: `${txt(r.id, 20) || "c1"}b` } } : {}),
     notes: [],
   };
 }

@@ -215,10 +215,10 @@ const KIND_TOOL: Record<ActionKind, string> = {
 };
 export const PROPOSE_TOOLS = new Set(Object.values(KIND_TOOL));
 
-const withJob = (extra: Record<string, unknown>, required: string[]) => ({
+const withJob = (extra: Record<string, unknown>, required: string[], { jobOptional = false } = {}) => ({
   type: "object",
   properties: { job: JOB, ...extra, replaces: str("The id of a card from earlier this conversation that this one changes") },
-  required: ["job", ...required],
+  required: [...(jobOptional ? [] : ["job"]), ...required],
   additionalProperties: false,
 });
 
@@ -308,9 +308,12 @@ export const ACT_TOOLS: readonly ActTool[] = [
       "Draft a booking (a visit on the diary) for one or more people on a job, at a day and time. Anyone on the team can be booked, not only the person talking. " +
       "Needs the job (from find_job, or the screen's), the day and the start time. Minutes when a length or end was said. " +
       "When they want visits put on a day with no time ('put these on me today'), set `fit` and leave start out: each goes in the next free " +
-      "time that day, after what's booked and the visits drafted before it, so draft them in the order said.",
+      "time that day, after what's booked and the visits drafted before it, so draft them in the order said. " +
+      "A booking on a new job drafted this turn ('make the job and put it on my calendar') sets `on_new_job` to that card's id instead of " +
+      "a job: it goes on the same card, and one Approve makes the job and then books it.",
     inputSchema: withJob(
       {
+        on_new_job: str("The id of a new-job card drafted this turn, when the booking is on the job it makes"),
         people: PEOPLE,
         day: DAY,
         start: TIME,
@@ -319,9 +322,14 @@ export const ACT_TOOLS: readonly ActTool[] = [
         work: str("What the visit is for, when said"),
       },
       ["people", "day"],
+      /* a job, or a new job's card */
+      { jobOptional: true },
     ),
     run: async (st, input) => {
-      const job = await jobByNumber(st, s(input.job));
+      /* on a new job drafted this turn: its next step, on the same card (one Approve, the job first) */
+      const onNew = s(input.on_new_job) ? st.cards.find((c) => c.id === s(input.on_new_job) && c.kind === "new_job") : undefined;
+      if (s(input.on_new_job) && !onNew) refuse("That's no new-job card from this turn. Draft the new job again (with `replaces` if it's waiting), then the booking on it.");
+      const job = onNew ? undefined : await jobByNumber(st, s(input.job));
       const people = await peopleNamed(st, input.people);
       const fit = input.fit === true && !s(input.start);
       const w = when(st, input, { needTime: !fit });
@@ -330,7 +338,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
         /* what each of them has that day, and the visits drafted before this one this turn */
         const taken: { start: string; end: string }[] = [];
         for (const p of people) taken.push(...(st.bookings ? await st.bookings(p.id, w.day).catch(() => []) : []));
-        for (const c of st.cards)
+        for (const c of st.cards.flatMap((x) => (x.then ? [x, x.then] : [x])))
           if (c.kind === "book" && c.day === w.day && c.start && c.people?.some((p) => people.some((q) => q.id === p.id)))
             taken.push({ start: c.start, end: plusMins(c.start, c.minutes ?? 60) });
         const start = firstFree(taken, w.minutes ?? 60, fitFrom(w.day, st.viewer.today, st.nowTime));
@@ -344,7 +352,13 @@ export const ACT_TOOLS: readonly ActTool[] = [
           notes.push(...clashLines(p.name, p.id === st.viewer.staffId, w.start, w.minutes ?? 60, day));
         }
       }
-      return draft(st, { kind: "book", job, people, ...w, ...(s(input.work) ? { text: s(input.work) } : {}), notes }, input);
+      const booking = { kind: "book" as const, people, ...w, ...(s(input.work) ? { text: s(input.work) } : {}) };
+      if (onNew) {
+        onNew.then = { ...booking, id: `${onNew.id}b`, notes: [] };
+        onNew.notes.push(...notes);
+        return { drafted: onNew.id, card: cardLines(onNew), notes: onNew.notes, waiting: "On the new job's card: one Approve makes the job, then books it." };
+      }
+      return draft(st, { ...booking, job, notes }, input);
     },
   },
   {

@@ -611,8 +611,8 @@ export const ACT_TOOLS: readonly ActTool[] = [
           question: "Which option do they go on?",
           then: `Add ${s(input.words)} to it`,
           options: [
-            ...now.options.map((o, k) => ({ uuid: `${job.uuid}:o${o.index}`, number: null, label: list[k]!, client: job.client, address: job.address, status: null, work: null })),
-            { uuid: `${job.uuid}:all`, number: null, label: "Both options", client: job.client, address: job.address, status: null, work: "The same things on each" },
+            ...now.options.map((o, k) => ({ uuid: `${job.uuid}:o${o.index}`, number: null, label: list[k]!, client: null, address: null, status: null, work: null })),
+            { uuid: `${job.uuid}:all`, number: null, label: "Both options", client: null, address: null, status: null, work: "The same things on each" },
           ],
           newJob: false,
         };

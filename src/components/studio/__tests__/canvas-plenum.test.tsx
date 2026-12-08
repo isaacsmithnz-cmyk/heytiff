@@ -443,6 +443,41 @@ describe("factory spigots on the unit (pack opening)", () => {
 
 });
 
+/* bug 158 (Isaac, 8 December 2026: "air tool arms mouse straightaway"): the
+   bench's Air opens the component tool with nothing in it until a kind is
+   picked on the Air screen */
+describe("the component tool with nothing armed", () => {
+  it("has nothing on the pointer and puts nothing down, on an air-handler end or off it", () => {
+    const doc = mkDoc([ahu()]);
+    const onMutate = jest.fn();
+    const { container } = render(
+      <StudioCanvas
+        doc={doc}
+        floor={floor}
+        tool="component"
+        selectedId={null}
+        onSelect={() => {}}
+        onMutate={onMutate}
+        onToolDone={() => {}}
+        activeSystemId="sys1"
+        component={null}
+        iduSpec={(model) => (model === "PEAD-TEST" ? peadRow() : null)}
+        onPlaced={() => {}}
+        onRoomCreated={() => {}}
+        onRemarkConsumed={() => {}}
+      />
+    );
+    const svg = container.querySelector("svg")!;
+    expect(svg.querySelector(".ds-plenum-face")).toBeNull();
+    fireEvent.pointerMove(svg, pt(200, 120));
+    expect(svg.querySelector(".ds-grille-ghost")).toBeNull();
+    expect(container.querySelector(".ds-canvas")!.className).not.toMatch(/ds-cur-/);
+    clickAt(svg, 200, 120);
+    clickAt(svg, 400, 320);
+    expect(onMutate).not.toHaveBeenCalled();
+  });
+});
+
 describe("a grille from the component palette", () => {
   it("goes down where it is clicked, as the HUD set it, and the tool stays armed", () => {
     const doc = mkDoc([ahu()]);

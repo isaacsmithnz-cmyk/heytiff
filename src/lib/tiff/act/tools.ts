@@ -21,6 +21,7 @@ import { keptPlace, placeAlike, saidPlace } from "./place";
 import { SAME_PLACE, whoAndWhere, whoAndWhereForModel } from "./client-site";
 import { findPeople, type TeamMember } from "./people";
 import { DAY_PARTS, isDayPart, partOfDay, untilPartEnds } from "./day-parts";
+import { DAY_ENDS, TRAVEL, firstFree, fitFrom } from "./fit";
 
 /** The sections of the business a tool belongs to (the per-plan switches). */
 export type Section = "jobs" | "schedule" | "tasks" | "team" | "timesheets";
@@ -80,6 +81,10 @@ export function usedItemsOf(found: readonly UsedFound[]): UsedItem[] {
 export type DayBooking = { job: string | null; start: string; end: string };
 
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const plusMins = (t: string, m: number) => {
+  const x = Math.min(toMin(t) + m, 24 * 60 - 1);
+  return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`;
+};
 
 /** What a booking at `start` for `minutes` runs into on a person's day: one
     it overlaps, or one that ends as it starts or starts as it ends. Pure. */
@@ -160,7 +165,7 @@ async function peopleNamed(st: TurnState, said: unknown): Promise<CardPerson[]> 
   return out;
 }
 
-function when(st: TurnState, input: Record<string, unknown>, { needTime }: { needTime: boolean }) {
+function when(st: TurnState, input: Record<string, unknown>, { needTime }: { needTime: boolean }): { day: string; start?: string; minutes?: number } {
   const day = s(input.day);
   if (!isDay(day)) refuse("Which day? Give it as YYYY-MM-DD.");
   /* a part of the day said with no time is the rule book's, never the model's guess (./day-parts) */
@@ -300,13 +305,38 @@ export const ACT_TOOLS: readonly ActTool[] = [
     section: "schedule",
     description:
       "Draft a booking (a visit on the diary) for one or more people on a job, at a day and time. Anyone on the team can be booked, not only the person talking. " +
-      "Needs the job (from find_job, or the screen's), the day and the start time. Minutes when a length or end was said.",
-    inputSchema: withJob({ people: PEOPLE, day: DAY, start: TIME, minutes: { type: "integer", description: "How long, when said" }, work: str("What the visit is for, when said") }, ["people", "day", "start"]),
+      "Needs the job (from find_job, or the screen's), the day and the start time. Minutes when a length or end was said. " +
+      "When they want visits put on a day with no time ('put these on me today'), set `fit` and leave start out: each goes in the next free " +
+      "time that day, after what's booked and the visits drafted before it, so draft them in the order said.",
+    inputSchema: withJob(
+      {
+        people: PEOPLE,
+        day: DAY,
+        start: TIME,
+        minutes: { type: "integer", description: "How long, when said" },
+        fit: { type: "boolean", description: "No time said: fit it into their free time that day" },
+        work: str("What the visit is for, when said"),
+      },
+      ["people", "day"],
+    ),
     run: async (st, input) => {
       const job = await jobByNumber(st, s(input.job));
       const people = await peopleNamed(st, input.people);
-      const w = when(st, input, { needTime: true });
+      const fit = input.fit === true && !s(input.start);
+      const w = when(st, input, { needTime: !fit });
       const notes: string[] = [];
+      if (fit) {
+        /* what each of them has that day, and the visits drafted before this one this turn */
+        const taken: { start: string; end: string }[] = [];
+        for (const p of people) taken.push(...(st.bookings ? await st.bookings(p.id, w.day).catch(() => []) : []));
+        for (const c of st.cards)
+          if (c.kind === "book" && c.day === w.day && c.start && c.people?.some((p) => people.some((q) => q.id === p.id)))
+            taken.push({ start: c.start, end: plusMins(c.start, c.minutes ?? 60) });
+        const start = firstFree(taken, w.minutes ?? 60, fitFrom(w.day, st.viewer.today, st.nowTime));
+        if (!start) return refuse(`No free ${w.minutes ?? 60} minutes left that day before ${DAY_ENDS}. Ask what time, or another day.`);
+        w.start = start;
+        notes.push(`Put in the next free time, with ${TRAVEL} minutes to get there. Change it if it's wrong.`);
+      }
       if (st.bookings && w.start) {
         for (const p of people) {
           const day = await st.bookings(p.id, w.day).catch(() => []);

@@ -1022,6 +1022,14 @@ export function stintTimes(p: { from: unknown; until: unknown; onAt: string; now
   return { from: new Date(from).toISOString(), until: new Date(until).toISOString() };
 }
 
+/** Your own stints in the day, on or off (an ended day's to its off). */
+async function dayStints(ctx: MobileCtx, day: { on_at: string; off_at: string | null }) {
+  let q = supabaseAdmin.from("job_check_ins").select("id, sm8_job_uuid, checked_in_at, checked_out_at").eq("org_id", ctx.orgId).eq("user_id", ctx.userId).gte("checked_in_at", day.on_at);
+  if (day.off_at) q = q.lte("checked_in_at", day.off_at);
+  const { data } = await q;
+  return (data ?? []) as { id: string; sm8_job_uuid: string; checked_in_at: string; checked_out_at: string | null }[];
+}
+
 /* A JOB'S TIME, CHANGED OR TAKEN OFF, before Clock off (Isaac, 28 October
    2026: the Clock off sheet's rows, "tap a row to change it"). Only the
    phone's own stints in the day that's on: ServiceM8's own check-ins are
@@ -1044,6 +1052,7 @@ export async function changeStint(
   now: number = Date.now(),
   joined?: unknown,
   press: Sm8Press | null = null,
+  cut = false,
 ): Promise<DayAnswer> {
   const day = (await openDay(ctx, now)) ?? (await endedToday(ctx, now));
   if (!day) return { ok: false, error: DAY_WORDS.notOn, status: 409 };
@@ -1074,6 +1083,8 @@ export async function changeStint(
   const t = stintTimes({ from, until, onAt: day.on_at, now: ended ? Math.min(Date.parse(ended), now) : now });
   if ("error" in t) return { ok: false, error: ended && t.error === DAY_WORDS.future ? DAY_WORDS.afterOff : t.error, status: 400 };
   await dropOthers();
+  /* the phone that shows what a new time cuts asks for the cut (`cut`); an older one's change runs over as before */
+  const cuts = cut ? cutStints((await dayStints(ctx, day)).filter((s) => s.id !== stintId && !others.includes(s.id)), t.from, t.until, now) : [];
   const { error } = await supabaseAdmin
     .from("job_check_ins")
     .update({ checked_in_at: t.from, checked_out_at: t.until })
@@ -1081,7 +1092,9 @@ export async function changeStint(
     .eq("user_id", ctx.userId)
     .eq("id", stintId);
   if (error) return { ok: false, error: DAY_WORDS.noStint, status: 400 };
+  const done = await applyCuts(ctx, cuts);
   const state = await readDay(ctx, now);
+  if (ended) await sendCutsAgain(ctx, press, state, done);
   if (ended) {
     /* to the quarter hour as the day shows it, as Clock off sends; one
        ServiceM8's own check-in now covers isn't sent again (mergeJobs) */
@@ -1105,6 +1118,7 @@ export async function addStint(
   until: unknown,
   now: number = Date.now(),
   press: Sm8Press | null = null,
+  cut = false,
 ): Promise<DayAnswer> {
   const day = (await openDay(ctx, now)) ?? (await endedToday(ctx, now));
   if (!day) return { ok: false, error: DAY_WORDS.notOn, status: 409 };
@@ -1114,10 +1128,10 @@ export async function addStint(
   if (!job) return { ok: false, error: DAY_WORDS.noJob, status: 404 };
   const t = stintTimes({ from, until, onAt: day.on_at, now: ended ? Math.min(Date.parse(ended), now) : now });
   if ("error" in t) return { ok: false, error: ended && t.error === DAY_WORDS.future ? DAY_WORDS.afterOff : t.error, status: 400 };
-  let q = supabaseAdmin.from("job_check_ins").select("checked_in_at, checked_out_at").eq("org_id", ctx.orgId).eq("user_id", ctx.userId).gte("checked_in_at", day.on_at);
-  if (ended) q = q.lte("checked_in_at", ended);
-  const { data: stints } = await q;
-  if (overlapsAny((stints ?? []) as { checked_in_at: string; checked_out_at: string | null }[], t.from, t.until, now)) return { ok: false, error: DAY_WORDS.overlaps, status: 409 };
+  const stints = await dayStints(ctx, day);
+  /* the phone that shows what a new time cuts asks for the cut (`cut`); an older one is refused as before */
+  if (!cut && overlapsAny(stints, t.from, t.until, now)) return { ok: false, error: DAY_WORDS.overlaps, status: 409 };
+  const cuts = cut ? cutStints(stints, t.from, t.until, now) : [];
   const { data: added, error } = await supabaseAdmin
     .from("job_check_ins")
     .insert({ org_id: ctx.orgId, sm8_job_uuid: job.jobUuid, user_id: ctx.userId, checked_in_at: t.from, checked_out_at: t.until })
@@ -1125,8 +1139,10 @@ export async function addStint(
     .single();
   const id = (added as { id: string } | null)?.id;
   if (error || !id) return { ok: false, error: DAY_WORDS.noStint, status: 400 };
+  const done = await applyCuts(ctx, cuts);
   if (day.office?.length) await setOffice(ctx, day, cutOffice(day.office, t.from, t.until));
   const state = await readDay(ctx, now);
+  if (ended) await sendCutsAgain(ctx, press, state, done);
   if (ended) {
     const shown = state.summary?.jobs.find((s) => s.stintId === id && s.how === "phone");
     await sendTimeAgain(ctx, press, { id, jobUuid: job.jobUuid }, shown ? { id, jobUuid: job.jobUuid, inAt: shown.from, outAt: shown.until } : null);
@@ -1139,6 +1155,83 @@ export function overlapsAny(stints: readonly { checked_in_at: string; checked_ou
   const f = Date.parse(from);
   const u = Date.parse(until);
   return stints.some((s) => Date.parse(s.checked_in_at) < u && (s.checked_out_at ? Date.parse(s.checked_out_at) : now) > f);
+}
+
+/* A NEW TIME WINS OVER THE JOBS IT RUNS OVER (bug 178, Alex, 7 December
+   2026: 3640 from 2:30 was refused twice as over another job's time, the
+   phone having had him on 3642 till 4:12; Isaac, 8 December 2026: "Yes, as
+   drawn" to https://claude.ai/artifact/MtTeSdpYzmR5hHTYtPFoPP). Each of your
+   stints it runs over gives up only that time: one it covers comes off, one
+   it cuts the end or the start of is shortened, one it sits inside is split
+   round it. A piece left under a minute goes. An open stint runs to `now`,
+   and a piece after the new time stays open. */
+export type StintCut =
+  | { id: string; jobUuid: string; kind: "off" }
+  | { id: string; jobUuid: string; kind: "end"; until: string }
+  | { id: string; jobUuid: string; kind: "start"; from: string }
+  | { id: string; jobUuid: string; kind: "split"; until: string; rest: { from: string; until: string | null } };
+
+const MINUTE_MS = 60_000;
+
+export function cutStints(
+  stints: readonly { id: string; sm8_job_uuid: string; checked_in_at: string; checked_out_at: string | null }[],
+  from: string,
+  until: string,
+  now: number,
+): StintCut[] {
+  const f = Date.parse(from);
+  const u = Date.parse(until);
+  const out: StintCut[] = [];
+  for (const s of stints) {
+    const start = Date.parse(s.checked_in_at);
+    const end = s.checked_out_at ? Date.parse(s.checked_out_at) : now;
+    if (!(start < u && end > f)) continue;
+    const before = f - start >= MINUTE_MS;
+    const after = end - u >= MINUTE_MS;
+    const base = { id: s.id, jobUuid: s.sm8_job_uuid };
+    if (before && after) out.push({ ...base, kind: "split", until: from, rest: { from: until, until: s.checked_out_at } });
+    else if (before) out.push({ ...base, kind: "end", until: from });
+    else if (after) out.push({ ...base, kind: "start", from: until });
+    else out.push({ ...base, kind: "off" });
+  }
+  return out;
+}
+
+/* The cuts made: each stint changed, taken off, or the piece split off it.
+   What's left of each, as the day now shows it, is sent again after Clock
+   off by the caller. */
+async function applyCuts(ctx: MobileCtx, cuts: readonly StintCut[]): Promise<{ id: string; jobUuid: string; off: boolean }[]> {
+  const done: { id: string; jobUuid: string; off: boolean }[] = [];
+  for (const c of cuts) {
+    const mine = supabaseAdmin.from("job_check_ins");
+    if (c.kind === "off") {
+      await mine.delete().eq("org_id", ctx.orgId).eq("user_id", ctx.userId).eq("id", c.id);
+      done.push({ id: c.id, jobUuid: c.jobUuid, off: true });
+      continue;
+    }
+    if (c.kind === "start") await mine.update({ checked_in_at: c.from }).eq("org_id", ctx.orgId).eq("user_id", ctx.userId).eq("id", c.id);
+    else await mine.update({ checked_out_at: c.until }).eq("org_id", ctx.orgId).eq("user_id", ctx.userId).eq("id", c.id);
+    done.push({ id: c.id, jobUuid: c.jobUuid, off: false });
+    if (c.kind === "split") {
+      const { data } = await supabaseAdmin
+        .from("job_check_ins")
+        .insert({ org_id: ctx.orgId, sm8_job_uuid: c.jobUuid, user_id: ctx.userId, checked_in_at: c.rest.from, checked_out_at: c.rest.until })
+        .select("id")
+        .single();
+      const id = (data as { id: string } | null)?.id;
+      if (id) done.push({ id, jobUuid: c.jobUuid, off: false });
+    }
+  }
+  return done;
+}
+
+/* After Clock off, what ServiceM8 has for each cut stint is taken out and
+   what's left of it sent, to the quarter hour as the day shows it. */
+async function sendCutsAgain(ctx: MobileCtx, press: Sm8Press | null, state: DayState, done: readonly { id: string; jobUuid: string; off: boolean }[]): Promise<void> {
+  for (const d of done) {
+    const shown = d.off ? undefined : state.summary?.jobs.find((j) => j.stintId === d.id && j.how === "phone");
+    await sendTimeAgain(ctx, press, { id: d.id, jobUuid: d.jobUuid }, shown ? { id: d.id, jobUuid: d.jobUuid, inAt: shown.from, outAt: shown.until } : null);
+  }
 }
 
 /** The office's stops with `from`..`until` taken out of them: a stop it covers goes, one it cuts through is two. */

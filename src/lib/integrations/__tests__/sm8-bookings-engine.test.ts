@@ -130,7 +130,7 @@ const state = () => readSm8WriteState(ORG);
 /** Book in on JOB: the slots, after a status change when `seen` is given. */
 async function bookIn(
   slots: { staffUuid: string; start: string; end: string }[] = [slot()],
-  opts: { seen?: string | null; who?: "sam" | "alex"; verbId?: string } = {}
+  opts: { seen?: string | null; who?: "sam" | "alex"; verbId?: string; anyTime?: boolean } = {}
 ) {
   const press = await pressAs(opts.who ?? "sam");
   return queueBookIn(press, await state(), {
@@ -139,6 +139,7 @@ async function bookIn(
     zone: ZONE,
     status: opts.seen ? { seenEditDate: opts.seen } : null,
     slots,
+    ...(opts.anyTime ? { anyTime: true } : {}),
   });
 }
 
@@ -408,6 +409,17 @@ describe("the checks before a booking goes (B-6)", () => {
     expect(postSm8Booking).not.toHaveBeenCalled();
     expect(c).toMatchObject({ status: "cancelled", last_error: "Sam Tester is already booked on this job at that time in ServiceM8." });
     expect(await lineOf(c)).toMatchObject({ key: "line.notSent", acts: ["look_again"] });
+  });
+
+  it("a booking from the phone's Schedule goes on a Completed job as it is: a return or warranty visit, the job left Completed (Isaac, 10 December 2026)", async () => {
+    sm8.jobs.get(JOB)!.status = "Completed";
+    await bookIn([slot()], { anyTime: true });
+    const [c] = creates();
+    await run();
+    expect(c).toMatchObject({ status: "sent" });
+    expect(postSm8Booking).toHaveBeenCalledTimes(1);
+    expect(postSm8JobStatus).not.toHaveBeenCalled();
+    expect(sm8.jobs.get(JOB)!.status).toBe("Completed");
   });
 
   it("(F) a job gone Completed since the press cancels it jobNotBookable; one gone from ServiceM8, jobGone", async () => {

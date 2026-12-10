@@ -230,9 +230,15 @@ export function HomeDashboard({ dash, money: moneyCard, openTask = null }: { das
   );
   const countLine = (rows: readonly DashRow[], one: string, many?: string) =>
     rows.length ? `${plural(rows.length, one, many)}${oldest(rows) > 0 ? `, oldest ${plural(oldest(rows), "day")}` : ""}` : "Nothing waiting";
+  /* Quotes waiting says how many to chase, the Jobs page's Follow up again
+     and Going cold, not the oldest's age: the Jobs page keeps a quote sent
+     long ago as waiting while there's been word on it since (quote 543,
+     sent July 2024, read "oldest 864 days" on 10 December 2026) */
+  const chase = lists.waiting.filter((r) => r.tone === "late").length;
+  const chaseLine = lists.waiting.length ? `${plural(lists.waiting.length, "quote")}${chase ? `, ${chase} to chase` : ""}` : "Nothing waiting";
   const labour = lists.initial.reduce((a, r) => a + (r.hours ?? 0), 0);
   const figures = [
-    fig("waiting", "Quotes waiting", dash.can.money && sumOf(lists.waiting) > 0 ? money(sumOf(lists.waiting)) : plural(lists.waiting.length, "quote"), countLine(lists.waiting, "quote"), oldest(lists.waiting) > 14),
+    fig("waiting", "Quotes waiting", dash.can.money && sumOf(lists.waiting) > 0 ? money(sumOf(lists.waiting)) : plural(lists.waiting.length, "quote"), chaseLine, chase > 0),
     fig(
       "initial",
       "Accepted to book",

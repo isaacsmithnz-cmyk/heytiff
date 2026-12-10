@@ -50,7 +50,7 @@ const dash = (over: Partial<HomeDash> = {}): HomeDash =>
 
 it("(F) shows the four figures, money where it may be seen", () => {
   render(<HomeDashboard dash={dash()} money={null} />);
-  expect(screen.getByRole("button", { name: /Quotes waiting \$13,000 2 quotes, oldest 12 days/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Quotes waiting \$13,000 2 quotes, 1 to chase/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: /Accepted to book \$3,000 1 job, 18 h of labour/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: /Ready to invoice \$4,000/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: /Hours to check 0 days/ })).toBeTruthy();

@@ -11,8 +11,9 @@ import { dayWindows, weekWindows, yearCalls, type Money, type MoneyFacts } from 
    everyone in the office, so nothing here asks Xero on every open: each call
    is remembered per organisation, a finished year or week for a day, this
    year and this week for half an hour. Month, Quarter and Year together cost
-   seven calls when nothing is remembered (four years, three like-for-like
-   windows); Week costs 28 and is asked for only when Week is pressed, three
+   eight or nine calls when nothing is remembered (a call a calendar year
+   back to the July before the oldest financial year shown, and three
+   like-for-like windows); Week costs 28 and is asked for only when Week is pressed, three
    at a time, under Xero's limit of five at once.
 
    A call that fails is not remembered (it throws inside the cache), so the
@@ -66,8 +67,8 @@ export type MoneyRead = { ok: true; facts: MoneyFacts } | { ok: false; error: st
 
 const said = (e: unknown) => (e instanceof XeroSaid ? e.message : "Xero didn't answer. Try again in a moment.");
 
-/** Month, Quarter and Year: every month for four years, and the three
-    like-for-like windows. */
+/** Month, Quarter and Year: every month back to the July before the oldest
+    financial year shown, and the three like-for-like windows. */
 export async function readMoney(orgId: string, today: string): Promise<MoneyRead> {
   try {
     const thisYear = Number(today.slice(0, 4));

@@ -2,7 +2,7 @@
    Quarter and Year out of what Xero answered, each beside the same stretch
    before it, a period still running beside the same days of the last. */
 
-import { change, dayWindows, moneyPeriods, weekPeriods, weekWindows, workingDays, yearCalls, type MoneyFacts } from "../money-periods";
+import { change, dayWindows, fyOf, fyWords, moneyPeriods, weekPeriods, weekWindows, workingDays, yearCalls, type MoneyFacts } from "../money-periods";
 
 const at = (s: string) => new Date(`${s}T00:00:00Z`);
 const m = (income: number, profit = income / 5) => ({ income, profit });
@@ -13,13 +13,17 @@ it("(F) counts Monday to Friday, both ends in", () => {
   expect(workingDays(at("2026-12-12"), at("2026-12-13"))).toBe(0);
 });
 
-it("(F) asks Xero once a year, this year through this month", () => {
+it("(F) asks Xero once a calendar year, back to the July before the oldest financial year shown", () => {
+  // 2026-27 is this financial year: shown back to 2023-24, set beside 2022-23 from July 2022
   expect(yearCalls("2026-12-10")).toEqual([
+    { year: 2022, month: 12 },
     { year: 2023, month: 12 },
     { year: 2024, month: 12 },
     { year: 2025, month: 12 },
     { year: 2026, month: 12 },
   ]);
+  // in March, this financial year began last July: one year further back
+  expect(yearCalls("2026-03-02")[0]).toEqual({ year: 2021, month: 12 });
   expect(yearCalls("2026-03-02").at(-1)).toEqual({ year: 2026, month: 3 });
 });
 
@@ -27,7 +31,7 @@ it("(F) sets a period still running beside the same days of the one before", () 
   expect(dayWindows("2026-12-10")).toEqual([
     { key: "month", from: "2026-11-01", to: "2026-11-10" },
     { key: "quarter", from: "2026-07-01", to: "2026-09-09" },
-    { key: "year", from: "2025-01-01", to: "2025-12-10" },
+    { key: "year", from: "2025-07-01", to: "2025-12-10" },
   ]);
   // the quarter by days in: 1 Oct to 10 Dec is 71 days, as 1 Jul to 9 Sep is
   // a day past the end of a shorter month stops at its end
@@ -76,11 +80,20 @@ it("(F) Quarter: three months together, the one running beside last quarter's sa
   expect(ps.find((p) => p.label === "Oct to Dec 2025")).toMatchObject({ income: 140_000, partial: false });
 });
 
-it("(F) Year: the first year with money says so, and the year so far is beside last year to this date", () => {
+it("(F) Year is the financial year, July to June: the first with money says so, and this one so far is beside last year's to this date", () => {
   const ps = moneyPeriods("year", facts);
-  expect(ps.map((p) => p.label)).toEqual(["2025", "2026"]);
-  expect(ps[0]).toMatchObject({ income: 140_000, cmp: null, cph: "the first year on record" });
-  expect(ps[1]).toMatchObject({ income: 220_000, cmp: m(500_000), cph: "than 1 Jan to 10 Dec 2025" });
+  expect(ps.map((p) => p.label)).toEqual(["2025–26 financial year", "2026–27 financial year"]);
+  // 2025-26 is November and December 2025, and October and November 2026 are in 2026-27
+  expect(ps[0]).toMatchObject({ short: "2025–26", income: 140_000, cmp: null, cph: "the first year on record", sub: "261 working days" });
+  expect(ps[1]).toMatchObject({ short: "2026–27", income: 220_000, partial: true, cmp: m(500_000), cph: "than 1 Jul to 10 Dec 2025" });
+  // in March, last year's same days run across the new year
+  expect(moneyPeriods("year", { ...facts, today: "2027-03-02" }).at(-1)!.cph).toBe("than 1 Jul 2025 to 2 Mar 2026");
+});
+
+it("(F) knows the financial year a day is in", () => {
+  expect(fyOf("2026-07-01")).toBe(2026);
+  expect(fyOf("2026-06-30")).toBe(2025);
+  expect(fyWords(2026)).toBe("2026–27");
 });
 
 it("(F) Week: each week beside the one before, this week beside the same days last week", () => {

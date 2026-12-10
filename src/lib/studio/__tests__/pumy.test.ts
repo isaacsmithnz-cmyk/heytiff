@@ -407,7 +407,8 @@ describe("zones past the most the outdoor can take on", () => {
   it("a card that fails says why, not just that it fails", () => {
     const { doc, sid } = officesDoc("PUMY-SP140VKMD2-A");
     const status = cardStatus(doc, pack, "worst-of-both", doc.systems.find((s) => s.id === sid)!);
-    expect(status.text).toBe("Combination fails");
+    // and every zone short under it is said too (the 3570 walk, 10 December 2026)
+    expect(status.text).toBe("Combination fails, 5 zones short");
     expect(status.why).toMatch(/^The zones need 26\.1 kW, and PUMY-SP140VKMD2-A takes heads up to 20\.15 kW \(130%\)\. Pick a bigger outdoor/);
     // and the Studio proposes one whose ceiling takes them
     const proposed = pack.outdoor_units.find((o) => o.model === proposedOutdoorModel(doc, pack, sid))!;

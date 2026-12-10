@@ -23,7 +23,7 @@ import type { SizingBasis } from "@/lib/studio/loads";
 import { KIND_WORD, systemKind, systemZones, unclaimedZones, zoneIdsOf } from "@/lib/studio/zones";
 import { brandName } from "@/lib/studio/verdict";
 import { roomLoadKw, type RoomObj } from "@/lib/studio/loads-room";
-import { cardStatus } from "@/lib/studio/status";
+import { cardStatus, systemProblems } from "@/lib/studio/status";
 import { equipmentList, installAnswers, installQuestions, NOT_SURE, type InstallQuestion } from "@/lib/studio/install";
 import { stillQuoted } from "@/lib/studio/install-from-quote";
 import { systemAir } from "@/lib/studio/airflow";
@@ -37,6 +37,8 @@ import { StackDot, StackGroup, StackHead, StackRow, StackScreen, StackSection } 
 import { VariationButton } from "./variation-menu";
 import { nameForApart, type ApartFind } from "@/lib/studio/buildings";
 import { floorDisplayName } from "@/lib/studio/plans";
+import { allocationsOf, hasAllocations, roomsServed } from "@/lib/studio/allocations";
+import { ConfirmDialog } from "@/components/parts/dialog";
 
 const kwText = kwWords;
 const zonesWord = (n: number) => (n === 1 ? "1 zone" : `${n} zones`);
@@ -290,7 +292,7 @@ export function SystemScreen({
     );
   }
   const zones = systemZones(doc, sys.id);
-  const status = cardStatus(doc, pack, basis, sys);
+  const problems = systemProblems(doc, pack, basis, sys);
   const rows = systemRows(doc, pack, basis, sys);
   const asked = pack ? equipmentList(doc, pack, sys) : null;
   const hasAir = pack ? systemAir(doc, pack, sys).length > 0 : false;
@@ -341,9 +343,13 @@ export function SystemScreen({
   return (
     <StackScreen label={sys.name}>
       <StackHead back="Systems" onBack={onBack} name={sys.name} nav={{ label: "Edit", onPress: onBuild }} />
-      {status.tone === "bad" && (
+      {/* every red thing, a row each: what fails the combination, then
+          each zone short (the head's one line said only the first) */}
+      {problems.length > 0 && (
         <StackGroup>
-          <StackRow danger lead={<Lead icon="x" />} name={status.text} sub={status.why} chevron onPress={onBuild} />
+          {problems.map((p, i) => (
+            <StackRow key={i} danger lead={<Lead icon="x" />} name={p.text} sub={p.why} chevron onPress={onBuild} />
+          ))}
         </StackGroup>
       )}
       <StackGroup>
@@ -373,11 +379,59 @@ export function SystemScreen({
   );
 }
 
+/* A ZONE ON ANOTHER SYSTEM, SWITCHED ON HERE, IS ASKED FIRST (the 3570 walk,
+   10 December 2026: the Kitchen/Family zone and its two heads left system C
+   without a word, and only Undo brought them back). The question says where
+   it is and what goes with it: a unit serving it alone moves with it, one
+   serving a group of the old system's zones stays there. */
+export function MoveZoneAsk({
+  doc,
+  zoneId,
+  from,
+  to,
+  onMove,
+  onClose,
+}: {
+  doc: DesignDocument;
+  zoneId: string;
+  from: string;
+  to: string;
+  onMove: () => void;
+  onClose: () => void;
+}) {
+  const fromSys = doc.systems.find((s) => s.id === from);
+  const toSys = doc.systems.find((s) => s.id === to);
+  const zone = doc.objects.find((o) => o.id === zoneId);
+  if (!fromSys || !toSys || !zone) return null;
+  const name = String(zone.props.name ?? "Zone");
+  const units = hasAllocations(fromSys)
+    ? allocationsOf(fromSys).filter((a) => {
+        const served = roomsServed(a);
+        return a.role === "idu" && a.model && served.length === 1 && served[0] === zoneId;
+      }).length
+    : 0;
+  return (
+    <ConfirmDialog
+      heading={`Move ${name} to ${toSys.name}?`}
+      confirm="Move zone"
+      cancel={`Keep it on ${fromSys.name}`}
+      danger={false}
+      onConfirm={onMove}
+      onClose={onClose}
+    >
+      {units === 0
+        ? `It is on ${fromSys.name}.`
+        : `It is on ${fromSys.name}, and ${units === 1 ? "its unit goes" : `its ${units} units go`} with it.`}
+    </ConfirmDialog>
+  );
+}
+
 /* A SYSTEM'S ZONES, A SWITCH EACH (Isaac, 21 November 2026: "maybe a blue
    switch as its a mouse"). Every zone on the plan, the biggest load first; a
    switch saves itself, so a zone switched on is on the system at once and
    lights on the plan, where clicking a zone switches it too. A zone on
-   another system says so, and switching it on moves it. The heat load is the
+   another system says so, and switching it on asks before it moves it
+   (MoveZoneAsk). The heat load is the
    zones switched on, so you stop when it suits one outdoor. The small zones
    are one row until it's opened.
 

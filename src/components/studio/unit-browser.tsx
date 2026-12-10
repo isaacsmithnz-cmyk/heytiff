@@ -11,7 +11,7 @@ import { Tick } from "@/components/parts/tick";
 import { SearchField } from "@/components/parts/search-field";
 import { Field, Chevron, TextInput } from "@/components/parts/field";
 import { Chooser } from "@/components/parts/chooser";
-import { capacityFit } from "@/lib/studio/fit";
+import { capacityFit, coversLoad } from "@/lib/studio/fit";
 import type { DataPack, FormFactor, IndoorUnit, Phase } from "@/lib/studio/packs/schema";
 import type { SizingBasis } from "@/lib/studio/loads";
 import {
@@ -509,15 +509,25 @@ export function UnitBrowser({
   const selModel = hostPicks ? (picked ?? null) : selected;
   const pickModel = (m: string | null) => (hostPicks ? onPick!(m) : setSelected(m));
   /** the row the detail panel shows: the clicked one while it survives the
-      current filters, else the best-fit row, else the first row */
+      current filters, else the best-fit row, else (the next flow, sized
+      for a zone) the smallest row that covers the zone, else the first row.
+      With nothing picked, that is what Add puts in: never a row picked for
+      another zone (the 3570 walk, 10 December 2026) */
   const selectedOption = useMemo(() => {
+    const covering =
+      next && fitKw != null
+        ? visibleOptions
+            .filter((o) => coversLoad(o.capacityKw, fitKw))
+            .reduce<BrowserRow | null>((best, o) => (best == null || o.capacityKw < best.capacityKw ? o : best), null)
+        : null;
     return (
       visibleOptions.find((o) => o.idu.model === selModel) ??
       visibleOptions.find((o) => o.bestFit) ??
+      covering ??
       visibleOptions[0] ??
       null
     );
-  }, [visibleOptions, selModel]);
+  }, [visibleOptions, selModel, next, fitKw]);
 
   /* next: the placed unit's series opens itself, so its sizes are in view,
      once each time another unit is opened (and can be shut again) */

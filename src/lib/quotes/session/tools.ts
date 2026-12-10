@@ -111,7 +111,20 @@ export { isErr };
 
 /** Why a set price can't go on a labour line, and where it goes. */
 export const LABOUR_HAS_NO_PRICE = (name: string) =>
-  `${name}: a labour line is hours and can't hold a set price. Put the person's price on its own line, kind material, group Allowances, with sell_each_cents; never change hours to reach a price.`;
+  `${name}: a labour line is hours, and can't hold a lump price. An hourly rate the person gave goes on it as hour_rate_cents, its hours as they gave them. A lump sum for the labour: ask how many hours it is; never change hours to reach a price, and never put labour on a material line (the quote then has no labour and can't be sent).`;
+
+/** AN HOUR'S RATE A PERSON GAVE, on a labour line: its hours stay as given and
+    each is sold at their rate, not the charge-out. Quote 3671, 10 December
+    2026: Zukki gave "four hours times 140", labour couldn't take a price, so
+    she put it on a material line, and the quote said "1 line to price" with no
+    way forward. Only a rate somebody said, never one of her own. */
+function hourRateOf(r: Record<string, unknown>, kind: LineKind | null, source: NewLine["source"], name: string): number | null | Err {
+  const rate = num(r.hour_rate_cents);
+  if (rate == null || rate <= 0) return null;
+  if (kind != null && kind !== "labour") return { error: `${name}: hour_rate_cents is for a labour line; a price for one of anything else is sell_each_cents.` };
+  if (source !== "said") return { error: `${name}: an hourly rate goes on only when the person gave it: source said, their words in why. Without one, the charge-out rate prices it.` };
+  return Math.round(Math.min(rate, 1_000_000));
+}
 
 /** One new line as she gave it, made safe, or why it can't be one. */
 export function newLineOf(raw: unknown): NewLine | Err {
@@ -131,11 +144,13 @@ export function newLineOf(raw: unknown): NewLine | Err {
   const qty = num(r.qty);
   const code = kind === "labour" ? null : str(r.code, 80) || null;
   const unit = kind === "labour" ? "h" : (LINE_UNITS as readonly unknown[]).includes(r.unit) ? (r.unit as LineUnit) : "";
-  const sellCents = kind === "labour" ? null : saidPrice(r, source);
+  const rate = hourRateOf(r, kind, source, name);
+  if (isErr(rate)) return rate;
+  const sellCents = kind === "labour" ? rate : saidPrice(r, source);
   return { optionIndex: option(r.option), system: str(r.system, 60), group, name, code, kind, qty: qty != null && qty >= 0 ? Math.min(100_000, qty) : 0, unit, source, why, ...(sellCents ? { sellCents } : {}), ...(r.duct === true ? { duct: true } : {}) };
 }
 
-export function patchOf(raw: unknown): { id: string; version: number; patch: LinePatch } | Err {
+export function patchOf(raw: unknown): { id: string; version: number; patch: LinePatch; byHour?: true } | Err {
   const r = obj(raw);
   const id = str(r.id, 60);
   const version = num(r.version);
@@ -151,6 +166,14 @@ export function patchOf(raw: unknown): { id: string; version: number; patch: Lin
   for (const k of ["code", "name", "system", "group"] as const) {
     const v = str(r[k], k === "name" ? 200 : k === "code" ? 80 : 60);
     if (v) patch[k] = v;
+  }
+  /* which kind the line is, run-time checks: this only knows it's a rate */
+  const rate = hourRateOf(r, null, source, patch.name ?? "The line");
+  if (isErr(rate)) return rate;
+  if (rate) {
+    if (num(r.sell_each_cents)) return { error: "Give one price: hour_rate_cents for a labour line, sell_each_cents for anything else." };
+    patch.sellCents = rate;
+    return { id, version: Math.round(version), patch, byHour: true };
   }
   const sell = saidPrice(r, source);
   if (sell) patch.sellCents = sell;
@@ -237,6 +260,7 @@ const lineFields = {
   source: { type: "string", enum: [...SOURCES], description: "said: the brief or the person said it. assumed: your judgement. unknown: not known yet. fitted: made to fit something else on the quote." },
   why: { type: "string", description: "said: the words, quoted. assumed: the reason. unknown: what's needed to know it. fitted: what it was made to fit." },
   sell_each_cents: { type: "integer", description: "A price for one of it, ex GST, in cents, that the person gave you or ServiceM8's quote gives its own line: only with source said, and their words or ServiceM8's line in why. Never a price of your own." },
+  hour_rate_cents: { type: "integer", description: "Labour only: the rate for one hour, ex GST, in cents, that the person gave (\"four hours at 140\" is 14000): only with source said, their words in why. Its hours stay as given. Left out, the charge-out rate prices it." },
   duct: { type: "boolean", description: "True for ductwork, grilles and the return: what the duct contingency covers." },
 };
 
@@ -356,7 +380,7 @@ export const SESSION_TOOLS: ToolDef[] = [
   },
   {
     name: "change_line",
-    description: "Change one line: its qty, unit, item (a new code from the book), name, system or group. Name the line by its id and the version read_quote gave; a line changed since is refused, so read it again.",
+    description: "Change one line: its qty, unit, item (a new code from the book), name, system or group, or a labour line's hourly rate the person gave. Name the line by its id and the version read_quote gave; a line changed since is refused, so read it again.",
     input_schema: {
       type: "object",
       properties: {
@@ -368,6 +392,7 @@ export const SESSION_TOOLS: ToolDef[] = [
         name: lineFields.name,
         system: lineFields.system,
         group: lineFields.group,
+        hour_rate_cents: lineFields.hour_rate_cents,
         source: lineFields.source,
         why: lineFields.why,
       },

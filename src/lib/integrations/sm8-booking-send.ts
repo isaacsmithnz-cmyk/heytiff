@@ -702,8 +702,14 @@ async function sendBooking(
     if ("finish" in j) return { ...j.finish, ...kept };
     const job = j.got.found ? j.got.job : null;
     if (!job || job.active !== 1) return done("cancelled", BOOKING_WORDS.row.jobGone, kept);
-    /* time worked goes on a job finished since, as ServiceM8 takes it there */
-    const takes = recorded ? ["Quote", "Work Order", "Completed"] : ["Quote", "Work Order"];
+    /* time worked goes on a job finished since, as ServiceM8 takes it there;
+       so does a booking from the phone's Schedule, which books a Completed
+       job as it is, a return or warranty visit on the job it came from,
+       never reopening it (lib/mobile/bookable; Isaac, 10 December 2026: "It
+       can stay completed probably, it may be warranty"). The web's panel
+       still books only a Quote or Work Order, and one finished since its
+       press is Look again. */
+    const takes = recorded || isAnyTime(row) ? ["Quote", "Work Order", "Completed"] : ["Quote", "Work Order"];
     if (!takes.includes(job.status ?? "")) {
       return done("cancelled", fillWords(BOOKING_WORDS.row.jobNotBookable, { status: job.status ?? BOOKING_WORDS.fill.status }), kept);
     }

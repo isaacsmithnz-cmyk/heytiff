@@ -16,6 +16,7 @@ import { missingWords } from "./blank-visits-plan";
 import { readHomeApprovals, type HomeApprovals } from "./home-approvals";
 import { loadJobsList } from "@/lib/workboard/jobs-list-query";
 import type { JobsListRow } from "@/lib/workboard/jobs-list";
+import { plusDays } from "@/lib/workboard/dates";
 
 /* HOME, THE DASHBOARD, READ (Isaac, 10 December 2026, "Yes, build it" to
    the HeyTiff Home mock, https://claude.ai/artifact/TUJMwUrhpqMa3EoqDZ1Pi5):
@@ -88,6 +89,24 @@ export const dayWords = (day: string) => {
 const money = (v: number) => `$${Math.round(v).toLocaleString("en-AU")}`;
 const between = (a: string, b: string) => Math.max(0, Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000));
 const tone = (days: number): DashRow["tone"] => (days > 14 ? "late" : days > 7 ? "getting" : null);
+
+/** Which of these ServiceM8 jobs were changed in ServiceM8 on or after
+    `since` (YYYY-MM-DD), lower-cased: someone is still at it. */
+async function touchedSince(orgId: string, uuids: readonly string[], since: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (let i = 0; i < uuids.length; i += 100) {
+    const part = uuids.slice(i, i + 100);
+    const { data, error } = await supabaseAdmin
+      .from("sm8_jobs")
+      .select("uuid, edit_date")
+      .eq("org_id", orgId)
+      .in("uuid", [...part, ...part.map((u) => u.toLowerCase())])
+      .gte("edit_date", since);
+    if (error) throw new Error(error.message);
+    for (const r of (data ?? []) as { uuid: string; edit_date: string | null }[]) if (r.edit_date && !r.edit_date.startsWith("0000")) out.add(r.uuid.toLowerCase());
+  }
+  return out;
+}
 
 async function profitTarget(orgId: string): Promise<number> {
   const { data } = await supabaseAdmin.from("rate_calc_state").select("state").eq("org_id", orgId).maybeSingle();
@@ -182,7 +201,22 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
       },
     ];
   };
-  const quoteRows = (jobsList?.rows ?? []).filter((r) => r.views.includes("quotes") && r.state !== "Over 6 months");
+  /* THE CUTOFF (Isaac, 10 December 2026: "keep it to the last 60 days ...
+     set the cutoff date so that anything after that date is valid. Anything
+     before that date you can decide for us"). On that day every quote raised
+     or sent from the week of 9 November had been touched in ServiceM8 in
+     the last 30 days, most made in Tiff; before it, almost none had. So a
+     quote shows when it was raised or sent on or after 9 November 2026 and
+     in the last 60 days; one older shows only while someone is still at it,
+     touched in ServiceM8 in the last 30 days. The rest stay on Jobs ▸ Quotes. */
+  const CUTOFF = "2026-11-09";
+  const WINDOW_DAYS = 60;
+  const ALIVE_DAYS = 30;
+  const from = [CUTOFF, plusDays(today, -WINDOW_DAYS)].sort().at(-1)!;
+  const allQuotes = (jobsList?.rows ?? []).filter((r) => r.views.includes("quotes") && r.state !== "Over 6 months");
+  const older = allQuotes.filter((r) => !r.on || r.on < from).flatMap((r) => ID.exec(r.key)?.[0] ?? []);
+  const alive = await touchedSince(orgId, older, plusDays(today, -ALIVE_DAYS)).catch(() => new Set<string>());
+  const quoteRows = allQuotes.filter((r) => (r.on && r.on >= from) || alive.has((ID.exec(r.key)?.[0] ?? "").toLowerCase()));
 
   /* ACCEPTED TO BOOK, the Jobs page's To book won in the last 30 days
      (Isaac, 10 December 2026, "Won in last 30 days", over only the quotes

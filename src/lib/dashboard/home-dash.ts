@@ -14,6 +14,8 @@ import { readAcceptedToBook } from "./accepted-to-book";
 import { readBlankVisits } from "./blank-visits";
 import { missingWords } from "./blank-visits-plan";
 import { readHomeApprovals, type HomeApprovals } from "./home-approvals";
+import { loadJobsList } from "@/lib/workboard/jobs-list-query";
+import type { JobsListRow } from "@/lib/workboard/jobs-list";
 
 /* HOME, THE DASHBOARD, READ (Isaac, 10 December 2026, "Yes, build it" to
    the HeyTiff Home mock, https://claude.ai/artifact/TUJMwUrhpqMa3EoqDZ1Pi5):
@@ -108,7 +110,8 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
     team: caps.has("team"),
   };
 
-  const [lists, accepted, blank, approvals, extras, target] = await Promise.all([
+  const [jobsList, lists, accepted, blank, approvals, extras, target] = await Promise.all([
+    loadJobsList().catch(() => null),
     readOfficeLists(orgId).catch(() => []),
     readAcceptedToBook(orgId, today).catch(() => []),
     readBlankVisits(orgId, today).catch(() => []),
@@ -149,16 +152,44 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
         };
       });
 
-  const quotes = rowsOf("quotes");
-  const sentJobs = new Set(quotes.filter((r) => r.sent).map((r) => r.jobUuid));
-  const allQuotes = office("quotes", (j) => j?.total ?? null);
+  /* THE QUOTES ARE THE JOBS PAGE'S (Isaac, 10 December 2026, on the first
+     build, which read them from how the phone's visits ended and so showed
+     one to write and none sent: "Even the quotes section, it's got one to
+     quote, like it literally hasn't got anything right"). Quotes to do is
+     Jobs ▸ Quotes' Quote to write and Ready to send; Quotes waiting is the
+     rest of it sent in the last six months, as Jobs ▸ Quotes says each is
+     up to. The value is the Jobs page's, ServiceM8's total. */
+  const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const TO_DO = new Set(["Quote to write", "Ready to send"]);
+  const LATE = new Set(["Going cold", "Follow up again"]);
+  const fromJobs = (list: string, r: JobsListRow): DashRow[] => {
+    const id = ID.exec(r.key)?.[0] ?? ID.exec(r.href)?.[0];
+    if (!id) return [];
+    const v = can.money && r.valueCents != null ? r.valueCents / 100 : null;
+    const days = r.on ? between(r.on, today) : 0;
+    return [
+      {
+        key: `${list}:${id}`,
+        jobUuid: id,
+        day: r.on ?? today,
+        number: r.number,
+        hue: r.hue,
+        title: r.client,
+        sub: [TO_DO.has(r.state) ? r.state : null, r.next, r.kind, r.site].filter(Boolean).join(", "),
+        days,
+        tone: LATE.has(r.state) ? "late" : r.tone === "look" ? "getting" : TO_DO.has(r.state) ? tone(days) : null,
+        value: v,
+      },
+    ];
+  };
+  const quoteRows = (jobsList?.rows ?? []).filter((r) => r.views.includes("quotes") && r.state !== "Over 6 months");
 
   const dash: HomeDash = {
     today,
     birthdays: birthdayLines(extras.birthdays),
     can,
-    waiting: allQuotes.filter((r) => sentJobs.has(r.jobUuid)).map((r) => ({ ...r, sub: `Sent ${dayWords(quotes.find((q) => q.jobUuid === r.jobUuid)?.sent ?? r.day)}` })),
-    toQuote: allQuotes.filter((r) => !sentJobs.has(r.jobUuid)),
+    waiting: quoteRows.filter((r) => !TO_DO.has(r.state)).flatMap((r) => fromJobs("waiting", r)),
+    toQuote: quoteRows.filter((r) => TO_DO.has(r.state)).flatMap((r) => fromJobs("toQuote", r)),
     initial: accepted
       .filter((a) => job(a.jobUuid))
       .map((a) => {

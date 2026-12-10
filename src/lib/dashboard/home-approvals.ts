@@ -13,6 +13,7 @@ import { listSm8StaffLinks } from "@/lib/integrations/links";
 import { displayNameOf } from "@/lib/staff/name";
 import { plusDays } from "@/lib/workboard/dates";
 import { dashJobs, type DashJob } from "./dash-jobs";
+import { namesFor } from "./approval-names";
 
 /* HOME'S APPROVALS, down its right (Isaac, 10 December 2026, "Yes, build it"
    to https://claude.ai/artifact/TUJMwUrhpqMa3EoqDZ1Pi5): what the phone's
@@ -94,6 +95,7 @@ export type HomeClaim = {
 export type HomeApprovals = { sheets: HomeSheet[]; leave: HomeLeave[]; claims: HomeClaim[] };
 
 const first = (name: string | null | undefined) => (name ?? "Someone").trim().split(/\s+/)[0] || "Someone";
+
 const low = (s: string) => s.toLowerCase();
 
 /** "07:00" → "7:00 am" */
@@ -226,12 +228,19 @@ export async function readHomeApprovals(orgId: string, me: string | null): Promi
     orgId,
     leaveRaw.filter((r) => r.staffId !== me),
   ).catch(() => []);
+  const claims = claimsRaw.filter((c) => c.status === "pending" && c.paidWith === "own" && c.staffProfileId !== me);
+  const named = namesFor([
+    ...sheetsRead.map((s) => ({ staffId: s.staffId, name: s.name })),
+    ...leaveRaw.map((r) => ({ staffId: r.staffId, name: r.staffName })),
+    ...claims.map((c) => ({ staffId: c.staffProfileId, name: c.staffName })),
+  ]);
+  const nameOf = (staffId: string, name: string | null | undefined) => named.get(staffId) ?? first(name);
 
   return {
     sheets: sheetsRead
       .map((s) => ({
         staffId: s.staffId,
-        name: first(s.name),
+        name: nameOf(s.staffId, s.name),
         period: s.period.start,
         range: s.period.range,
         worked: s.totals.worked,
@@ -253,22 +262,20 @@ export async function readHomeApprovals(orgId: string, me: string | null): Promi
       }))
       /* the ones with most to check first, then by name */
       .sort((a, b) => b.toCheck - a.toCheck || a.name.localeCompare(b.name) || (a.period < b.period ? -1 : 1)),
-    leave,
-    claims: claimsRaw
-      .filter((c) => c.status === "pending" && c.paidWith === "own" && c.staffProfileId !== me)
-      .map((c) => ({
-        id: c.id,
-        staffId: c.staffProfileId,
-        name: first(c.staffName),
-        amount: c.amount,
-        gst: c.gstAmount,
-        supplier: c.supplier ?? null,
-        description: c.description ?? null,
-        category: CATEGORY_LABEL[c.category] ?? "Other",
-        expenseDate: c.expenseDate,
-        jobLabel: c.job?.label ?? null,
-        fuel: c.fuelLog ? (c.fuelLog.vehicle ?? "a vehicle") : null,
-        receipts: c.receipts ?? [],
-      })),
+    leave: leave.map((l) => ({ ...l, name: named.get(l.staffId) ?? l.name })),
+    claims: claims.map((c) => ({
+      id: c.id,
+      staffId: c.staffProfileId,
+      name: nameOf(c.staffProfileId, c.staffName),
+      amount: c.amount,
+      gst: c.gstAmount,
+      supplier: c.supplier ?? null,
+      description: c.description ?? null,
+      category: CATEGORY_LABEL[c.category] ?? "Other",
+      expenseDate: c.expenseDate,
+      jobLabel: c.job?.label ?? null,
+      fuel: c.fuelLog ? (c.fuelLog.vehicle ?? "a vehicle") : null,
+      receipts: c.receipts ?? [],
+    })),
   };
 }

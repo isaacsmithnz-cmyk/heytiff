@@ -278,10 +278,21 @@ describe("a move", () => {
 
   it("refuses a job that can't be booked, and the same job — before anything is queued", async () => {
     booked(ALEX_ON_JOB, JOB, ALEX_SM8, at(TOMORROW, "07:00"), at(TOMORROW, "15:00"));
-    fake.db.sm8_jobs[1].status = "Completed";
-    expect(await change({ do: "move", activity: ALEX_ON_JOB, to: OTHER_JOB })).toMatchObject({ ok: false, error: "This job is Completed in ServiceM8, so it can't be booked." });
+    fake.db.sm8_jobs[1].status = "Unsuccessful";
+    expect(await change({ do: "move", activity: ALEX_ON_JOB, to: OTHER_JOB })).toMatchObject({ ok: false, error: "This job is Unsuccessful in ServiceM8, so it can't be booked." });
     expect(await change({ do: "move", activity: ALEX_ON_JOB, to: JOB })).toMatchObject({ ok: false });
     expect(writes()).toHaveLength(0);
+  });
+
+  it("books a Completed job as it is, for a return or warranty visit, and never reopens it (Isaac, 10 December 2026: \"It can stay completed probably, it may be warranty\")", async () => {
+    (fake.db.sm8_jobs as Row[]).find((r) => r.uuid === OTHER_JOB)!.status = "Completed";
+    const answer = await change({ do: "book", staff: ALEX_SM8, job: OTHER_JOB, start: at(TOMORROW, "09:45"), end: at(TOMORROW, "11:15") }, { tell: false });
+    expect(answer).toMatchObject({ ok: true, state: "sent" });
+    expect([...sm8.activities.values()].filter((a) => a.active === 1).map((a) => [a.staffUuid, a.jobUuid, a.start, a.end])).toEqual([
+      [ALEX_SM8, OTHER_JOB, at(TOMORROW, "09:45"), at(TOMORROW, "11:15")],
+    ]);
+    /* a booking only: no status row, so the job stays Completed */
+    expect(writes().every((w) => !w.job_status_to)).toBe(true);
   });
 });
 
@@ -474,7 +485,7 @@ describe("bookings picked up on the web's Schedule and put down somewhere else (
     expect(await change({ do: "shift", bookings: [{ ...later, end: at(day(2), "13:00") }] })).toMatchObject({ ok: false });
     (fake.db.sm8_staff as Row[]).find((r) => r.uuid === ALEX_SM8)!.active = 0;
     expect(await change({ do: "shift", bookings: [{ ...later, to: ALEX_SM8 }] })).toMatchObject({ ok: false });
-    (fake.db.sm8_jobs as Row[]).find((r) => r.uuid === OTHER_JOB)!.status = "Completed";
+    (fake.db.sm8_jobs as Row[]).find((r) => r.uuid === OTHER_JOB)!.status = "Unsuccessful";
     expect(await change({ do: "shift", bookings: [later] })).toMatchObject({ ok: false });
     expect(writes()).toHaveLength(0);
     expect(live()).toEqual([[SAM_SM8, OTHER_JOB, at(TOMORROW, "08:00"), at(TOMORROW, "12:00")]]);

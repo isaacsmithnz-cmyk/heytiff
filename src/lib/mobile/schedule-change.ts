@@ -22,6 +22,7 @@ import {
 import { pushToStaff } from "./push";
 import { inSoon, soonWindow } from "./booking-push";
 import { changeAllowed } from "./schedule-gate";
+import { PHONE_BOOKABLE } from "./bookable";
 import type { MobileCtx } from "./auth";
 
 /* CHANGING THE DAY FROM THE PHONE'S SCHEDULE (Isaac, 27 October 2026: "This
@@ -484,7 +485,7 @@ async function plan(orgId: string, press: Sm8Press, change: ScheduleChange, pres
 /** Why a job can't take a booking, or null when it can. */
 function bookableWords(job: Job | undefined): string | null {
   if (!job || !job.active || !job.status) return BOOKING_WORDS.press.jobGone;
-  if (job.status !== "Quote" && job.status !== "Work Order") return fillWords(BOOKING_WORDS.press.notBookable, { status: job.status });
+  if (!PHONE_BOOKABLE.includes(job.status)) return fillWords(BOOKING_WORDS.press.notBookable, { status: job.status });
   return null;
 }
 

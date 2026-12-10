@@ -41,7 +41,7 @@ export default async function PrintQuotePage({ searchParams }: { searchParams: P
     readByHand(orgId, jobUuid),
     readQuotePrice(orgId, jobUuid),
     orgTemplates(orgId).catch(() => null),
-    namesBySignIn(orgId, [by]),
+    namesBySignIn(orgId, [by], { formal: true }),
     orgBrand(orgId, { seconds: 600 }),
   ]);
   if (!detail || lines.length === 0) notFound();

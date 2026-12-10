@@ -99,6 +99,8 @@ export type LinesView = {
   changes: LineChange[];
   names: Record<string, string>;
   me: string;
+  /** the proposal's Prepared by: the person's own name, never their nickname */
+  preparedBy?: string | null;
   /** each checked part against its system's outdoor unit (fit.ts) */
   fits?: Fit[];
   /** each unit line's cooling kW off its maker's pack, else its book name (fit-server.ts coolingOf) */
@@ -1347,7 +1349,7 @@ export function QuoteLinesFace({
                     client={meta?.client ?? null}
                     site={meta?.site ?? null}
                     jobNumber={meta?.jobNumber ?? null}
-                    preparedBy={view?.names[view?.me ?? ""] ?? null}
+                    preparedBy={view?.preparedBy ?? null}
                     busy={busy}
                     editAsk={paperAsk}
                     spot={walking && walking.tab === "proposal" ? walking.block || null : null}

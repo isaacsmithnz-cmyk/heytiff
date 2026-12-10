@@ -44,6 +44,7 @@ import {
   type ProfitAndLoss,
 } from "./xero-pl";
 import type { EarningsRate, OrdinaryLine } from "./wage";
+import { mapIncomeAndProfit, type MoneyColumn } from "./xero-money";
 
 /** Every read answers with this: the caller gets data, or a sentence it can
     show, and never has to catch anything. */
@@ -205,6 +206,51 @@ export async function getProfitAndLoss(
     } catch {
       return { ...whole, monthsCovered: null, columns: 0 };
     }
+  });
+}
+
+/** Income and profit before tax for each month of one year, through `month`
+    (1 to 12), from ONE call: the last month asked for with the months before
+    it as comparatives, so the answer is latest first (xero-money.ts). Home's
+    money card, under the profit & loss scope the grant already carries. */
+export async function getMoneyByMonth(
+  orgId: string,
+  year: number,
+  month: number
+): Promise<ReadResult<MoneyColumn[]>> {
+  return read(orgId, async (xero, tenantId) => {
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const mm = String(month).padStart(2, "0");
+    const res = await xero.accountingApi.getReportProfitAndLoss(
+      tenantId,
+      `${year}-${mm}-01`,
+      `${year}-${mm}-${last}`,
+      month > 1 ? month - 1 : undefined, // the months before it, as comparatives
+      month > 1 ? "MONTH" : undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true // standardLayout
+    );
+    return mapIncomeAndProfit(res.body);
+  });
+}
+
+/** Income and profit before tax for one window of days, `from` and `to`
+    inclusive (YYYY-MM-DD): a week, or the part of a month so far to set
+    beside this one. One call. */
+export async function getMoneyForDays(
+  orgId: string,
+  from: string,
+  to: string
+): Promise<ReadResult<{ income: number; profit: number }>> {
+  return read(orgId, async (xero, tenantId) => {
+    const res = await xero.accountingApi.getReportProfitAndLoss(
+      tenantId, from, to, undefined, undefined, undefined, undefined, undefined, undefined, true
+    );
+    const [col] = mapIncomeAndProfit(res.body);
+    return { income: col?.income ?? 0, profit: col?.profit ?? 0 };
   });
 }
 

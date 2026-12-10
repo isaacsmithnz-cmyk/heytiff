@@ -113,8 +113,10 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
   /* the business's own task hours, beside each option's (slice 8.1) */
   const options = Math.max(0, ...lines.map((l) => l.optionIndex + 1));
   const tasks = Array.from({ length: options }, (_, i) => taskCheck(lines.filter((l) => l.optionIndex === i), settings.taskHours, day.hours?.hours ?? null));
-  const [names, fits, coolKw, asks, cards] = await Promise.all([
+  const [names, formal, fits, coolKw, asks, cards] = await Promise.all([
     namesBySignIn(orgId, [...changes.map((c) => c.madeBy), ...lines.map((l) => l.updatedBy), userId, ...(byHand.proposal?.approvedBy ? [byHand.proposal.approvedBy] : [])]),
+    /* the proposal's Prepared by is read by the customer: the card's name, never a nickname */
+    namesBySignIn(orgId, [userId], { formal: true }).catch((): Record<string, string> => ({})),
     linesFit(lines, orgId).catch(() => []),
     coolingOf(lines, orgId).catch((): Record<string, number> => ({})),
     /* the job's asks still open, in the check as To ask has them now (review-asks.ts) */
@@ -133,6 +135,8 @@ async function view(orgId: string, jobUuid: string, userId: string, money = true
     changes: money ? changes : changesWithoutMoney(changes),
     names,
     me: userId,
+    /* who the proposal says prepared it, as the customer reads it */
+    preparedBy: formal[userId] ?? null,
     fits,
     /* each unit's cooling kW off its maker's pack, for the proposal's unit table */
     coolKw,

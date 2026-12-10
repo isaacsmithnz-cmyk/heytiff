@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { displayNameOf } from "@/lib/staff/name";
+import { displayNameOf, formalNameOf } from "@/lib/staff/name";
 import {
   applyPatch,
   diffOf,
@@ -257,8 +257,10 @@ export async function setEngine(orgId: string, jobUuid: string, engine: Engine, 
 }
 
 /** Who each person is, by their sign-in id, for a quote's history: their
-    staff card's name. Somebody with no card is unnamed, never dropped. */
-export async function namesBySignIn(orgId: string, ids: readonly string[]): Promise<Record<string, string>> {
+    staff card's name. Somebody with no card is unnamed, never dropped.
+    `formal` is for what a customer reads: the card's name, never the
+    nickname the team calls them. */
+export async function namesBySignIn(orgId: string, ids: readonly string[], opts: { formal?: boolean } = {}): Promise<Record<string, string>> {
   const wanted = [...new Set(ids.filter((i) => i && i !== "tiff"))];
   const out: Record<string, string> = {};
   if (wanted.length === 0) return out;
@@ -268,7 +270,7 @@ export async function namesBySignIn(orgId: string, ids: readonly string[]): Prom
     .eq("org_id", orgId)
     .in("user_id", wanted);
   for (const r of (data ?? []) as Record<string, unknown>[]) {
-    const name = displayNameOf(r as Parameters<typeof displayNameOf>[0], "");
+    const name = (opts.formal ? formalNameOf : displayNameOf)(r as Parameters<typeof displayNameOf>[0], "");
     if (name && typeof r.user_id === "string") out[r.user_id] = name;
   }
   return out;

@@ -3,6 +3,7 @@
    someone's name. */
 
 import {
+  formalNameOf,
   capitaliseName,
   composeFullName,
   displayNameOf,
@@ -59,6 +60,16 @@ describe("displayNameOf", () => {
 
   it("falls back to the fallback when we know nothing", () => {
     expect(displayNameOf({})).toBe("Unnamed");
+  });
+});
+
+describe("formalNameOf — what a customer reads", () => {
+  it("gives the card's name, never the nickname", () => {
+    expect(formalNameOf({ first_name: "Sam", last_name: "Rivers", preferred_name: "Bobo" })).toBe("Sam Rivers");
+  });
+  it("falls back to the nickname only when the card has no name", () => {
+    expect(formalNameOf({ preferred_name: "Bobo" })).toBe("Bobo");
+    expect(formalNameOf({}, "")).toBe("");
   });
 });
 

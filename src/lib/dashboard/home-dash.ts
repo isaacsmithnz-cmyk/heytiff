@@ -1,0 +1,206 @@
+import "server-only";
+
+import { auth0 } from "@/lib/auth0";
+import { getCapabilities } from "@/lib/permissions-server";
+import { supabaseAdmin } from "@/lib/supabase-server";
+import { staffProfileIdFor } from "@/lib/fleet/query";
+import { readOfficeLists } from "@/lib/mobile/office-lists";
+import { todayOf } from "@/lib/mobile/used";
+import { freshenSm8AfterResponse } from "@/lib/integrations/sm8-freshness";
+import { dayExtras } from "./event-mobile";
+import { birthdayLines } from "./home-today";
+import { dashJobs, type DashJob } from "./dash-jobs";
+import { readAcceptedToBook } from "./accepted-to-book";
+import { readBlankVisits } from "./blank-visits";
+import { missingWords } from "./blank-visits-plan";
+import { readHomeApprovals, type HomeApprovals } from "./home-approvals";
+
+/* HOME, THE DASHBOARD, READ (Isaac, 10 December 2026, "Yes, build it" to
+   the HeyTiff Home mock, https://claude.ai/artifact/TUJMwUrhpqMa3EoqDZ1Pi5):
+   four figures, the work as lists, approvals down the right. The money card
+   reads Xero on its own (money-server), so Home never waits on Xero.
+
+   EVERY LIST IS HEYTIFF'S OWN (Isaac, 1 December 2026: "only take
+   information from tiff regarding booking/rebooking sm8 info will be
+   inaacurate", "it will say like 500 jobs to book"):
+   - Quotes waiting and Quotes to do, Return visits and Completed: the
+     office's lists from how each visit ended (lib/mobile/office-lists), the
+     phone's Today's own.
+   - Initial bookings: quotes accepted in HeyTiff with no visit since
+     (accepted-to-book).
+   - Site visits with no information: visits done with no notes, photos or
+     outcome left (blank-visits).
+   ServiceM8's mirror only names each job (dash-jobs).
+
+   WHO SEES IT. Whoever runs the board (`workboard_manage`); everyone else
+   keeps the Home they had. Dollars need `workboard_money`, the money card
+   `workboard_money` or `financials` (as Reports), Approvals `approvals`,
+   asking someone to fill in a visit `team`. */
+
+export type DashRow = {
+  key: string;
+  jobUuid: string;
+  /** the visit's day, YYYY-MM-DD, where the row is a visit's */
+  day: string;
+  number: string | null;
+  hue: DashJob["hue"];
+  /** first line: the client or the suburb, and the value where money shows */
+  title: string;
+  /** second line, as the phone's lists say it */
+  sub: string;
+  days: number;
+  tone: "late" | "getting" | null;
+  value: number | null;
+  hours?: number | null;
+  /** Site visits: whose visit, to ask */
+  staffId?: string;
+  first?: string;
+};
+
+export type HomeDash = {
+  today: string;
+  birthdays: string[];
+  can: { money: boolean; finance: boolean; approvals: boolean; team: boolean };
+  waiting: DashRow[];
+  toQuote: DashRow[];
+  initial: DashRow[];
+  returns: DashRow[];
+  done: DashRow[];
+  blank: DashRow[];
+  approvals: HomeApprovals | null;
+  /** the profit the business's rate aims for, per cent (the Rate Calculator's) */
+  target: number;
+};
+
+/** True when the viewer gets the dashboard rather than the Home they had. */
+export async function seesDashboard(): Promise<boolean> {
+  return (await getCapabilities()).has("workboard_manage");
+}
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+export const dayWords = (day: string) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  return `${DOW[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+};
+const money = (v: number) => `$${Math.round(v).toLocaleString("en-AU")}`;
+const between = (a: string, b: string) => Math.max(0, Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000));
+const tone = (days: number): DashRow["tone"] => (days > 14 ? "late" : days > 7 ? "getting" : null);
+
+async function profitTarget(orgId: string): Promise<number> {
+  const { data } = await supabaseAdmin.from("rate_calc_state").select("state").eq("org_id", orgId).maybeSingle();
+  const m = Number((data?.state as { profit?: { margin?: unknown } } | null)?.profit?.margin);
+  return Number.isFinite(m) && m > 0 && m < 100 ? m : 20;
+}
+
+export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } | null> {
+  const session = await auth0.getSession();
+  const orgId = session?.orgId as string | undefined;
+  const userId = session?.user?.sub as string | undefined;
+  if (!orgId || !userId) return null;
+  freshenSm8AfterResponse(orgId);
+
+  const [caps, me, today] = await Promise.all([getCapabilities(), staffProfileIdFor(orgId, userId).catch(() => null), todayOf(orgId)]);
+  const can = {
+    money: caps.has("workboard_money"),
+    finance: caps.has("workboard_money") || caps.has("financials"),
+    approvals: caps.has("approvals"),
+    team: caps.has("team"),
+  };
+
+  const [lists, accepted, blank, approvals, extras, target] = await Promise.all([
+    readOfficeLists(orgId).catch(() => []),
+    readAcceptedToBook(orgId, today).catch(() => []),
+    readBlankVisits(orgId, today).catch(() => []),
+    can.approvals ? readHomeApprovals(orgId, me).catch(() => null) : Promise.resolve(null),
+    dayExtras(orgId, me, today).catch(() => ({ events: [], birthdays: [] })),
+    profitTarget(orgId).catch(() => 20),
+  ]);
+
+  const rowsOf = (name: string) => lists.find((l) => l.list === name)?.rows ?? [];
+  const jobs = await dashJobs(orgId, [
+    ...lists.flatMap((l) => l.rows.map((r) => r.jobUuid)),
+    ...accepted.map((a) => a.jobUuid),
+    ...blank.map((b) => b.jobUuid),
+  ]);
+  const job = (uuid: string) => jobs.get(uuid.toLowerCase());
+  const place = (j: DashJob | undefined) => j?.client || j?.suburb || "A job";
+  const titled = (j: DashJob | undefined, value: number | null) => (can.money && value ? `${place(j)}, ${money(value)}` : place(j));
+  /* the phone's second line, its value taken out where money doesn't show */
+  const subOf = (sub: string) => (can.money ? sub : sub.replace(/,?\s*(as quoted, )?\$[\d,]+(\.\d+)?/g, "").replace(/^,\s*/, ""));
+
+  const office = (name: string, value: (j: DashJob | undefined) => number | null): DashRow[] =>
+    rowsOf(name)
+      .filter((r) => job(r.jobUuid))
+      .map((r) => {
+        const j = job(r.jobUuid);
+        const v = value(j);
+        return {
+          key: `${name}:${r.jobUuid}:${r.day}`,
+          jobUuid: r.jobUuid,
+          day: r.day,
+          number: j?.number ?? null,
+          hue: j?.hue ?? "grey",
+          title: titled(j, v),
+          sub: subOf(r.sub.replace(/^\$[\d,.]+, /, "")),
+          days: r.days,
+          tone: r.tone,
+          value: v,
+        };
+      });
+
+  const quotes = rowsOf("quotes");
+  const sentJobs = new Set(quotes.filter((r) => r.sent).map((r) => r.jobUuid));
+  const allQuotes = office("quotes", (j) => j?.total ?? null);
+
+  const dash: HomeDash = {
+    today,
+    birthdays: birthdayLines(extras.birthdays),
+    can,
+    waiting: allQuotes.filter((r) => sentJobs.has(r.jobUuid)).map((r) => ({ ...r, sub: `Sent ${dayWords(quotes.find((q) => q.jobUuid === r.jobUuid)?.sent ?? r.day)}` })),
+    toQuote: allQuotes.filter((r) => !sentJobs.has(r.jobUuid)),
+    initial: accepted
+      .filter((a) => job(a.jobUuid))
+      .map((a) => {
+        const j = job(a.jobUuid);
+        const v = a.valueCents != null ? a.valueCents / 100 : null;
+        return {
+          key: `initial:${a.jobUuid}`,
+          jobUuid: a.jobUuid,
+          day: a.acceptedOn,
+          number: j?.number ?? null,
+          hue: j?.hue ?? "grey",
+          title: titled(j, v),
+          sub: `Accepted ${dayWords(a.acceptedOn)}`,
+          days: a.days,
+          tone: tone(a.days),
+          value: v,
+          hours: a.labourHours,
+        };
+      }),
+    returns: office("book", () => null),
+    done: office("ready", (j) => j?.total ?? null),
+    blank: blank
+      .filter((b) => job(b.jobUuid))
+      .map((b) => {
+        const j = job(b.jobUuid);
+        return {
+          key: `blank:${b.jobUuid}:${b.staffId}:${b.day}`,
+          jobUuid: b.jobUuid,
+          day: b.day,
+          number: j?.number ?? null,
+          hue: j?.hue ?? "grey",
+          title: `${place(j)}, ${b.first}`,
+          sub: `${dayWords(b.day)}, ${missingWords(b.missing)}`,
+          days: between(b.day, today),
+          tone: null,
+          value: null,
+          staffId: b.staffId,
+          first: b.first,
+        };
+      }),
+    approvals,
+    target,
+  };
+  return { orgId, dash };
+}

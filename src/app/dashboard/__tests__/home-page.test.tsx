@@ -17,11 +17,29 @@ const view = { today: { rows: [], summary: "Nothing booked" }, todo: [{ key: "no
 jest.mock("@/lib/dashboard/home-view", () => ({ homeView: jest.fn(() => view) }));
 jest.mock("@/components/notes/note-context", () => ({ NoteScopeScreen: () => null }));
 jest.mock("@/components/dashboard/home", () => ({ HomeScreen: () => null }));
+/* the dashboard (10 December 2026): whoever runs the board gets it */
+let runsBoard = false;
+const dash = { today: "2026-12-10", target: 20, can: { finance: true } };
+jest.mock("@/lib/dashboard/home-dash", () => ({
+  seesDashboard: jest.fn(async () => runsBoard),
+  loadHomeDash: jest.fn(async () => ({ orgId: "org-1", dash })),
+}));
+jest.mock("@/components/dashboard/home-dash", () => ({ HomeDashboard: () => null }));
+jest.mock("@/components/dashboard/home-money-server", () => ({ HomeMoney: () => null, HomeMoneyHold: () => null }));
+const redirect = jest.fn((to: string) => {
+  throw new Error(`redirect ${to}`);
+});
+jest.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
+beforeEach(() => {
+  runsBoard = false;
+  order.length = 0;
+});
 
 import DashboardHomePage from "../page";
 import { HomeScreen } from "@/components/dashboard/home";
 import { NoteScopeScreen } from "@/components/notes/note-context";
 import { homeView } from "@/lib/dashboard/home-view";
+import { HomeDashboard } from "@/components/dashboard/home-dash";
 
 type Tree = { props: { children: { type: unknown; props: Record<string, unknown> }[] } };
 
@@ -56,4 +74,25 @@ it("(F) opens the task the address names over Home, and nothing that isn't a tas
   };
   expect((await props(id)).openTask).toBe(id);
   expect((await props("../admin")).openTask).toBeNull();
+});
+
+/* THE DASHBOARD (Isaac, 10 December 2026, "Yes, build it"): whoever runs
+   the board gets it, with the money card under its own wait, and the task
+   the address names; a mention's Reply goes to Your feed */
+it("(F) gives whoever runs the board the dashboard, not the Home they had", async () => {
+  runsBoard = true;
+  const id = "3a3a3a3a-0000-4000-8000-00000000000b";
+  const tree = (await DashboardHomePage({ searchParams: Promise.resolve({ task: id }) })) as unknown as { type: unknown; props: Record<string, unknown> };
+  expect(tree.type).toBe(HomeDashboard);
+  expect(tree.props.dash).toBe(dash);
+  expect(tree.props.openTask).toBe(id);
+  expect(tree.props.money).toBeTruthy();
+  expect(loadDashboard).not.toHaveBeenCalledTimes(99);
+  expect(order).toEqual(["setup", "onboarding"]);
+});
+
+it("(F) sends a mention's Reply on the dashboard to Your feed", async () => {
+  runsBoard = true;
+  const id = "3a3a3a3a-0000-4000-8000-00000000000a";
+  await expect(DashboardHomePage({ searchParams: Promise.resolve({ reply: id }) })).rejects.toThrow(`redirect /dashboard/feed?reply=${id}`);
 });

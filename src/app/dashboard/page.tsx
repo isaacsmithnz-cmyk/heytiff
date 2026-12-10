@@ -1,4 +1,9 @@
+import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { HomeScreen } from "@/components/dashboard/home";
+import { HomeDashboard } from "@/components/dashboard/home-dash";
+import { HomeMoney, HomeMoneyHold } from "@/components/dashboard/home-money-server";
+import { loadHomeDash, seesDashboard } from "@/lib/dashboard/home-dash";
 import { NoteScopeScreen } from "@/components/notes/note-context";
 import { homeView } from "@/lib/dashboard/home-view";
 import { homeDays } from "@/lib/dashboard/team-day";
@@ -28,6 +33,30 @@ export default async function DashboardHomePage({
   // And a newly joined staff member to their own first run, once — same
   // shape, same soft landing (lib/staff/onboarding-gate.ts).
   await redirectIfOnboardingPending();
+
+  /* THE DASHBOARD, for whoever runs the board (Isaac, 10 December 2026,
+     "Yes, build it" to https://claude.ai/artifact/TUJMwUrhpqMa3EoqDZ1Pi5):
+     four figures, the money, the work as lists, approvals down the right
+     (lib/dashboard/home-dash). Everyone else keeps the Home below. A
+     mention's Reply goes to Your feed, where its box is now. */
+  if (await seesDashboard()) {
+    const [read, { reply, task }] = await Promise.all([loadHomeDash(), searchParams]);
+    if (typeof reply === "string" && /^[0-9a-f-]{36}$/i.test(reply)) redirect(`/dashboard/feed?reply=${reply}`);
+    if (read)
+      return (
+        <HomeDashboard
+          dash={read.dash}
+          money={
+            read.dash.can.finance ? (
+              <Suspense fallback={<HomeMoneyHold />}>
+                <HomeMoney orgId={read.orgId} today={read.dash.today} target={read.dash.target} />
+              </Suspense>
+            ) : null
+          }
+          openTask={typeof task === "string" && UUID.test(task) ? task : null}
+        />
+      );
+  }
 
   const [data, { reply, task }] = await Promise.all([loadDashboard(), searchParams]);
   const view = homeView(data);

@@ -47,3 +47,34 @@ export function dayLines(pieces: readonly DayPiece[]): DayLine[] {
       return { title: p.number ? `Job ${p.number}` : "A job", sub: [p.where, times].filter(Boolean).join(", "), late };
     });
 }
+
+/* WHAT WAS BOOKED ON THE DAY, for Home's timesheet review (Isaac, 11
+   December 2026, "Build" to https://claude.ai/artifact/15zHb2otVwSo133xSYmigE:
+   "you need to be able to look into it"): each booking of theirs that day,
+   in order, with what went wrong with it said on it. A job they put no time
+   on at all says No time logged; one whose time ran well past its booking
+   says Ran over, the same 15 minutes the day's lines use. */
+
+export type BookedPiece = { jobUuid: string; number: string | null; where: string; from: string; until: string | null };
+export type WorkedPiece = { jobUuid: string; until: string | null };
+export type BookedLine = { jobUuid: string; number: string | null; where: string; times: string; state: "Ran over" | "No time logged" | null };
+
+export function bookedLines(booked: readonly BookedPiece[], worked: readonly WorkedPiece[]): BookedLine[] {
+  const low = (s: string) => s.toLowerCase();
+  const ends = new Map<string, (string | null)[]>();
+  for (const w of worked) ends.set(low(w.jobUuid), [...(ends.get(low(w.jobUuid)) ?? []), w.until]);
+  /* a job's last booking that day is the one its time is held to */
+  const lastEnd = new Map<string, string>();
+  for (const b of booked) if (b.until && (lastEnd.get(low(b.jobUuid)) ?? "") < b.until) lastEnd.set(low(b.jobUuid), b.until);
+  return [...booked]
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+    .map((b) => {
+      const k = low(b.jobUuid);
+      const spans = ends.get(k);
+      const to = lastEnd.get(k);
+      const ranOver =
+        !!spans && !!to && b.until === to && spans.some((u) => !!u && u.slice(0, 10) === to.slice(0, 10) && minutesOf(u) - minutesOf(to) >= LATE_MINUTES);
+      const times = b.until && b.until.slice(0, 10) === b.from.slice(0, 10) ? `${clockWords(b.from)} to ${clockWords(b.until)}` : `From ${clockWords(b.from)}`;
+      return { jobUuid: b.jobUuid, number: b.number, where: b.where, times, state: !spans ? "No time logged" : ranOver ? "Ran over" : null };
+    });
+}

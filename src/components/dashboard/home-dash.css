@@ -162,6 +162,7 @@
 .fg .hb-how li { display:flex; gap:12px; padding:4px 0; font-size:14px; line-height:20px; }
 .fg .hb-how b { flex:none; width:112px; font-weight:600; }
 .fg .hb-how span { color:var(--q); }
+.fg .hb-how .hb-look { color:var(--orange-w); }
 .fg .hb-how--quiet b { width:auto; }
 .fg .hb-row--bk { min-height:44px; }
 .fg .hb-jn--plain { background:var(--sel); color:var(--ink); }

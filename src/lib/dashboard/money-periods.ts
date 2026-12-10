@@ -81,12 +81,26 @@ export function workingDays(from: Date, to: Date): number {
   return n;
 }
 
+/** The financial year a day is in, by the year it starts: July to June
+    (Isaac, 10 December 2026: "we want the financial year, not the physical
+    year or calendar year"). */
+export function fyOf(today: string): number {
+  const t = at(today);
+  return t.getUTCMonth() >= 6 ? t.getUTCFullYear() : t.getUTCFullYear() - 1;
+}
+/** "2026–27" */
+export const fyWords = (start: number) => `${start}–${String(start + 1).slice(2)}`;
+
 /** The calls to make for Month, Quarter and Year: one per calendar year
-    (through this month for this year), the oldest three years back. */
+    (through this month for this year), back to the July that begins the
+    financial year before the oldest one shown, so every year shown has the
+    one before it to be set beside. */
 export function yearCalls(today: string): { year: number; month: number }[] {
   const t = at(today);
   const y = t.getUTCFullYear();
-  return [y - 3, y - 2, y - 1, y].map((year) => ({ year, month: year === y ? t.getUTCMonth() + 1 : 12 }));
+  const out: { year: number; month: number }[] = [];
+  for (let year = fyOf(today) - 4; year <= y; year++) out.push({ year, month: year === y ? t.getUTCMonth() + 1 : 12 });
+  return out;
 }
 
 /** The like-for-like windows the periods still running are set beside, as
@@ -103,7 +117,7 @@ export function dayWindows(today: string): { key: string; from: string; to: stri
   return [
     { key: "month", from: ymd(new Date(Date.UTC(pm.y, pm.m0, 1))), to: ymd(new Date(Date.UTC(pm.y, pm.m0, Math.min(d, lastOf(pm.y, pm.m0))))) },
     { key: "quarter", from: ymd(pq), to: ymd(addDays(pq, into)) },
-    { key: "year", from: `${y - 1}-01-01`, to: ymd(new Date(Date.UTC(y - 1, m0, Math.min(d, lastOf(y - 1, m0))))) },
+    { key: "year", from: `${fyOf(today) - 1}-07-01`, to: ymd(new Date(Date.UTC(y - 1, m0, Math.min(d, lastOf(y - 1, m0))))) },
   ];
 }
 
@@ -186,18 +200,27 @@ export function moneyPeriods(view: Exclude<MoneyView, "week">, facts: MoneyFacts
   }
 
   if (view === "year") {
+    /* financial years, July to June */
+    const fyMonths = (fy: number) => Array.from({ length: 12 }, (_, i) => month(i < 6 ? fy : fy + 1, (i + 6) % 12));
+    const fy0 = fyOf(facts.today);
+    const lw = dayWindows(facts.today)[2];
+    const [a, b] = [at(lw.from), at(lw.to)];
+    const lastSoFar =
+      a.getUTCFullYear() === b.getUTCFullYear()
+        ? `${dayWord(a)} to ${dayWord(b)} ${b.getUTCFullYear()}`
+        : `${dayWord(a)} ${a.getUTCFullYear()} to ${dayWord(b)} ${b.getUTCFullYear()}`;
     for (let k = 3; k >= 0; k--) {
-      const yy = y - k, partial = k === 0;
-      const own = sum(Array.from({ length: 12 }, (_, i) => month(yy, i))) ?? { income: 0, profit: 0 };
-      const before = some(sum(Array.from({ length: 12 }, (_, i) => month(yy - 1, i))));
+      const fy = fy0 - k, partial = k === 0;
+      const own = sum(fyMonths(fy)) ?? { income: 0, profit: 0 };
+      const before = some(sum(fyMonths(fy - 1)));
       out.push({
         ...own,
-        label: String(yy),
-        short: String(yy),
+        label: `${fyWords(fy)} financial year`,
+        short: fyWords(fy),
         partial,
-        sub: partial ? soFar : `${workingDays(new Date(Date.UTC(yy, 0, 1)), new Date(Date.UTC(yy, 11, 31)))} working days`,
+        sub: partial ? soFar : `${workingDays(new Date(Date.UTC(fy, 6, 1)), new Date(Date.UTC(fy + 1, 5, 30)))} working days`,
         cmp: partial ? some(facts.days.year ?? null) : before,
-        cph: partial ? `than 1 Jan to ${dayWord(t)} ${yy - 1}` : `than ${yy - 1}`,
+        cph: partial ? `than ${lastSoFar}` : `than ${fyWords(fy - 1)}`,
       });
     }
     // the first year with income has nothing before it to be set beside

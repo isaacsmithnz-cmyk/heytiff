@@ -184,31 +184,31 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
   };
   const quoteRows = (jobsList?.rows ?? []).filter((r) => r.views.includes("quotes") && r.state !== "Over 6 months");
 
+  /* ACCEPTED TO BOOK, the Jobs page's To book won in the last 30 days
+     (Isaac, 10 December 2026, "Won in last 30 days", over only the quotes
+     accepted in Tiff, which were 2): a work order with no day, won when
+     ServiceM8 made it one. Its hours are the quoted labour of the option
+     taken where the quote was accepted in Tiff. */
+  const WON_DAYS = 30;
+  const hoursOf = new Map(accepted.map((a) => [a.jobUuid.toLowerCase(), a.labourHours]));
+  const wonRows: DashRow[] = (jobsList?.rows ?? [])
+    .filter((r) => r.views.includes("to-book") && r.next.startsWith("Won") && r.on && between(r.on, today) <= WON_DAYS)
+    .flatMap((r) =>
+      fromJobs("initial", r).map((d) => ({
+        ...d,
+        sub: [r.next, r.kind, r.site].filter(Boolean).join(", "),
+        tone: tone(d.days),
+        hours: hoursOf.get(d.jobUuid.toLowerCase()) ?? null,
+      }))
+    );
+
   const dash: HomeDash = {
     today,
     birthdays: birthdayLines(extras.birthdays),
     can,
     waiting: quoteRows.filter((r) => !TO_DO.has(r.state)).flatMap((r) => fromJobs("waiting", r)),
     toQuote: quoteRows.filter((r) => TO_DO.has(r.state)).flatMap((r) => fromJobs("toQuote", r)),
-    initial: accepted
-      .filter((a) => job(a.jobUuid))
-      .map((a) => {
-        const j = job(a.jobUuid);
-        const v = a.valueCents != null ? a.valueCents / 100 : null;
-        return {
-          key: `initial:${a.jobUuid}`,
-          jobUuid: a.jobUuid,
-          day: a.acceptedOn,
-          number: j?.number ?? null,
-          hue: j?.hue ?? "grey",
-          title: titled(j, v),
-          sub: `Accepted ${dayWords(a.acceptedOn)}`,
-          days: a.days,
-          tone: tone(a.days),
-          value: v,
-          hours: a.labourHours,
-        };
-      }),
+    initial: wonRows,
     returns: office("book", () => null),
     done: office("ready", (j) => j?.total ?? null),
     blank: blank

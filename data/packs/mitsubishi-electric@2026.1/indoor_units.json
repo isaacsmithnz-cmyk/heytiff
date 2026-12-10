@@ -30,6 +30,7 @@
   "airflow_ls": 283,
   "sound_low_dba": 26,
   "sound_high_dba": 31,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.32
  },
  {
@@ -63,6 +64,7 @@
   "airflow_ls": 300,
   "sound_low_dba": 26,
   "sound_high_dba": 31,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.32
  },
  {
@@ -96,6 +98,7 @@
   "airflow_ls": 317,
   "sound_low_dba": 26,
   "sound_high_dba": 31,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.32
  },
  {
@@ -129,6 +132,7 @@
   "airflow_ls": 317,
   "sound_low_dba": 28,
   "sound_high_dba": 32,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.36
  },
  {
@@ -162,6 +166,7 @@
   "airflow_ls": 383,
   "sound_low_dba": 28,
   "sound_high_dba": 37,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.5
  },
  {
@@ -195,6 +200,7 @@
   "airflow_ls": 483,
   "sound_low_dba": 34,
   "sound_high_dba": 41,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.67
  },
  {
@@ -228,6 +234,7 @@
   "airflow_ls": 583,
   "sound_low_dba": 35,
   "sound_high_dba": 45,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220/230 V, Single-phase, 60 Hz",
   "max_amps_a": 1.06
  },
  {
@@ -259,6 +266,7 @@
    "page": "119; City Multi book 3-30, PDF p.1105"
   },
   "airflow_ls": 133,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.19
  },
  {
@@ -290,6 +298,7 @@
    "page": "119; City Multi book 3-30, PDF p.1105"
   },
   "airflow_ls": 142,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.23
  },
  {
@@ -321,6 +330,7 @@
    "page": "119; City Multi book 3-30, PDF p.1105"
   },
   "airflow_ls": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.23
  },
  {
@@ -352,6 +362,7 @@
    "page": "119; City Multi book 3-30, PDF p.1106"
   },
   "airflow_ls": 158,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.28
  },
  {
@@ -383,6 +394,7 @@
    "page": "119; City Multi book 3-30, PDF p.1106"
   },
   "airflow_ls": 183,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.28
  },
  {
@@ -414,6 +426,7 @@
    "page": "119; City Multi book 3-30, PDF p.1106"
   },
   "airflow_ls": 217,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.28
  },
  {
@@ -446,6 +459,7 @@
   },
   "sound_low_dba": 27,
   "sound_high_dba": 35,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -478,6 +492,7 @@
   },
   "sound_low_dba": 32,
   "sound_high_dba": 37,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.21
  },
  {
@@ -510,6 +525,7 @@
   },
   "sound_low_dba": 32,
   "sound_high_dba": 37,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.21
  },
  {
@@ -542,6 +558,7 @@
   },
   "sound_low_dba": 33,
   "sound_high_dba": 39,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.26
  },
  {
@@ -584,7 +601,8 @@
   "supply_opening": {
    "w_mm": 480,
    "h_mm": 100
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P25VMR-E-L",
@@ -626,7 +644,8 @@
   "supply_opening": {
    "w_mm": 480,
    "h_mm": 100
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P32VMR-E-L",
@@ -668,7 +687,8 @@
   "supply_opening": {
    "w_mm": 480,
    "h_mm": 100
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P20VMR-E-R",
@@ -710,7 +730,8 @@
   "supply_opening": {
    "w_mm": 480,
    "h_mm": 100
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P25VMR-E-R",
@@ -752,7 +773,8 @@
   "supply_opening": {
    "w_mm": 480,
    "h_mm": 100
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P32VMR-E-R",
@@ -794,7 +816,8 @@
   "supply_opening": {
    "w_mm": 480,
    "h_mm": 100
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P15VMX-E",
@@ -827,6 +850,7 @@
   "sound_low_dba": 26,
   "sound_high_dba": 30,
   "static_pressure_pa": 35,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.83,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -867,6 +891,7 @@
   "sound_low_dba": 26,
   "sound_high_dba": 32,
   "static_pressure_pa": 35,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.83,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -907,6 +932,7 @@
   "sound_low_dba": 28,
   "sound_high_dba": 34,
   "static_pressure_pa": 35,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.1,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -947,6 +973,7 @@
   "sound_low_dba": 28,
   "sound_high_dba": 36,
   "static_pressure_pa": 35,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.25,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -987,6 +1014,7 @@
   "sound_low_dba": 31,
   "sound_high_dba": 42,
   "static_pressure_pa": 35,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.53,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1027,6 +1055,7 @@
   "sound_low_dba": 30,
   "sound_high_dba": 42,
   "static_pressure_pa": 45,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.64,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1067,6 +1096,7 @@
   "sound_low_dba": 30,
   "sound_high_dba": 37,
   "static_pressure_pa": 45,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.76,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1105,6 +1135,7 @@
    "page": "135; City Multi book 3-108, 3-87, 3-90"
   },
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.5,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1145,6 +1176,7 @@
   "sound_low_dba": 22,
   "sound_high_dba": 32,
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.56,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1183,6 +1215,7 @@
    "page": "135; City Multi book 3-108, 3-87, 3-90"
   },
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.6,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1221,6 +1254,7 @@
    "page": "135; City Multi book 3-108, 3-87, 3-90"
   },
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.6,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1261,6 +1295,7 @@
   "sound_low_dba": 28,
   "sound_high_dba": 33,
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.66,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1301,6 +1336,7 @@
   "sound_low_dba": 30,
   "sound_high_dba": 35,
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.81,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1341,6 +1377,7 @@
   "sound_low_dba": 30,
   "sound_high_dba": 36,
   "static_pressure_pa": 50,
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.86,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1382,6 +1419,7 @@
   "sound_low_dba": 22,
   "sound_high_dba": 28,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.74,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1423,6 +1461,7 @@
   "sound_low_dba": 22,
   "sound_high_dba": 28,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.74,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1464,6 +1503,7 @@
   "sound_low_dba": 24,
   "sound_high_dba": 31,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 0.95,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1505,6 +1545,7 @@
   "sound_low_dba": 24,
   "sound_high_dba": 32,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.16,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1546,6 +1587,7 @@
   "sound_low_dba": 25,
   "sound_high_dba": 35,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.24,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1587,6 +1629,7 @@
   "sound_low_dba": 28,
   "sound_high_dba": 36,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.35,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1628,6 +1671,7 @@
   "sound_low_dba": 26,
   "sound_high_dba": 35,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.85,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1669,6 +1713,7 @@
   "sound_low_dba": 26,
   "sound_high_dba": 35,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.9,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1710,6 +1755,7 @@
   "sound_low_dba": 31,
   "sound_high_dba": 39,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 2.25,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1751,6 +1797,7 @@
   "sound_low_dba": 35,
   "sound_high_dba": 41,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 2.34,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1792,6 +1839,7 @@
   "sound_low_dba": 34,
   "sound_high_dba": 41,
   "static_pressure_pa": 150,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 2.63,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1831,6 +1879,7 @@
    "page": "137; City Multi book 3-158, 3-161, 3-178"
   },
   "static_pressure_pa": 125,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.39,
   "filter": "built-in",
   "drain_pump": "built-in",
@@ -1872,6 +1921,7 @@
   "sound_low_dba": 20,
   "sound_high_dba": 27,
   "static_pressure_pa": 200,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.42,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -1916,6 +1966,7 @@
   "sound_low_dba": 20,
   "sound_high_dba": 27,
   "static_pressure_pa": 200,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.42,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -1960,6 +2011,7 @@
   "sound_low_dba": 24,
   "sound_high_dba": 32,
   "static_pressure_pa": 200,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.57,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2004,6 +2056,7 @@
   "sound_low_dba": 24,
   "sound_high_dba": 30,
   "static_pressure_pa": 200,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 1.9,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2057,7 +2110,8 @@
   "return_opening": {
    "w_mm": 885,
    "h_mm": 340
-  }
+  },
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PEFY-P100VMHS-E",
@@ -2100,7 +2154,8 @@
   "return_opening": {
    "w_mm": 1050,
    "h_mm": 340
-  }
+  },
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PEFY-P125VMHS-E",
@@ -2134,6 +2189,7 @@
   "sound_low_dba": 27,
   "sound_high_dba": 34,
   "static_pressure_pa": 200,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 3.08,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2178,6 +2234,7 @@
   "sound_low_dba": 27,
   "sound_high_dba": 36,
   "static_pressure_pa": 200,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 3.14,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2304,6 +2361,7 @@
   ],
   "refrigerant": "R410A",
   "phase": "3",
+  "power_supply": "380-415 V, Three-phase, 50/60 Hz",
   "width_mm": 1250,
   "depth_mm": 1120,
   "height_mm": 470,
@@ -2345,6 +2403,7 @@
   ],
   "refrigerant": "R410A",
   "phase": "3",
+  "power_supply": "380-415 V, Three-phase, 50/60 Hz",
   "width_mm": 1250,
   "depth_mm": 1120,
   "height_mm": 470,
@@ -2405,7 +2464,8 @@
   "return_opening": {
    "w_mm": 850,
    "h_mm": 340
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P140VMH-E-F",
@@ -2446,7 +2506,8 @@
   "return_opening": {
    "w_mm": 1050,
    "h_mm": 340
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PEFY-P200VMH-E-F",
@@ -2468,6 +2529,7 @@
   ],
   "refrigerant": "R410A",
   "phase": "3",
+  "power_supply": "380-415 V, Three-phase, 50/60 Hz",
   "width_mm": 1250,
   "depth_mm": 1120,
   "height_mm": 470,
@@ -2510,6 +2572,7 @@
   ],
   "refrigerant": "R410A",
   "phase": "3",
+  "power_supply": "380-415 V, Three-phase, 50/60 Hz",
   "width_mm": 1250,
   "depth_mm": 1120,
   "height_mm": 470,
@@ -2564,6 +2627,7 @@
   "sound_low_dba": 34,
   "sound_high_dba": 42,
   "static_pressure_pa": 250,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 2.11,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2608,6 +2672,7 @@
   "sound_low_dba": 35,
   "sound_high_dba": 42,
   "static_pressure_pa": 250,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 2.57,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2652,6 +2717,7 @@
   "sound_low_dba": 38,
   "sound_high_dba": 45,
   "static_pressure_pa": 250,
+  "power_supply": "220-230-240 V, Single-phase, 50/60 Hz",
   "max_amps_a": 3.45,
   "filter": "field-supplied",
   "drain_pump": "none",
@@ -2695,6 +2761,7 @@
   "airflow_ls": 217,
   "sound_low_dba": 29,
   "sound_high_dba": 36,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.28
  },
  {
@@ -2728,6 +2795,7 @@
   "airflow_ls": 300,
   "sound_low_dba": 31,
   "sound_high_dba": 37,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.33
  },
  {
@@ -2761,6 +2829,7 @@
   "airflow_ls": 467,
   "sound_low_dba": 36,
   "sound_high_dba": 43,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.65
  },
  {
@@ -2794,6 +2863,7 @@
   "airflow_ls": 517,
   "sound_low_dba": 36,
   "sound_high_dba": 44,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.76
  },
  {
@@ -2827,6 +2897,7 @@
   "airflow_ls": 70,
   "sound_low_dba": 22,
   "sound_high_dba": 28,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -2860,6 +2931,7 @@
   "airflow_ls": 78,
   "sound_low_dba": 22,
   "sound_high_dba": 28,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -2893,6 +2965,7 @@
   "airflow_ls": 90,
   "sound_low_dba": 22,
   "sound_high_dba": 31,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -2926,6 +2999,7 @@
   "airflow_ls": 112,
   "sound_low_dba": 22,
   "sound_high_dba": 35,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.25
  },
  {
@@ -2959,6 +3033,7 @@
   "airflow_ls": 140,
   "sound_low_dba": 24,
   "sound_high_dba": 41,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.35
  },
  {
@@ -2992,6 +3067,7 @@
   "airflow_ls": 167,
   "sound_low_dba": 29,
   "sound_high_dba": 40,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.35
  },
  {
@@ -3025,6 +3101,7 @@
   "airflow_ls": 207,
   "sound_low_dba": 31,
   "sound_high_dba": 46,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.45
  },
  {
@@ -3058,6 +3135,7 @@
   "airflow_ls": 333,
   "sound_low_dba": 39,
   "sound_high_dba": 45,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.29
  },
  {
@@ -3091,6 +3169,7 @@
   "airflow_ls": 433,
   "sound_low_dba": 41,
   "sound_high_dba": 49,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.5
  },
  {
@@ -3124,6 +3203,7 @@
   "airflow_ls": 145,
   "sound_low_dba": 27,
   "sound_high_dba": 37,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -3157,6 +3237,7 @@
   "airflow_ls": 152,
   "sound_low_dba": 28,
   "sound_high_dba": 38,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -3190,6 +3271,7 @@
   "airflow_ls": 152,
   "sound_low_dba": 28,
   "sound_high_dba": 38,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.2
  },
  {
@@ -3223,6 +3305,7 @@
   "airflow_ls": 178,
   "sound_low_dba": 35,
   "sound_high_dba": 44,
+  "power_supply": "220-230-240 V, Single-phase, 50 Hz; 220 V, Single-phase, 60 Hz",
   "max_amps_a": 0.24
  },
  {
@@ -3255,6 +3338,7 @@
   "airflow_ls": 108,
   "sound_low_dba": 32,
   "sound_high_dba": 38,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.25
  },
  {
@@ -3287,6 +3371,7 @@
   "airflow_ls": 108,
   "sound_low_dba": 32,
   "sound_high_dba": 38,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.25
  },
  {
@@ -3318,7 +3403,8 @@
   },
   "airflow_ls": 150,
   "sound_low_dba": 33,
-  "sound_high_dba": 38
+  "sound_high_dba": 38,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P40VLEM-E",
@@ -3349,7 +3435,8 @@
   },
   "airflow_ls": 183,
   "sound_low_dba": 36,
-  "sound_high_dba": 41
+  "sound_high_dba": 41,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P50VLEM-E",
@@ -3381,6 +3468,7 @@
   "airflow_ls": 233,
   "sound_low_dba": 36,
   "sound_high_dba": 41,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.41
  },
  {
@@ -3413,6 +3501,7 @@
   "airflow_ls": 258,
   "sound_low_dba": 38,
   "sound_high_dba": 44,
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz",
   "max_amps_a": 0.47
  },
  {
@@ -3441,7 +3530,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P25VLRM-E",
@@ -3469,7 +3559,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P32VLRM-E",
@@ -3497,7 +3588,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P40VLRM-E",
@@ -3525,7 +3617,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P50VLRM-E",
@@ -3553,7 +3646,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P63VLRM-E",
@@ -3581,7 +3675,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50 Hz; 208-230 V, Single-phase, 60 Hz"
  },
  {
   "model": "PFFY-P20VLRMM-E",
@@ -3609,7 +3704,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PFFY-P25VLRMM-E",
@@ -3637,7 +3733,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PFFY-P32VLRMM-E",
@@ -3665,7 +3762,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PFFY-P40VLRMM-E",
@@ -3693,7 +3791,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PFFY-P50VLRMM-E",
@@ -3721,7 +3820,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PFFY-P63VLRMM-E",
@@ -3749,7 +3849,8 @@
    "source": "City Multi Brochure",
    "edition": "2019",
    "page": "163"
-  }
+  },
+  "power_supply": "220-240 V, Single-phase, 50/60 Hz"
  },
  {
   "model": "PLA-M71EA2-A",

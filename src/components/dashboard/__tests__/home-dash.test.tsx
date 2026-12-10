@@ -7,12 +7,12 @@ jest.mock("@/components/tiff/modal/tiff-context", () => ({ useTiff: () => ({ ope
 jest.mock("@/components/notes/tiff-mark", () => ({ TiffGlyph: () => null }));
 jest.mock("@/components/making/task-form", () => ({ TaskForm: () => null }));
 jest.mock("@/components/shell/open-tabs", () => ({ openInTab: jest.fn() }));
-jest.mock("@/app/actions/home-dash", () => ({ markJobChecked: jest.fn() }));
+jest.mock("@/app/actions/home-dash", () => ({ markJobChecked: jest.fn(), approvalDay: jest.fn() }));
 jest.mock("@/app/actions/home-ask", () => ({ askToFillIn: jest.fn() }));
 jest.mock("@/app/actions/home-book", () => ({ readBookWeek: jest.fn(() => new Promise(() => {})), bookFromHome: jest.fn(), undoHomeBooking: jest.fn() }));
-jest.mock("@/app/actions/timepay", () => ({ approveWeek: jest.fn() }));
-jest.mock("@/app/actions/leave", () => ({ approveLeave: jest.fn() }));
-jest.mock("@/app/actions/expenses", () => ({ approveClaim: jest.fn() }));
+jest.mock("@/app/actions/timepay", () => ({ approveWeek: jest.fn(), sendBackWeek: jest.fn(), undoApproveWeek: jest.fn(), undoSendBack: jest.fn() }));
+jest.mock("@/app/actions/leave", () => ({ approveLeave: jest.fn(), declineLeave: jest.fn() }));
+jest.mock("@/app/actions/expenses", () => ({ approveClaim: jest.fn(), declineClaim: jest.fn() }));
 
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { HomeDashboard } from "../home-dash";
@@ -32,21 +32,21 @@ const row = (n: number, over: Partial<DashRow> = {}): DashRow => ({
   ...over,
 });
 
-const dash = (over: Partial<HomeDash> = {}): HomeDash =>
-  ({
+const dash = (over: Partial<HomeDash> = {}): HomeDash => ({
     today: "2026-12-10",
     birthdays: [],
     can: { money: true, finance: false, approvals: true, team: true },
     waiting: [row(1), row(12)],
     toQuote: Array.from({ length: 7 }, (_, i) => row(20 + i)),
+    won: [],
     initial: [row(3, { hours: 18 })],
     returns: [],
     done: [row(4)],
     blank: [],
-    approvals: { days: [], sheets: [], leave: [], claims: [] },
+    approvals: { sheets: [], leave: [], claims: [] },
     target: 20,
     ...over,
-  }) as HomeDash;
+  });
 
 it("(F) shows the four figures, money where it may be seen", () => {
   render(<HomeDashboard dash={dash()} money={null} />);

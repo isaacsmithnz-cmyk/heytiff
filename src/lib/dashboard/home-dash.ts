@@ -14,6 +14,7 @@ import { readAcceptedToBook } from "./accepted-to-book";
 import { readBlankVisits } from "./blank-visits";
 import { missingWords } from "./blank-visits-plan";
 import { readHomeApprovals, type HomeApprovals } from "./home-approvals";
+import { readQuotesWon } from "./quotes-won";
 import { loadJobsList } from "@/lib/workboard/jobs-list-query";
 import type { JobsListRow } from "@/lib/workboard/jobs-list";
 import { plusDays } from "@/lib/workboard/dates";
@@ -58,6 +59,9 @@ export type DashRow = {
   /** Site visits: whose visit, to ask */
   staffId?: string;
   first?: string;
+  /** Quotes won: still to book (its row in Accepted to book), or finished */
+  toBook?: boolean;
+  done?: boolean;
 };
 
 export type HomeDash = {
@@ -66,6 +70,8 @@ export type HomeDash = {
   can: { money: boolean; finance: boolean; approvals: boolean; team: boolean };
   waiting: DashRow[];
   toQuote: DashRow[];
+  /** quotes won in the last 30 days, newest first */
+  won: DashRow[];
   initial: DashRow[];
   returns: DashRow[];
   done: DashRow[];
@@ -129,7 +135,7 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
     team: caps.has("team"),
   };
 
-  const [jobsList, lists, accepted, blank, approvals, extras, target] = await Promise.all([
+  const [jobsList, lists, accepted, blank, approvals, extras, target, wonRead] = await Promise.all([
     loadJobsList().catch(() => null),
     readOfficeLists(orgId).catch(() => []),
     readAcceptedToBook(orgId, today).catch(() => []),
@@ -137,6 +143,7 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
     can.approvals ? readHomeApprovals(orgId, me).catch(() => null) : Promise.resolve(null),
     dayExtras(orgId, me, today).catch(() => ({ events: [], birthdays: [] })),
     profitTarget(orgId).catch(() => 20),
+    readQuotesWon(orgId, today).catch(() => []),
   ]);
 
   const rowsOf = (name: string) => lists.find((l) => l.list === name)?.rows ?? [];
@@ -144,6 +151,7 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
     ...lists.flatMap((l) => l.rows.map((r) => r.jobUuid)),
     ...accepted.map((a) => a.jobUuid),
     ...blank.map((b) => b.jobUuid),
+    ...wonRead.map((w) => w.jobUuid),
   ]);
   const job = (uuid: string) => jobs.get(uuid.toLowerCase());
   const place = (j: DashJob | undefined) => j?.client || j?.suburb || "A job";
@@ -236,12 +244,43 @@ export async function loadHomeDash(): Promise<{ orgId: string; dash: HomeDash } 
       }))
     );
 
+  /* QUOTES WON (Isaac, 11 December 2026: "shows jobs that we've just won.
+     They must have been a quote first to have won it. Work orders don't
+     really count."): won in the last 30 days and a quote first
+     (lib/dashboard/quotes-won-plan). One the Jobs page still has To book
+     says Book, with its quoted labour where it was accepted in Tiff. */
+  const toBook = new Set(
+    (jobsList?.rows ?? []).filter((r) => r.views.includes("to-book")).flatMap((r) => (ID.exec(r.key)?.[0] ?? ID.exec(r.href)?.[0] ?? "").toLowerCase() || []),
+  );
+  const won: DashRow[] = wonRead
+    .filter((w) => job(w.jobUuid))
+    .map((w) => {
+      const j = job(w.jobUuid);
+      const v = can.money ? (j?.total ?? null) : null;
+      return {
+        key: `won:${w.jobUuid}`,
+        jobUuid: w.jobUuid,
+        day: w.wonOn,
+        number: j?.number ?? null,
+        hue: j?.hue ?? "grey",
+        title: titled(j, v),
+        sub: [`Won ${dayWords(w.wonOn)}`, w.sentOn ? `quote sent ${dayWords(w.sentOn)}` : "quoted in Tiff"].join(", "),
+        days: between(w.wonOn, today),
+        tone: null,
+        value: v,
+        toBook: toBook.has(w.jobUuid.toLowerCase()),
+        hours: hoursOf.get(w.jobUuid.toLowerCase()) ?? null,
+        done: w.done,
+      };
+    });
+
   const dash: HomeDash = {
     today,
     birthdays: birthdayLines(extras.birthdays),
     can,
     waiting: quoteRows.filter((r) => !TO_DO.has(r.state)).flatMap((r) => fromJobs("waiting", r)),
     toQuote: quoteRows.filter((r) => TO_DO.has(r.state)).flatMap((r) => fromJobs("toQuote", r)),
+    won,
     initial: wonRows,
     returns: office("book", () => null),
     done: office("ready", (j) => j?.total ?? null),

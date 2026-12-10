@@ -116,16 +116,73 @@
 /* approvals, down the right */
 .fg .hb-ap { position:sticky; top:8px; display:flex; flex-direction:column; max-height:calc(100vh - 48px - 64px - 24px); overflow:auto; padding:16px 24px 12px; }
 .fg .hb-ap-title { margin:0; font-size:20px; line-height:28px; font-weight:600; }
-.fg .hb-ap-title span, .fg .hb-gh span { color:var(--q); font-weight:500; }
-.fg .hb-ap-title span { font-size:16px; }
 .fg .hb-gh { display:flex; gap:4px; margin:12px 0 2px; font-size:14px; line-height:20px; font-weight:600; }
-.fg .hb-row--ap { min-height:52px; padding:8px 0; }
+/* a row opens its review: the whole row is the button, nothing is approved from it */
+.fg .hb-ap-li { border-top:1px solid var(--line); }
+.fg .hb-ap-li:first-child { border-top:0; }
+.fg .hb-ap-row { display:flex; align-items:center; gap:12px; width:calc(100% + 16px); min-height:52px; margin:0 -8px; padding:8px; border:0; border-radius:var(--r-button); background:transparent; color:var(--ink); font:inherit; text-align:left; cursor:pointer; transition:background-color var(--t-fast) var(--ease); }
+.fg .hb-ap-row:hover { background:var(--hov); }
+.fg .hb-ap-row--on, .fg .hb-ap-row--on:hover { background:var(--sel); }
+.fg .hb-ap-row:focus-visible { outline:2px solid var(--ink); outline-offset:-2px; }
+.fg .hb-st { flex:none; font-size:13px; line-height:18px; font-weight:600; color:var(--q); white-space:nowrap; }
+.fg .hb-st.hb-look { color:var(--orange-w); }
+.fg .hb-chev { display:flex; flex:none; margin-left:-4px; color:var(--q); }
 
 /* a whole list, over the page's right */
 .fg .hb-panel { position:fixed; top:calc(48px + 8px); right:32px; bottom:calc(64px + 16px); z-index:var(--z-overlay); display:flex; flex-direction:column; width:380px; padding:16px 24px; box-shadow:var(--shadow-overlay); }
 .fg .hb-ph { display:flex; align-items:flex-start; gap:12px; }
 .fg .hb-ph h2 { margin:0; font-size:20px; line-height:28px; font-weight:600; }
 .fg .hb-pb { flex:1 1 auto; min-height:0; margin-top:8px; overflow:auto; }
+
+/* an approval, opened to be looked into: wider, two columns, its buttons at the foot */
+.fg .hb-panel--wide { width:680px; }
+.fg .hb-ph-t { min-width:0; }
+.fg .hb-rv { display:grid; grid-template-columns:200px minmax(0,1fr); gap:24px; align-items:start; padding-top:4px; }
+.fg .hb-rv--claim { grid-template-columns:260px minmax(0,1fr); }
+.fg .hb-rv-l, .fg .hb-rv-r { display:flex; flex-direction:column; min-width:0; }
+.fg .hb-rv-h { margin:0; font-size:16px; line-height:24px; font-weight:600; }
+.fg .hb-rv-wait { padding:4px 0; }
+.fg .hb-days { display:flex; flex-direction:column; gap:2px; }
+.fg .hb-dy { display:flex; align-items:center; gap:8px; min-height:36px; padding:0 8px; border:0; border-radius:var(--r-button); background:transparent; color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
+.fg .hb-dy:hover { background:var(--hov); }
+.fg .hb-dy--on, .fg .hb-dy--on:hover { background:var(--sel); }
+.fg .hb-dy b { flex:1 1 auto; font-size:14px; line-height:20px; font-weight:600; }
+.fg .hb-dy span { font-size:13px; line-height:18px; color:var(--q); font-variant-numeric:tabular-nums; }
+.fg .hb-dy--off b { font-weight:500; color:var(--q); }
+.fg .hb-dot { flex:none; width:8px; height:8px; border-radius:50%; background:var(--orange-w); }
+.fg .hb-kv { margin:0; }
+.fg .hb-kv div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-top:1px solid var(--line); font-size:13px; line-height:18px; }
+.fg .hb-kv div:first-child { border-top:0; }
+.fg .hb-kv dt { color:var(--q); }
+.fg .hb-kv dd { margin:0; font-weight:600; text-align:right; font-variant-numeric:tabular-nums; }
+.fg .hb-checks { margin:8px 0 0; padding:0; list-style:none; }
+.fg .hb-checks li { padding:2px 0; font-size:14px; line-height:20px; font-weight:600; color:var(--orange-w); }
+.fg .hb-ok { margin:8px 0 0; font-size:14px; line-height:20px; font-weight:600; color:var(--green-w); }
+.fg .hb-how { margin:0; padding:0; list-style:none; }
+.fg .hb-how li { display:flex; gap:12px; padding:4px 0; font-size:14px; line-height:20px; }
+.fg .hb-how b { flex:none; width:112px; font-weight:600; }
+.fg .hb-how span { color:var(--q); }
+.fg .hb-how--quiet b { width:auto; }
+.fg .hb-row--bk { min-height:44px; }
+.fg .hb-jn--plain { background:var(--sel); color:var(--ink); }
+.fg .hb-ask { margin-top:12px; }
+.fg .hb-note { display:flex; flex-direction:column; gap:2px; margin-top:12px; padding:12px; border-radius:var(--r-button); background:var(--hov); font-size:14px; line-height:20px; }
+.fg .hb-note span { font-size:13px; line-height:18px; font-weight:600; color:var(--q); }
+.fg .hb-cert { display:flex; flex-direction:column; align-items:flex-start; gap:2px; margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:var(--r-button); font-size:13px; line-height:18px; }
+.fg .hb-cert b { font-size:14px; line-height:20px; font-weight:600; }
+.fg .hb-cert span { color:var(--q); }
+.fg .hb-ld { padding:8px 0; border-top:1px solid var(--line); }
+.fg .hb-ld:first-of-type { border-top:0; }
+.fg .hb-ldh { margin:0 0 2px; font-size:14px; line-height:20px; font-weight:600; }
+.fg .hb-rcpt { display:block; border:1px solid var(--line); border-radius:var(--r-button); overflow:hidden; }
+.fg .hb-rcpt + .hb-rcpt { margin-top:8px; }
+.fg .hb-rcpt img { display:block; width:100%; height:auto; }
+.fg .hb-rcpt-none { margin:0; padding:24px 12px; border:1px dashed var(--line); border-radius:var(--r-button); font-size:14px; line-height:20px; font-weight:600; color:var(--q); text-align:center; }
+.fg .hb-rv-form { display:flex; flex-direction:column; gap:8px; }
+.fg .hb-rv-lab { margin:0; font-size:13px; line-height:18px; font-weight:600; }
+.fg .hb-rv-foot { flex:none; margin:12px -24px -16px; padding:12px 24px; border-top:1px solid var(--line); }
+.fg .hb-rv-btns { display:flex; align-items:center; gap:8px; }
+.fg .hb-rv-err { margin:0 0 8px; font-size:13px; line-height:18px; font-weight:600; color:var(--red-w); }
 
 /* Tiff alone at the foot */
 .fg .hb-foot { position:sticky; bottom:0; z-index:var(--z-sticky); display:flex; justify-content:center; height:64px; flex:none; border-top:1px solid var(--line); background:var(--paper); }
@@ -148,4 +205,5 @@
   .fg .hb-w-body { height:auto; }
   .fg .hb-bd { overflow-x:auto; }
   .fg .hb-panel { left:16px; right:16px; width:auto; }
+  .fg .hb-rv, .fg .hb-rv--claim { grid-template-columns:minmax(0,1fr); }
 }

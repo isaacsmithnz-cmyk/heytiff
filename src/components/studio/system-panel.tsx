@@ -570,6 +570,8 @@ export function SystemPanel({
                   className="ds-syp-name-input"
                   aria-label="System name"
                   autoFocus
+                  /* the old name selected, so typing replaces it */
+                  onFocus={(e) => e.currentTarget.select()}
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   onBlur={commitRename}

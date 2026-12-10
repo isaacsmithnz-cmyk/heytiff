@@ -83,7 +83,7 @@ import { doneBlockers, systemFindings } from "@/lib/studio/verdict";
 import { SystemsPanel } from "./systems-panel";
 import { canLeaveOut, leaveOut, putBack } from "@/lib/studio/left-out";
 import { addQuotedOption, canAddQuoted, quotedInDesign, quotedOptions, type QuotedLine } from "@/lib/studio/from-quote";
-import { SystemScreen, SystemsList } from "./systems-stack";
+import { MoveZoneAsk, SystemScreen, SystemsList } from "./systems-stack";
 import { BuildingScreen, BuildingsScreen, MoveZonesScreen } from "./buildings-stack";
 import { BuildingKeeper } from "./building-keeper";
 import { addBuilding, addFloorTo, apartOn, buildingsOf, floorRowName, floorWord, HOUSE, keepApart, levelWords, makeBuilding, moveZones, nameForApart, tidyBuildings } from "@/lib/studio/buildings";
@@ -1984,6 +1984,8 @@ function Editor({
     (zoneId: string, to: string) => mutate((d) => claimZone(d, to, zoneId)),
     [mutate]
   );
+  /** a zone on another system switched on here, waiting on its question */
+  const [moving, setMoving] = useState<{ zoneId: string; from: string; to: string } | null>(null);
   const onRemoveZone = useCallback(
     (zoneId: string, from: string) => {
       /* no brand chosen yet: the claim goes, as a claim is all there is */
@@ -2906,7 +2908,8 @@ function Editor({
                 const sysId = effectiveSystemId;
                 const owner = doc.systems.find((x) => x.id !== sysId && zoneIdsOf(x).includes(zoneId));
                 if (!on) onRemoveZone(zoneId, sysId);
-                else if (owner) onMoveZone(zoneId, owner.id, sysId);
+                /* on another system: asked first (MoveZoneAsk) */
+                else if (owner) setMoving({ zoneId, from: owner.id, to: sysId });
                 else onClaimZone(zoneId, sysId);
               }}
               onOpenRoom={openRoom}
@@ -3021,6 +3024,19 @@ function Editor({
         />
       )}
       {updating && <UpdatePlansDialog update={updating} onUpdate={takeUpdate} onClose={() => setUpdating(null)} />}
+      {moving && (
+        <MoveZoneAsk
+          doc={doc}
+          zoneId={moving.zoneId}
+          from={moving.from}
+          to={moving.to}
+          onMove={() => {
+            setMoving(null);
+            onMoveZone(moving.zoneId, moving.from, moving.to);
+          }}
+          onClose={() => setMoving(null)}
+        />
+      )}
       {refOpen && hasReference && (
         <ReferenceViewer
           doc={doc}

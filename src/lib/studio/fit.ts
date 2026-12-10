@@ -22,9 +22,16 @@
    can never contradict the verdict: covered never reads under 100, short
    never reads 100. */
 
-/** What a capacity is short of a load by, to the 0.1 kW it is shown at. */
+/** A kW figure in tenths, as it is SHOWN: `toFixed(1)`'s own rounding, the
+    one every kW on screen goes through. Math.round on the raw figure rounds
+    a 4.05 kW load up to 4.1 where the screen shows 4.0, so a zone read
+    "4.0 kW" over "4.1 kW short" (the 3570 walk, 10 December 2026). */
+const shownTenths = (kw: number): number => Math.round(Number(kw.toFixed(1)) * 10);
+
+/** What a capacity is short of a load by, to the 0.1 kW it is shown at:
+    the shown load less the shown capacity, so the three figures agree. */
 export const shortKw = (loadKw: number, capacityKw: number): number =>
-  Math.max(0, Math.round((loadKw - capacityKw) * 10) / 10);
+  Math.max(0, shownTenths(loadKw) - shownTenths(capacityKw)) / 10;
 
 /** Does this capacity cover this load — is it short by nothing that shows? */
 export const coversLoad = (capacityKw: number, loadKw: number): boolean =>

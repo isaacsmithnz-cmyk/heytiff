@@ -272,12 +272,12 @@ describe("SystemsPanel — a card at rest", () => {
     expect(statusOf(card("System 1")).textContent).toBe("Install details");
   });
 
-  it("a short zone takes the line, in red", () => {
-    // the house as builder-jobs draws it: a 2.0 kW head on Bed 2's 18 m² is short
+  it("a short zone takes the line, in red, and every short zone is said (the 3570 walk, 10 December 2026)", () => {
+    // the house as builder-jobs draws it: a 2.0 kW head on Bed 2's 18 m² is short, and two more
     const { doc } = fiveHeadMulti(house().doc);
     mount(doc);
     const line = statusOf(card("System 1"));
-    expect(line.textContent).toMatch(/^Bed 2 short, \d+%$/);
+    expect(line.textContent).toBe("3 zones short");
     expect(line).toHaveClass("bad");
   });
 });

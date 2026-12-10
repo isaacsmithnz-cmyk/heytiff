@@ -232,15 +232,15 @@ export function HomeDashboard({ dash, money: moneyCard, openTask = null }: { das
     rows.length ? `${plural(rows.length, one, many)}${oldest(rows) > 0 ? `, oldest ${plural(oldest(rows), "day")}` : ""}` : "Nothing waiting";
   const labour = lists.initial.reduce((a, r) => a + (r.hours ?? 0), 0);
   const figures = [
-    fig("waiting", "Quotes waiting", dash.can.money ? money(sumOf(lists.waiting)) : plural(lists.waiting.length, "quote"), countLine(lists.waiting, "quote"), oldest(lists.waiting) > 14),
+    fig("waiting", "Quotes waiting", dash.can.money && sumOf(lists.waiting) > 0 ? money(sumOf(lists.waiting)) : plural(lists.waiting.length, "quote"), countLine(lists.waiting, "quote"), oldest(lists.waiting) > 14),
     fig(
       "initial",
       "Accepted to book",
-      dash.can.money ? money(sumOf(lists.initial)) : plural(lists.initial.length, "job"),
+      dash.can.money && sumOf(lists.initial) > 0 ? money(sumOf(lists.initial)) : plural(lists.initial.length, "job"),
       lists.initial.length ? `${plural(lists.initial.length, "job")}${labour ? `, ${hoursWords(labour)} of labour` : ""}` : "Nothing waiting",
       oldest(lists.initial) > 7
     ),
-    fig("done", "Ready to invoice", dash.can.money ? money(sumOf(lists.done)) : plural(lists.done.length, "job"), countLine(lists.done, "job"), oldest(lists.done) > 14),
+    fig("done", "Ready to invoice", dash.can.money && sumOf(lists.done) > 0 ? money(sumOf(lists.done)) : plural(lists.done.length, "job"), countLine(lists.done, "job"), oldest(lists.done) > 14),
     ...(ap
       ? [
           fig(

@@ -43,6 +43,7 @@ create or replace function public.hq_workspace_setup_tables()
 returns text[]
 language sql
 immutable
+set search_path = ''
 as $$
   select array[
     'memberships', 'invitations', 'staff_profiles', 'permission_audit',

@@ -74,6 +74,7 @@ returns table (
 )
 language sql
 stable
+set search_path = ''
 as $$
   with q as (
     select

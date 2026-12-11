@@ -103,7 +103,7 @@ beforeEach(() => {
   offered = true;
   answer = { ok: true, saved: 1, waiting: 0, failed: [] };
   members = [
-    { user_id: "auth0|lyle", org_id: "org-diamond", role: "staff", permissions: {} },
+    { user_id: "auth0|lyle", org_id: "org-diamond", role: "staff", permissions: { workboard_manage: false } }, // Make and change jobs taken off (staff have it by default)
     { user_id: "auth0|isaac", org_id: "org-diamond", role: "owner", permissions: {} },
   ];
 });

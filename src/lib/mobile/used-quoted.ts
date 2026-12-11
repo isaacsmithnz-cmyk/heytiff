@@ -35,6 +35,19 @@ const OPTION = /^\s*option\s*(\d{1,2})\b/i;
 const WORK_DONE_OPTION = /^\s*option\s*(\d{1,2})\s*[:.,\-–]/i;
 const on = (a: number | boolean | null) => a === true || (typeof a === "number" && a !== 0);
 
+/* WON FIRST (bug 184, Isaac, 11 December 2026, on 3637's wrap-up minutes after
+   sending its quote: "The quote hasn't been accepted yet, but it's showing
+   materials on the used section"). A quote still waiting on the client is
+   what might be used, not what was: its parts are offered once it's won,
+   by HeyTiff's accepted mark or the job past Quote in ServiceM8 (a Work
+   Order, done or invoiced). Unsuccessful, or still a Quote, offers none. */
+const WON = new Set(["Work Order", "Completed", "Invoice"]);
+
+/** Whether the quote's parts are offered on the day's list: an option accepted in HeyTiff, or the ServiceM8 job past Quote. */
+export function quoteWon(input: { accepted: readonly number[]; status: string | null }): boolean {
+  return input.accepted.length > 0 || WON.has((input.status ?? "").trim());
+}
+
 /** The options the client took, from 0; null when it can't be told. */
 export function takenOptions(input: {
   /** HeyTiff's accepted mark (the quote's byHand.accepted) */

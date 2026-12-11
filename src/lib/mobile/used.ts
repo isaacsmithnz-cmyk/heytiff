@@ -8,7 +8,7 @@ import { readLines } from "@/lib/quotes/lines-server";
 import { byHandOf } from "@/lib/quotes/lines-job";
 import { engineOf } from "@/lib/quotes/lines";
 import type { MobileCtx } from "./auth";
-import { quotedItems, takenOptions, type QuotedItem, type Sm8OptionLine } from "./used-quoted";
+import { quotedItems, quoteWon, takenOptions, type QuotedItem, type Sm8OptionLine } from "./used-quoted";
 import {
   amount,
   askOf,
@@ -99,7 +99,8 @@ export async function readUsed(ctx: MobileCtx, job: string, day: string): Promis
 
 /* THE JOB'S QUOTE, AS THE DAY'S LIST OFFERS IT (bug 109, Isaac, 26 November
    2026: "Isn't show suggested items from quote"): its lines, and the options
-   the client took, from HeyTiff's mark or ServiceM8's job. A quote kept as
+   the client took, from HeyTiff's mark or ServiceM8's job, once it's won
+   (quoteWon, bug 184). A quote kept as
    words only (the old engine) has no parts to offer. A read that fails
    offers nothing, never stops the list. */
 async function readQuoteParts(orgId: string, job: string) {
@@ -108,15 +109,18 @@ async function readQuoteParts(orgId: string, job: string) {
       supabaseAdmin.from("quote_drafts").select("engine, draft").eq("org_id", orgId).eq("sm8_job_uuid", job).maybeSingle(),
       readLines(orgId, job),
       supabaseAdmin.from("sm8_job_materials").select("name, active").eq("org_id", orgId).eq("job_uuid", job),
-      supabaseAdmin.from("sm8_jobs").select("work_done_description").eq("org_id", orgId).eq("uuid", job).maybeSingle(),
+      supabaseAdmin.from("sm8_jobs").select("status, work_done_description").eq("org_id", orgId).eq("uuid", job).maybeSingle(),
     ]);
     const row = draft.data as { engine: unknown; draft: unknown } | null;
     if (!row || engineOf(row.engine) !== "lines" || lines.length === 0) return null;
+    const jobRow = card.data as { status: string | null; work_done_description: string | null } | null;
+    const accepted = byHandOf(row.draft).accepted;
+    if (!quoteWon({ accepted, status: jobRow?.status ?? null })) return null;
     const taken = takenOptions({
-      accepted: byHandOf(row.draft).accepted,
+      accepted,
       options: [...new Set(lines.map((l) => l.optionIndex))],
       sm8: (sm8.data ?? []) as Sm8OptionLine[],
-      workDone: (card.data as { work_done_description: string | null } | null)?.work_done_description ?? null,
+      workDone: jobRow?.work_done_description ?? null,
     });
     return { lines, taken };
   } catch (err) {

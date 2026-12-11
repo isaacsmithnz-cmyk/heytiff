@@ -14,12 +14,12 @@ import {
 import { VEHICLE_PICKER_FIELDS, VEHICLE_SENSITIVE_FIELDS } from "../projections";
 
 describe("role defaults", () => {
-  it("staff: shared tools + the board — nothing operational, no money", () => {
+  it("staff: shared tools + the board, making and changing jobs on it — no money", () => {
     const caps = resolve("staff");
-    // workboard is deliberately a staff default: the board is FOR the people
-    // on the tools. Managing it is not.
-    expect([...caps].sort()).toEqual(["studio", "tiff", "toolbox", "workboard"]);
-    expect(caps.has("workboard_manage")).toBe(false);
+    // the board is FOR the people on the tools, and they change every job on
+    // it: tasks, contacts, booking and moving visits (Isaac, 11 December 2026)
+    expect([...caps].sort()).toEqual(["studio", "tiff", "toolbox", "workboard", "workboard_manage"]);
+    expect(caps.has("workboard_money")).toBe(false);
     // asking Tiff is staff-default; deciding what goes IN the library is not
     expect(caps.has("tiff_manage")).toBe(false);
   });
@@ -63,9 +63,10 @@ describe("role defaults", () => {
     expect(caps.has("workboard_money")).toBe(true);
   });
 
-  it("workboard_manage is grantable to a senior tech — surgical, not a promotion", () => {
-    const caps = resolve("staff", { workboard_manage: true });
-    expect(caps.has("workboard_manage")).toBe(true);
+  it("workboard_manage can be taken off one staff member — surgical, not a demotion", () => {
+    const caps = resolve("staff", { workboard_manage: false });
+    expect(caps.has("workboard_manage")).toBe(false);
+    expect(caps.has("workboard")).toBe(true);
     expect(caps.has("team")).toBe(false);
     expect(caps.has("timepay_all")).toBe(false);
   });

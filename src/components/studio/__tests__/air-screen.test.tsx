@@ -6,14 +6,28 @@ import { useState } from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { AirScreen, DEFAULT_AIR, type AirState } from "../air-tools";
 
-function Harness({ start = DEFAULT_AIR, onBack = () => {}, seen }: { start?: AirState; onBack?: () => void; seen?: (a: AirState) => void }) {
+function Harness({
+  start = DEFAULT_AIR,
+  unarmed = false,
+  onBack = () => {},
+  seen,
+}: {
+  start?: AirState;
+  /** opened from the bench: nothing armed until a kind is picked */
+  unarmed?: boolean;
+  onBack?: () => void;
+  seen?: (a: AirState) => void;
+}) {
   const [air, setAir] = useState(start);
+  const [armed, setArmed] = useState(!unarmed);
   return (
     <AirScreen
       air={air}
+      armed={armed}
       onAir={(a) => {
         seen?.(a);
         setAir(a);
+        setArmed(true);
       }}
       back="Systems"
       onBack={onBack}
@@ -74,6 +88,30 @@ describe("the Air screen", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Both" }));
     expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ both: true, style: "linear" }));
     expect(labels()).toEqual(["Supply or return", "Sits in", "Size"]);
+  });
+
+  /* bug 158 (Isaac, 8 December 2026: "air tool arms mouse straightaway") */
+  it("opens with no kind chosen and no choices, and arms a kind only when it is picked", () => {
+    const seen = jest.fn();
+    const last: AirState = { ...DEFAULT_AIR, stream: "return", size: { wMm: 450, hMm: 450 }, ductMm: 300 };
+    render(<Harness start={last} unarmed seen={seen} />);
+    const kinds = within(screen.getByRole("radiogroup", { name: "What goes down" })).getAllByRole("radio");
+    expect(kinds.every((k) => k.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(labels()).toEqual([]);
+    // the kind it last had is picked like any other, with what it was left at
+    fireEvent.click(screen.getByRole("radio", { name: "Grille" }));
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "grille", stream: "return", size: { wMm: 450, hMm: 450 } }));
+    expect(screen.getByRole("radio", { name: "Grille" })).toHaveAttribute("aria-checked", "true");
+    expect(labels()).toEqual(["Supply or return", "Sits in", "Size"]);
+  });
+
+  it("keeps a duct's size for when Duct is picked from nothing", () => {
+    const seen = jest.fn();
+    render(<Harness start={{ ...DEFAULT_AIR, kind: "duct", ductMm: 300 }} unarmed seen={seen} />);
+    expect(screen.getByRole("radio", { name: "Duct" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("radio", { name: "Duct" }));
+    expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "duct", ductMm: 300 }));
+    expect(labels()).toEqual(["Size"]);
   });
 
   it("goes back to the screen behind", () => {

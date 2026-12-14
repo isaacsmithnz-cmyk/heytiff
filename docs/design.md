@@ -405,6 +405,31 @@ here rather than in the table below, each with his words and the day.
   else puts it off. Opening new work given to you is its Got it. Your feed
   follows: its Open and Got it go, and it keeps a field issue's Make it a
   task and Done, which no door does, and Reply on Show all's page.
+- **Whoever runs the board gets the dashboard** (`home-dash.tsx`,
+  `home-money.tsx`, `home-book.tsx`; Isaac, 8 December 2026: "the big hero
+  ones kind of annoying", "too many charts"; 10 December 2026, "Yes, build
+  it" to https://claude.ai/artifact/TUJMwUrhpqMa3EoqDZ1Pi5). Everyone else
+  keeps the Home above. Today, and whose birthday it is; four plain
+  figures, Quotes waiting, Accepted to book, Ready to invoice and Hours to
+  check, 20 semibold with a count and the oldest's age under, orange when
+  it's late; each opens its whole list in a panel over the page's right.
+  The money is one card with the one 32 figure: income for the period,
+  beside the same stretch before it (a period still running beside the
+  same days of the last), profit before tax and how much of it was kept
+  against the margin the Rate Calculator aims for; one bar chart, income
+  grey and profit solid green, the period picked in ink; a slider under it
+  and Week, Month, Quarter and Year in a tray (rule 30). The work is one
+  card of lists in soft tabs (rule 29), Quotes to do, Jobs to book
+  (Initial bookings or Return visits in a tray), Completed and Site visits
+  with no information, the same height whichever tab: five rows, then
+  "N more". A row is the job's number in its colour's box (rule 19), the
+  client, the line the phone's list says, and one button on the right.
+  Book opens the team's week in the card, a person a row and a weekday a
+  column; a day with room says Book here in a dashed edge of the press
+  blue, pressed or with the job put down on it. Approvals run down the
+  right, 340 wide. Tiff stands alone at the foot, on the white bar with its
+  bump (1 December 2026: "include tiff button at the bottom, nothing else
+  on nav bar").
 
 #### On a person's page
 

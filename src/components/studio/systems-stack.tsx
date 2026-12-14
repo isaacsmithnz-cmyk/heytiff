@@ -14,7 +14,7 @@
    never "Next:", as Help teaches the order (20 November 2026). Rooms are
    zones, as the toolbar's Zone tool and Help say them. */
 
-import { useEffect, useState, type CSSProperties, type DragEvent } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type DragEvent } from "react";
 import type { DesignDocument } from "@/lib/studio/document";
 import { canLeaveOut } from "@/lib/studio/left-out";
 import type { QuotedOption } from "@/lib/studio/from-quote";
@@ -23,20 +23,22 @@ import type { SizingBasis } from "@/lib/studio/loads";
 import { KIND_WORD, systemKind, systemZones, unclaimedZones, zoneIdsOf } from "@/lib/studio/zones";
 import { brandName } from "@/lib/studio/verdict";
 import { roomLoadKw, type RoomObj } from "@/lib/studio/loads-room";
-import { cardStatus } from "@/lib/studio/status";
+import { cardStatus, systemProblems } from "@/lib/studio/status";
 import { equipmentList, installAnswers, installQuestions, NOT_SURE, type InstallQuestion } from "@/lib/studio/install";
 import { stillQuoted } from "@/lib/studio/install-from-quote";
 import { systemAir } from "@/lib/studio/airflow";
 import { kwWords, systemRows, zonesLoadKw, type UnitRow, type ZoneRow } from "@/lib/studio/system-rows";
 import type { TrayItem } from "@/lib/studio/builder";
 import { Switch, Tick } from "@/components/parts/tick";
-import { canJoin } from "@/lib/studio/room-edit";
+import { canJoin, joinRefusal } from "@/lib/studio/room-edit";
 import { Icon } from "@/components/shell/icon";
 import { RACK_DRAG, type PlacingUnit } from "./canvas";
 import { StackDot, StackGroup, StackHead, StackRow, StackScreen, StackSection } from "./stack";
 import { VariationButton } from "./variation-menu";
 import { nameForApart, type ApartFind } from "@/lib/studio/buildings";
 import { floorDisplayName } from "@/lib/studio/plans";
+import { allocationsOf, hasAllocations, roomsServed } from "@/lib/studio/allocations";
+import { ConfirmDialog } from "@/components/parts/dialog";
 
 const kwText = kwWords;
 const zonesWord = (n: number) => (n === 1 ? "1 zone" : `${n} zones`);
@@ -230,6 +232,7 @@ export function SystemScreen({
   onInstall,
   onAir,
   onArmPlace,
+  onPlaceAll,
   onToggleZone,
   combine = null,
   onCombine,
@@ -257,6 +260,8 @@ export function SystemScreen({
   onInstall: () => void;
   onAir: () => void;
   onArmPlace: (p: PlacingUnit | null) => void;
+  /** every head still to place, in its zone's middle */
+  onPlaceAll?: () => void;
   /** a zone switched on or off this system */
   onToggleZone: (zoneId: string, on: boolean) => void;
   /** Combine on the system's zones: the zones ticked, in order; null while it is off */
@@ -290,7 +295,7 @@ export function SystemScreen({
     );
   }
   const zones = systemZones(doc, sys.id);
-  const status = cardStatus(doc, pack, basis, sys);
+  const problems = systemProblems(doc, pack, basis, sys);
   const rows = systemRows(doc, pack, basis, sys);
   const asked = pack ? equipmentList(doc, pack, sys) : null;
   const hasAir = pack ? systemAir(doc, pack, sys).length > 0 : false;
@@ -341,9 +346,13 @@ export function SystemScreen({
   return (
     <StackScreen label={sys.name}>
       <StackHead back="Systems" onBack={onBack} name={sys.name} nav={{ label: "Edit", onPress: onBuild }} />
-      {status.tone === "bad" && (
+      {/* every red thing, a row each: what fails the combination, then
+          each zone short (the head's one line said only the first) */}
+      {problems.length > 0 && (
         <StackGroup>
-          <StackRow danger lead={<Lead icon="x" />} name={status.text} sub={status.why} chevron onPress={onBuild} />
+          {problems.map((p, i) => (
+            <StackRow key={i} danger lead={<Lead icon="x" />} name={p.text} sub={p.why} chevron onPress={onBuild} />
+          ))}
         </StackGroup>
       )}
       <StackGroup>
@@ -354,6 +363,21 @@ export function SystemScreen({
         {rows.outdoor && unitRow("Outdoor", rows.outdoor, "outdoor")}
         {rows.ducted && unitRow("Ducted unit", rows.ducted, "ducted")}
         {rows.zones.map(zoneRow)}
+        {/* Place all, over Add zones, while a head is still to place: each in
+            its zone's middle, then the outdoor on the pointer (the 3570 walk,
+            10 December 2026) */}
+        {onPlaceAll && rows.zones.some((r) => r.unit && r.missing === "To place") && (
+          <StackRow
+            blue
+            lead={<Lead icon="unit" />}
+            name="Place all"
+            onPress={() => {
+              onPlaceAll();
+              const next = rows.outdoor?.missing === "To place" ? rows.outdoor : rows.ducted?.missing === "To place" ? rows.ducted : null;
+              if (next?.tray) onArmPlace(next.tray.placing);
+            }}
+          />
+        )}
         <StackRow blue lead={<Lead icon="plus" />} name="Add zones" onPress={onAddZones} />
       </StackGroup>
       {quote && (
@@ -373,11 +397,59 @@ export function SystemScreen({
   );
 }
 
+/* A ZONE ON ANOTHER SYSTEM, SWITCHED ON HERE, IS ASKED FIRST (the 3570 walk,
+   10 December 2026: the Kitchen/Family zone and its two heads left system C
+   without a word, and only Undo brought them back). The question says where
+   it is and what goes with it: a unit serving it alone moves with it, one
+   serving a group of the old system's zones stays there. */
+export function MoveZoneAsk({
+  doc,
+  zoneId,
+  from,
+  to,
+  onMove,
+  onClose,
+}: {
+  doc: DesignDocument;
+  zoneId: string;
+  from: string;
+  to: string;
+  onMove: () => void;
+  onClose: () => void;
+}) {
+  const fromSys = doc.systems.find((s) => s.id === from);
+  const toSys = doc.systems.find((s) => s.id === to);
+  const zone = doc.objects.find((o) => o.id === zoneId);
+  if (!fromSys || !toSys || !zone) return null;
+  const name = String(zone.props.name ?? "Zone");
+  const units = hasAllocations(fromSys)
+    ? allocationsOf(fromSys).filter((a) => {
+        const served = roomsServed(a);
+        return a.role === "idu" && a.model && served.length === 1 && served[0] === zoneId;
+      }).length
+    : 0;
+  return (
+    <ConfirmDialog
+      heading={`Move ${name} to ${toSys.name}?`}
+      confirm="Move zone"
+      cancel={`Keep it on ${fromSys.name}`}
+      danger={false}
+      onConfirm={onMove}
+      onClose={onClose}
+    >
+      {units === 0
+        ? `It is on ${fromSys.name}.`
+        : `It is on ${fromSys.name}, and ${units === 1 ? "its unit goes" : `its ${units} units go`} with it.`}
+    </ConfirmDialog>
+  );
+}
+
 /* A SYSTEM'S ZONES, A SWITCH EACH (Isaac, 21 November 2026: "maybe a blue
    switch as its a mouse"). Every zone on the plan, the biggest load first; a
    switch saves itself, so a zone switched on is on the system at once and
    lights on the plan, where clicking a zone switches it too. A zone on
-   another system says so, and switching it on moves it. The heat load is the
+   another system says so, and switching it on asks before it moves it
+   (MoveZoneAsk). The heat load is the
    zones switched on, so you stop when it suits one outdoor. The small zones
    are one row until it's opened.
 
@@ -388,6 +460,22 @@ export function SystemScreen({
    and Combine makes the ticked one zone. Its ticks are this screen's own,
    apart from Zones', and end when the screen goes. */
 const SMALL_KW = 1;
+/* ZONES UNDER THEIR FLOOR (the 3570 walk, 10 December 2026: the list ran by
+   load over all three floors, so Theatre on the second floor sat between
+   Master bed and Retreat on the first). Each floor's zones by load, the
+   floors from the ground up; one floor has no heading, as there is nothing
+   to tell apart. */
+type ZoneLoad = { z: RoomObj; kw: number | null };
+function byFloor(doc: DesignDocument, list: ZoneLoad[]): { key: string; name: string | null; zones: ZoneLoad[] }[] {
+  const floors = [...doc.floors].sort((a, b) => a.level - b.level);
+  const groups = floors
+    .map((f) => ({ key: f.id, name: floorDisplayName(f), zones: list.filter((x) => x.z.floorId === f.id) }))
+    .filter((g) => g.zones.length > 0);
+  const lost = list.filter((x) => !floors.some((f) => f.id === x.z.floorId));
+  if (lost.length) groups.push({ key: "none", name: "No floor", zones: lost });
+  return groups.length > 1 ? groups : [{ key: "all", name: null, zones: list }];
+}
+
 export function SystemZones({
   doc,
   systemId,
@@ -428,13 +516,13 @@ export function SystemZones({
     .filter((o): o is RoomObj => o.type === "room")
     .map((z) => ({ z, kw: roomLoadKw(doc, z) }))
     .sort((a, b) => Number(first.has(b.z.id)) - Number(first.has(a.z.id)) || (b.kw ?? 0) - (a.kw ?? 0));
-  const shown = all.filter((x) => allOpen || mine.has(x.z.id) || (x.kw ?? 0) >= SMALL_KW);
-  const small = all.filter((x) => !shown.includes(x));
+  const isShown = (x: ZoneLoad) => allOpen || mine.has(x.z.id) || (x.kw ?? 0) >= SMALL_KW;
   const on = all.filter((x) => mine.has(x.z.id));
   const load = zonesLoadKw(on.map((x) => x.kw));
   if (combine && onCombine) {
     const ticked = combine.filter((id) => all.some((x) => x.z.id === id));
     const joinable = ticked.length >= 2 && canJoin(doc, ticked);
+    const refused = joinRefusal(doc, ticked);
     const tick = (id: string, v: boolean) => onCombine(v ? [...ticked.filter((x) => x !== id), id] : ticked.filter((x) => x !== id));
     return (
       <StackScreen
@@ -445,27 +533,35 @@ export function SystemZones({
           </button>
         }
       >
-        <StackHead name={sys.name} nav={{ label: "Cancel", onPress: () => onCombine(null) }} />
-        {ticked.length >= 2 && !joinable ? (
+        {/* Combine stays on until Done, so bed after robe is one go (the
+            3570 walk, 10 December 2026: five bedrooms and their robes took
+            five goes) */}
+        <StackHead name={sys.name} nav={{ label: "Done", onPress: () => onCombine(null) }} />
+        {refused ? (
           <StackGroup>
-            <StackRow danger name={ticked.length === 2 ? "These two don't touch" : "These don't all touch"} />
+            <StackRow danger name={refused} />
           </StackGroup>
         ) : null}
-        <StackGroup>
-          {all.map(({ z, kw }) => {
-            const owner = ownerOf(z.id);
-            const name = String(z.props.name ?? "Zone");
-            return (
-              <StackRow
-                key={z.id}
-                lead={<Tick checked={ticked.includes(z.id)} onChange={(v) => tick(z.id, v)} label={<span className="sr-only">{name}</span>} />}
-                name={name}
-                sub={owner ? `On ${owner.name}` : undefined}
-                value={kwText(kw)}
-              />
-            );
-          })}
-        </StackGroup>
+        {byFloor(doc, all).map((g) => (
+          <Fragment key={g.key}>
+            {g.name ? <StackSection>{g.name}</StackSection> : null}
+            <StackGroup>
+              {g.zones.map(({ z, kw }) => {
+                const owner = ownerOf(z.id);
+                const name = String(z.props.name ?? "Zone");
+                return (
+                  <StackRow
+                    key={z.id}
+                    lead={<Tick checked={ticked.includes(z.id)} onChange={(v) => tick(z.id, v)} label={<span className="sr-only">{name}</span>} />}
+                    name={name}
+                    sub={owner ? `On ${owner.name}` : undefined}
+                    value={kwText(kw)}
+                  />
+                );
+              })}
+            </StackGroup>
+          </Fragment>
+        ))}
       </StackScreen>
     );
   }
@@ -493,25 +589,34 @@ export function SystemZones({
       <StackGroup>
         <StackRow name="Heat load" sub={zonesWord(on.length)} value={kwText(load) || "0.0 kW"} strong />
       </StackGroup>
-      <StackGroup>
-        {shown.map(({ z, kw }) => {
-          const owner = ownerOf(z.id);
-          const name = String(z.props.name ?? "Zone");
-          return (
-            <StackRow key={z.id} name={name} sub={owner ? `On ${owner.name}` : undefined} value={kwText(kw)}>
-              <Switch checked={mine.has(z.id)} onChange={(v) => onToggleZone(z.id, v)} label={<span className="sr-only">{name}</span>} />
-            </StackRow>
-          );
-        })}
-        {small.length > 0 && (
-          <StackRow
-            name={`${small.length} more, ${kwText(zonesLoadKw(small.map((x) => x.kw))) || "0.0 kW"}`}
-            sub={small.map((x) => String(x.z.props.name ?? "Zone")).join(", ")}
-            chevron
-            onPress={() => setAllOpen(true)}
-          />
-        )}
-      </StackGroup>
+      {byFloor(doc, all).map((g) => {
+        const shown = g.zones.filter(isShown);
+        const small = g.zones.filter((x) => !isShown(x));
+        return (
+          <Fragment key={g.key}>
+            {g.name ? <StackSection>{g.name}</StackSection> : null}
+            <StackGroup>
+              {shown.map(({ z, kw }) => {
+                const owner = ownerOf(z.id);
+                const name = String(z.props.name ?? "Zone");
+                return (
+                  <StackRow key={z.id} name={name} sub={owner ? `On ${owner.name}` : undefined} value={kwText(kw)}>
+                    <Switch checked={mine.has(z.id)} onChange={(v) => onToggleZone(z.id, v)} label={<span className="sr-only">{name}</span>} />
+                  </StackRow>
+                );
+              })}
+              {small.length > 0 && (
+                <StackRow
+                  name={`${small.length} more, ${kwText(zonesLoadKw(small.map((x) => x.kw))) || "0.0 kW"}`}
+                  sub={small.map((x) => String(x.z.props.name ?? "Zone")).join(", ")}
+                  chevron
+                  onPress={() => setAllOpen(true)}
+                />
+              )}
+            </StackGroup>
+          </Fragment>
+        );
+      })}
     </StackScreen>
   );
 }

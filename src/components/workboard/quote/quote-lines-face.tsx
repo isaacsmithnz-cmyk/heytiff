@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import type { UnitCard } from "@/lib/quotes/unit-card";
 import type { LineChange } from "@/lib/quotes/lines-server";
 import { againstFirst, missingFromFirst, type QuoteLine } from "@/lib/quotes/lines";
 import { labourHoursIn } from "@/lib/quotes/lines-price";
@@ -98,10 +99,14 @@ export type LinesView = {
   changes: LineChange[];
   names: Record<string, string>;
   me: string;
+  /** the proposal's Prepared by: the person's own name, never their nickname */
+  preparedBy?: string | null;
   /** each checked part against its system's outdoor unit (fit.ts) */
   fits?: Fit[];
   /** each unit line's cooling kW off its maker's pack, else its book name (fit-server.ts coolingOf) */
   coolKw?: Record<string, number>;
+  /** each unit line's specs off its maker's pack, by line id; null: no pack names it (bug 103) */
+  cards?: Record<string, UnitCard | null>;
   /** lines a person kept past their fit check, as they stood then (lines-job.ts fitPrint) */
   keptFits?: Record<string, string>;
   /** the option the client took, marked by a person (lines-job.ts) */
@@ -1344,7 +1349,7 @@ export function QuoteLinesFace({
                     client={meta?.client ?? null}
                     site={meta?.site ?? null}
                     jobNumber={meta?.jobNumber ?? null}
-                    preparedBy={view?.names[view?.me ?? ""] ?? null}
+                    preparedBy={view?.preparedBy ?? null}
                     busy={busy}
                     editAsk={paperAsk}
                     spot={walking && walking.tab === "proposal" ? walking.block || null : null}

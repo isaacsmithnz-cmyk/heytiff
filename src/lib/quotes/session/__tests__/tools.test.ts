@@ -158,6 +158,26 @@ describe("her tools, run", () => {
     expect(await run("build_labour", { option: 0, visits: [] })).toMatchObject({ ok: false });
   });
 
+  /* 3671: "four hours times 140" — the rate stays on the labour, worked out again or changed */
+  it("keeps an hourly rate the person gave on labour worked out again, and changes it only on labour", async () => {
+    const { readLines, removeLine } = jest.requireMock("../../lines-server") as { readLines: jest.Mock; removeLine: jest.Mock };
+    removeLine.mockResolvedValueOnce({ ok: true });
+    readLines.mockResolvedValueOnce([{ id: "lab1", version: 3, optionIndex: 0, kind: "labour", updatedBy: "tiff", sellCents: 14000, visit: null }]);
+    await run("build_labour", { option: 0, visits: [{ stage: "Install", people: 2, hours: 4, tasks: [{ task: "Fit filter boxes", hours: 4 }] }] });
+    expect(lines.at(-1)).toMatchObject({ kind: "labour", sellCents: 14000 });
+
+    readLines.mockResolvedValueOnce([{ id: "lab1", version: 3, optionIndex: 0, kind: "labour", name: "Install: 2 people" }]);
+    changeLine.mockClear();
+    expect(await run("change_line", { id: "lab1", version: 3, source: "said", why: "“140 an hour”", hour_rate_cents: 14000 })).toMatchObject({ ok: true });
+    expect(changeLine).toHaveBeenCalledWith("org-1", "job-1", "lab1", 3, expect.objectContaining({ sellCents: 14000 }), "tiff", expect.anything());
+
+    readLines.mockResolvedValueOnce([{ id: "lab1", version: 3, optionIndex: 0, kind: "labour", name: "Install: 2 people" }]);
+    expect(await run("change_line", { id: "lab1", version: 3, source: "said", why: "“560 for the labour”", sell_each_cents: 56000 })).toMatchObject({ ok: false, error: expect.stringMatching(/lump price/) });
+
+    readLines.mockResolvedValueOnce([{ id: "m1", version: 1, optionIndex: 0, kind: "material", name: "Filter box" }]);
+    expect(await run("change_line", { id: "m1", version: 1, source: "said", why: "“140”", hour_rate_cents: 14000 })).toMatchObject({ ok: false, error: expect.stringMatching(/is for a labour line/) });
+  });
+
   it("writes the job out, and the page draws it from her tool's own event", async () => {
     const out = await run("write_up", { read: ["Luke: two ducted systems"], visits: ["Rough-in: 2 people, 3.5 days, 55 h"] });
     expect(out).toMatchObject({ ok: true, said: "the job, written out", detail: { writeUp: { read: ["Luke: two ducted systems"], visits: ["Rough-in: 2 people, 3.5 days, 55 h"], sizing: [] } } });
@@ -613,8 +633,28 @@ describe("a price the person gave", () => {
   });
   /* 3423's replay, 31 October 2026: "350 ex" on a labour line priced at one hour, with no word */
   it("is refused on a labour line, saying where it goes", () => {
-    expect(newLineOf({ name: "Removal", group: "Labour", kind: "labour", qty: 1, source: "said", why: "“350 ex”", sell_each_cents: 35000 })).toEqual({ error: expect.stringMatching(/can't hold a set price.*kind material, group Allowances/) });
+    expect(newLineOf({ name: "Removal", group: "Labour", kind: "labour", qty: 1, source: "said", why: "“350 ex”", sell_each_cents: 35000 })).toEqual({ error: expect.stringMatching(/can't hold a lump price.*ask how many hours.*never put labour on a material line/) });
     expect(newLineOf({ name: "Install", group: "Labour", kind: "labour", qty: 12, source: "said", why: "“six hours”" })).toMatchObject({ qty: 12 });
+  });
+});
+
+/* Quote 3671, 10 December 2026: "four hours times 140" went on a material
+   line, so the option had no labour and said "1 line to price" for good */
+describe("an hourly rate the person gave", () => {
+  it("goes on a labour line with its hours as given", () => {
+    const l = newLineOf({ name: "Service and install: 2 people", group: "Labour", kind: "labour", qty: 4, source: "said", why: "“four hours times 140”", hour_rate_cents: 14000 });
+    expect(l).toMatchObject({ kind: "labour", qty: 4, unit: "h", sellCents: 14000 });
+  });
+  it("is only ever theirs, and only on labour", () => {
+    expect(newLineOf({ name: "Install", group: "Labour", kind: "labour", qty: 4, source: "assumed", why: "usual", hour_rate_cents: 14000 })).toEqual({ error: expect.stringMatching(/only when the person gave it/) });
+    expect(newLineOf({ name: "Filter box", group: "Materials", kind: "material", qty: 2, source: "said", why: "“140”", hour_rate_cents: 14000 })).toEqual({ error: expect.stringMatching(/is for a labour line/) });
+    expect(newLineOf({ name: "Install", group: "Labour", kind: "labour", qty: 4, source: "said", why: "“four hours”" })).not.toHaveProperty("sellCents");
+  });
+  it("changes a labour line's rate, said so the run lets it past the lump-price rule", () => {
+    expect(patchOf({ id: "l1", version: 2, source: "said", why: "“140 an hour”", hour_rate_cents: 14000 })).toMatchObject({ patch: { sellCents: 14000 }, byHour: true });
+    expect(patchOf({ id: "l1", version: 2, source: "said", why: "“$1,480”", sell_each_cents: 148000 })).not.toHaveProperty("byHour");
+    expect(patchOf({ id: "l1", version: 2, source: "said", why: "both", hour_rate_cents: 14000, sell_each_cents: 56000 })).toEqual({ error: expect.stringMatching(/Give one price/) });
+    expect(SESSION_TOOLS.find((t) => t.name === "change_line")!.input_schema.properties).toHaveProperty("hour_rate_cents");
   });
 });
 

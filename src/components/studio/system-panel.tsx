@@ -37,7 +37,6 @@ import {
   removeZone,
   roomsLabel,
   roomVerdict,
-  setRoomsServed,
   swapAllocation,
   zonesToAdd,
   type Allocation,
@@ -570,6 +569,8 @@ export function SystemPanel({
                   className="ds-syp-name-input"
                   aria-label="System name"
                   autoFocus
+                  /* the old name selected, so typing replaces it */
+                  onFocus={(e) => e.currentTarget.select()}
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   onBlur={commitRename}
@@ -1248,7 +1249,6 @@ function ModelScreen({
   const [query, setQuery] = useState("");
   const sys = view.sys;
   const head = target.kind === "swap" ? (view.heads.find((a) => a.id === target.allocationId) ?? null) : null;
-  const headRow = head ? iduRowOf(pack, head.model) : null;
   const headZone = head ? (view.zones.find((z) => z.zone.id === head.roomId) ?? null) : null;
   const addZone = target.kind === "add" || target.kind === "split" ? (view.zones.find((z) => z.zone.id === target.zoneId) ?? null) : null;
 
@@ -1270,8 +1270,6 @@ function ModelScreen({
 
   const pipe = head ? headPipeMm(pack, sys, head, view.odu?.model ?? null, view.vrfTree) : null;
   const headKw = head ? kwOf(pack, head.model, basis) : null;
-  const airway = headRow != null && DUCT_AIRWAY_FORMS.includes(headRow.form_factor);
-
   const where = !head
     ? null
     : head.serves === "system"
@@ -1313,31 +1311,9 @@ function ModelScreen({
     <StackScreen label={title}>
       <StackHead name={title} sub={sub} back={sys.name} onBack={onBack} />
 
-      {head && head.serves !== "system" && airway && (
-        <>
-          <StackSection>Rooms it serves</StackSection>
-          <StackGroup>
-            {view.zones.map((z) => {
-              const on = served.includes(z.zone.id);
-              return (
-                <div key={z.zone.id} className="ds-stack-row">
-                  <Tick
-                    label={z.name}
-                    checked={on}
-                    disabled={on && served.length === 1}
-                    onChange={() => {
-                      const next = on ? served.filter((r) => r !== z.zone.id) : [...served, z.zone.id];
-                      onWrite(setRoomsServed(draft, pack, { systemId: sys.id, allocationId: head.id, roomIds: next }));
-                    }}
-                  />
-                  <span className="ds-stack-row-v">{kwText(z.loadKw)}</span>
-                </div>
-              );
-            })}
-          </StackGroup>
-        </>
-      )}
-      {head && head.serves !== "system" && !airway && view.zones.length > 1 && (
+      {/* a head serves its zone: Rooms it serves is gone, as Combine is how
+          zones go together (the 3570 walk, 10 December 2026) */}
+      {head && head.serves !== "system" && view.zones.length > 1 && (
         <>
           <StackSection>Room</StackSection>
           <StackGroup>

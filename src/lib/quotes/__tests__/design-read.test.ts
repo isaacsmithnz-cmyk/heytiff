@@ -151,9 +151,11 @@ describe("a design, as Tiff reads it", () => {
       // nothing is drawn off a unit for it: Tiff reads that none is drawn
       air_side: ["No outlets, duct runs or return grille drawn"],
     });
-    /* the unit shared out by load: no zone carries a pipe of its own */
+    /* the unit shared out by load: no zone carries a pipe of its own. Short
+       is the figures as read (1.7 kW load, 1.5 given, so 0.2), never the
+       hidden hundredths (fit.ts, the 3570 walk, 10 December 2026) */
     expect(sys.rooms.map((r) => [r.room, r.unit, r.capacity_kw, r.short_kw, r.pipe])).toEqual([
-      ["Bed 1", "PEAD-M71JAA(D)", 1.5, 0.3, undefined],
+      ["Bed 1", "PEAD-M71JAA(D)", 1.5, 0.2, undefined],
       ["Bed 2", "PEAD-M71JAA(D)", 2.2, 0.4, undefined],
       ["Master", "PEAD-M71JAA(D)", 3.4, 0.6, undefined],
     ]);

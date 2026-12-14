@@ -43,9 +43,17 @@ describe("the one test of covered", () => {
   });
 
   it("never reads 100% for a load it calls short", () => {
-    // 19.98 against 20.04 is 99.7% — rounded, 100 — and 0.06 kW short
-    expect(coversLoad(19.98, 20.04)).toBe(false);
-    expect(coverPct(19.98, 20.04)).toBe(99);
+    // 19.94 against 19.96 is 99.9% — rounded, 100 — and shown 19.9 against 20.0
+    expect(coversLoad(19.94, 19.96)).toBe(false);
+    expect(coverPct(19.94, 19.96)).toBe(99);
+  });
+
+  it("judges the figures as they are shown, not the raw gap rounded (the 3570 walk, 10 December 2026)", () => {
+    // 19.98 against 20.04 is shown 20.0 against 20.0: covered, as it reads
+    expect(coversLoad(19.98, 20.04)).toBe(true);
+    expect(coverPct(19.98, 20.04)).toBe(100);
+    // a 4.05 kW load is shown 4.0, and with nothing in it is 4.0 short
+    expect(shortKw(4.05, 0)).toBe(4);
   });
 
   it("leaves a real oversize and a real shortfall alone", () => {

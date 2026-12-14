@@ -344,7 +344,8 @@ function makeToolRun(store: QuoteStore) {
         /* the line's reason is the change's: an old one never stays behind it */
         const patch: Record<string, unknown> = { ...p.patch };
         const line = p.patch.code || p.patch.name || p.patch.sellCents ? (await store.readLines()).find((l) => l.id === p.id) : undefined;
-        if (p.patch.sellCents && line?.kind === "labour") return fail(LABOUR_HAS_NO_PRICE(line.name));
+        if (p.patch.sellCents && line?.kind === "labour" && !p.byHour) return fail(LABOUR_HAS_NO_PRICE(line.name));
+        if (p.byHour && line && line.kind !== "labour") return fail(`${line.name}: hour_rate_cents is for a labour line; a price for one of anything else is sell_each_cents.`);
         /* a unit keeps the room it's named for, unless she names another */
         const words = p.patch.name ?? line?.name ?? "";
         if (p.patch.code) {
@@ -515,10 +516,12 @@ function makeToolRun(store: QuoteStore) {
           visits.map((v) => visitLine(v, day.dayHours).visit),
           old.flatMap((l) => (l.visit ? [l.visit] : []))
         );
+        /* an hourly rate a person gave stays on the labour worked out again (3671) */
+        const rate = old.find((l) => l.sellCents != null && l.sellCents > 0)?.sellCents ?? null;
         let hours = 0;
         for (const visit of built) {
           hours += visitHours(visit);
-          const r = await store.addLine({ optionIndex: option, system: "", group: "Labour", name: visitName(visit), kind: "labour", unit: "h", costCents: hour ?? 0, sellCents: null, source: "assumed", why: "Worked out task by task", visit }, "Labour, task by task");
+          const r = await store.addLine({ optionIndex: option, system: "", group: "Labour", name: visitName(visit), kind: "labour", unit: "h", costCents: hour ?? 0, sellCents: rate, source: "assumed", why: "Worked out task by task", visit }, "Labour, task by task");
           if (!r.ok) return fail(r.reason);
         }
         /* what each damper and outlet gets, to look at again where it's lumped or missing */

@@ -11,6 +11,7 @@ import type { DataPack, FormFactor, IndoorUnit, OutdoorUnit } from "@/lib/studio
 import { indexNotation, indexPairText } from "@/lib/studio/packs/schema";
 import { sizingCapacityKw, type SizingBasis } from "@/lib/studio/loads";
 import { coverPct, coversLoad, shortKw } from "@/lib/studio/fit";
+import { zonesShortWord } from "@/lib/studio/status";
 import { roomLoadKw, type RoomObj } from "@/lib/studio/loads-room";
 import { bandDiversity, bandZoningKey, needOf, systemCover, systemPairKw, unitDiversity } from "@/lib/studio/coverage";
 import { multiCapableIdus, multiFormFactorSummary, poolOf } from "@/lib/studio/multi";
@@ -30,7 +31,7 @@ import { Field } from "@/components/parts/field";
 import { Chooser } from "@/components/parts/chooser";
 import { NO_PACK } from "@/lib/studio/packs/merge";
 import { Tick } from "@/components/parts/tick";
-import { canJoin, joinOnSystem } from "@/lib/studio/room-edit";
+import { canJoin, joinOnSystem, joinRefusal } from "@/lib/studio/room-edit";
 import {
   addBandUnit,
   addHead,
@@ -181,6 +182,8 @@ interface SystemView {
   coverKw: number | null;
   coveredText: string;
   anyShort: boolean;
+  /** the system's cover is under its load, as shown: the one time "covered" is red */
+  totalShort: boolean;
   proposalModel: string | null;
   outRows: OutRow[];
   outFacts: string;
@@ -363,6 +366,7 @@ export function readSystem(draft: DesignDocument, pack: DataPack, basis: SizingB
         : `${needKw.toFixed(1)} kW`;
   const coverKw = empty ? null : (bandKw ?? cover.coverKw);
   const anyShort = zones.some((z) => z.short);
+  const totalShort = coverKw != null && needKw != null && !coversLoad(coverKw, needKw);
   /* the header's Covered: the ONE figure (systemCover) over the load, the
      words the system card on the panel uses */
   const coveredText =
@@ -527,6 +531,7 @@ export function readSystem(draft: DesignDocument, pack: DataPack, basis: SizingB
     coverKw,
     coveredText,
     anyShort,
+    totalShort,
     proposalModel,
     outRows,
     outFacts,
@@ -740,9 +745,12 @@ export function SystemBuilder({
     [perRoom, pack, basis, headPool, ductedFamily]
   );
   const firstHeadType = view?.heads[0] ? (iduRowOf(pack, view.heads[0].model)?.form_factor ?? null) : null;
+  /* the head type a new system was started with, from the one built before it */
+  const startHeadType = typeof sys?.settings.headType === "string" ? (sys.settings.headType as FormFactor) : null;
   const headType: FormFactor | null =
     (formFactor && headTypes.some((t) => t.value === formFactor) ? formFactor : null) ??
     (firstHeadType && headTypes.some((t) => t.value === firstHeadType) ? firstHeadType : null) ??
+    (startHeadType && headTypes.some((t) => t.value === startHeadType) ? startHeadType : null) ??
     (headTypes.some((t) => t.value === (ductedFamily ? "ducted" : "wall"))
       ? ductedFamily
         ? "ducted"
@@ -849,6 +857,17 @@ export function SystemBuilder({
   };
 
   const selectedAlloc = view && selected ? (view.heads.find((a) => a.id === selected) ?? null) : null;
+  /* ADD ON A ZONE THAT HAS ITS UNIT SWAPS IT (the 3570 walk, 10 December
+     2026: "Add to <zone> on a zone that already has a unit adds a second
+     head... There needs to be a Replace"). The list's button says Swap to
+     the row, in place of the zone's unit, the words a unit opened by hand
+     already has; a second unit in the zone is asked for on its card, Add
+     another unit, and then Add adds one. */
+  const [another, setAnother] = useState<string | null>(null);
+  const zoneUnit =
+    next && view && !ductedFamily && !selectedAlloc && addTarget && another !== addTarget.zone.id
+      ? (addTarget.lines.filter((l) => l.mine).map((l) => l.alloc).pop() ?? null)
+      : null;
 
   /* ── the next flow's columns ── */
   /** the list's row picked: its sheet takes the right-hand column, over a
@@ -885,15 +904,26 @@ export function SystemBuilder({
         ? bandUnit
         : null
     : null;
-  const swapPicked = (choice: UnitChoice) => {
-    if (!sys || !selectedAlloc) return;
+  const swapUnit = (from: Allocation, choice: UnitChoice) => {
+    if (!sys) return;
     const model = choice.kind === "pair" ? choice.pair.idu.model : choice.idu.model;
-    const r = swapAllocation(draft, pack, basis, sys.id, selectedAlloc.id, model);
+    const r = swapAllocation(draft, pack, basis, sys.id, from.id, model);
     if (!r.ok) {
       setError(r.reason ?? null);
       return;
     }
     write(r.doc);
+    setPicked(null);
+  };
+  /* the list's Add: a swap of the open unit, a swap of the aimed zone's
+     unit, or a unit added. The row picked goes with it, so the next zone
+     never opens on the last zone's model (the 3570 walk: one click put a
+     16 kW head in a 2 kW bedroom) */
+  const chooseNext = (choice: UnitChoice) => {
+    if (selectedAlloc && picked) return swapUnit(selectedAlloc, choice);
+    if (zoneUnit) return swapUnit(zoneUnit, choice);
+    chooseFromBrowser(choice);
+    setAnother(null);
     setPicked(null);
   };
   /* the list's title: the zone the next unit goes in (or the open unit's),
@@ -959,6 +989,8 @@ export function SystemBuilder({
                 className="ds-sb-name-input"
                 aria-label="System name"
                 autoFocus
+                /* the old name selected, so typing replaces it */
+                onFocus={(e) => e.currentTarget.select()}
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
                 onBlur={commitRename}
@@ -1006,7 +1038,7 @@ export function SystemBuilder({
                 {!view.empty && (
                   <div className="ds-sb-stat">
                     <dt>Covered</dt>
-                    <dd className={view.anyShort ? "bad" : view.coverKw == null ? "quiet" : ""}>{view.coveredText}</dd>
+                    <dd className={view.totalShort ? "bad" : view.coverKw == null ? "quiet" : ""}>{view.coveredText}</dd>
                   </div>
                 )}
               </dl>
@@ -1068,6 +1100,7 @@ export function SystemBuilder({
               dragging={dragging}
               onAimZone={(zoneId) => {
                 setAimedZone(zoneId);
+                if (zoneId !== aimedZone) setAnother(null);
                 setSelected(null);
                 /* the outdoor card turns the list to Outdoor; a zone is the
                    same gesture for the other side, and without this clicking
@@ -1101,6 +1134,8 @@ export function SystemBuilder({
                 write(claimZone(draft, view.sys.id, zoneId));
                 setAddZoneOpen(false);
               }}
+              another={another}
+              onAnother={next ? setAnother : undefined}
               ticks={next ? ticks : null}
               onTicks={(t) => {
                 setTicks(t);
@@ -1109,7 +1144,8 @@ export function SystemBuilder({
               }}
               onJoin={() => {
                 if (!ticks) return;
-                setTicks(null);
+                /* Combine stays on, its ticks cleared, until Done */
+                setTicks([]);
                 write(joinOnSystem(draft, given, ticks, view.sys.id));
               }}
               next={next}
@@ -1245,7 +1281,7 @@ export function SystemBuilder({
                     picked={picked}
                     onPick={setPicked}
                     addLabel={
-                      swapFrom
+                      swapFrom || zoneUnit
                         ? (m: string) => `Swap to ${m}`
                         : addTarget
                           ? `Add to ${addTarget.name}`
@@ -1253,7 +1289,13 @@ export function SystemBuilder({
                             ? "Add to the system"
                             : "Add to the band"
                     }
-                    addNote={swapFrom ? () => `In place of ${swapFrom.model}` : undefined}
+                    addNote={
+                      swapFrom
+                        ? () => `In place of ${swapFrom.model}`
+                        : zoneUnit
+                          ? () => `In place of ${zoneUnit.model}`
+                          : undefined
+                    }
                     isAdded={
                       ductedFamily
                         ? (model) =>
@@ -1262,7 +1304,7 @@ export function SystemBuilder({
                         : undefined
                     }
                     detailHost={selectedAlloc && !picked ? null : sideHost}
-                    onChoose={(choice) => (selectedAlloc && picked ? swapPicked(choice) : chooseFromBrowser(choice))}
+                    onChoose={chooseNext}
                   />
                 </div>
               )
@@ -1435,9 +1477,14 @@ export function SystemBuilder({
               Discard changes
             </button>
           )}
+          {/* Save system saves whatever the combination: an outdoor picked
+              before every head is in is kept as a placeholder while the rest
+              is drawn, the red line beside it and on the system's screen
+              until it's right (the 3570 walk, 10 December 2026: PUHY-P500 at
+              33% connected couldn't be saved) */}
           <button
             className={next ? "pt-btn pt-btn--36 pt-btn--main" : "ds-sb-btn primary"}
-            disabled={!!view && view.blocking.length > 0}
+            disabled={!next && !!view && view.blocking.length > 0}
             onClick={() => (dirty ? onCommit(draft) : onClose())}
           >
             {next ? "Save system" : "Done"}
@@ -1628,11 +1675,21 @@ function factsLine(v: SystemView): React.ReactNode {
   parts.push(`${v.zones.length} ${v.zones.length === 1 ? "zone" : "zones"}`);
   if (v.needKw != null) parts.push(`${v.loadText} load${v.zoned ? " zoned" : ""}`);
   if (!v.empty && v.coverKw != null) {
+    /* RED ONLY WHEN IT IS SHORT (the 3570 walk, 10 December 2026: "55.4 of
+       35.4 kW covered" read red, as a shortfall reads). More than the load is
+       not wrong; a zone short under it is said on its own, in red */
     parts.push(
-      <span key="covered" className={v.anyShort ? "bad" : undefined}>
+      <span key="covered" className={v.totalShort ? "bad" : undefined}>
         {v.coveredText} covered
       </span>
     );
+    if (v.anyShort && !v.totalShort) {
+      parts.push(
+        <span key="short" className="bad">
+          {zonesShortWord(v.zones.filter((z) => z.short).map((z) => z.name))}
+        </span>
+      );
+    }
   }
   return parts.map((p, i) => (
     <span key={i}>
@@ -1959,6 +2016,16 @@ const pressKeys = (fn: () => void) => (e: React.KeyboardEvent) => {
    passes down a row it is not for, and turns into the card of the row it is. */
 const GUT_OFF = 14;
 const GUT_SP = 12;
+/* A STAR OF MANY ZONES CLOSES UP. A line a zone at 12 apart took 222 of the
+   rail's 300 on a 14-zone multi and left its zones' names no room at all
+   (the 3570 walk, 10 December 2026: "cuts zone names down to 2 letters").
+   Past four zones the lines draw closer, never under 4 apart (a 2 line and
+   its gap), so the gutter holds near 72 and the cards keep their names. */
+const GUT_MAX = 72;
+const GUT_MIN_SP = 4;
+/** the space between a star's lines, for this many zones */
+export const gutterSpacing = (n: number): number =>
+  Math.max(GUT_MIN_SP, Math.min(GUT_SP, (GUT_MAX - GUT_OFF - 8) / Math.max(1, n)));
 const GUT_TRUNK = 40;
 
 interface PipeTone {
@@ -1991,6 +2058,8 @@ function PipingRail({
   onAddZone,
   onCloseAddZone,
   onClaim,
+  another = null,
+  onAnother,
   ticks = null,
   onTicks,
   onJoin,
@@ -2020,6 +2089,10 @@ function PipingRail({
   onAddZone: () => void;
   onCloseAddZone: () => void;
   onClaim: (zoneId: string) => void;
+  /** the zone whose Add adds a second unit, where Add would swap its unit */
+  another?: string | null;
+  /** Add another unit pressed on the aimed zone's card (the next flow) */
+  onAnother?: (zoneId: string) => void;
   /** Combine is on: the zones ticked, in order; null while it is off */
   ticks?: readonly string[] | null;
   /** Combine zones pressed ([]), a tick changed, or Cancel (null) */
@@ -2086,6 +2159,7 @@ function PipingRail({
   const canCombine = next && !!onTicks && zoneIds.length >= 2;
   const ticked = ticks ? ticks.filter((id) => zoneIds.includes(id)) : null;
   const joinable = !!ticked && ticked.length >= 2 && canJoin(draft, ticked);
+  const refused = ticked ? joinRefusal(draft, ticked) : null;
   const tickZone = (id: string) =>
     ticked && onTicks?.(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
   const tickBox = (id: string, name: string) =>
@@ -2232,8 +2306,9 @@ function PipingRail({
     airs.find((u) => u.unit.id === unitId)?.rooms.find((r) => r.roomId === roomId) ?? null;
   const airText = (r: RoomAir | null): string | null => (r ? `${Math.round(r.ls)} L/s, ${outletsText(r)}` : null);
   const n = railRows.length;
-  const gutter = trunk ? GUT_TRUNK : GUT_OFF + Math.max(1, n) * GUT_SP + 8;
-  const xOf = (k: number) => GUT_OFF + (n - 1 - k) * GUT_SP;
+  const sp = gutterSpacing(n);
+  const gutter = trunk ? GUT_TRUNK : GUT_OFF + Math.max(1, n) * sp + 8;
+  const xOf = (k: number) => GUT_OFF + (n - 1 - k) * sp;
   /* the fitting a VRF zone's heads hang off: a joint, header or branch box */
   const zoneFitting = (z: ZoneView) => {
     if (!tree) return null;
@@ -2631,6 +2706,20 @@ function PipingRail({
                     {z.slot === "split" ? "Add another split" : "Add another unit"}
                   </span>
                 )}
+                {/* the next flow: the aimed zone's Add swaps its unit, so a
+                    second unit is asked for here */}
+                {next && onAnother && aimed && !ticked && another !== z.zone.id && z.lines.some((l) => l.mine) && (
+                  <button
+                    type="button"
+                    className="ds-sb-slot"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAnother(z.zone.id);
+                    }}
+                  >
+                    {view.kind === "split" ? "Add another split" : "Add another unit"}
+                  </button>
+                )}
                 {!ticked && (
                   <button
                     type="button"
@@ -2654,14 +2743,12 @@ function PipingRail({
             on, Combine and Cancel take the place of both */}
         {ticked ? (
           <div className="ds-sb-addwrap two" style={{ paddingLeft: gutter }}>
-            {ticked.length >= 2 && !joinable && (
-              <span className="ds-sb-state bad wrap">{ticked.length === 2 ? "These two don't touch" : "These don't all touch"}</span>
-            )}
+            {refused && <span className="ds-sb-state bad wrap">{refused}</span>}
             <button type="button" className="pt-btn pt-btn--36 pt-btn--main" disabled={!joinable} onClick={onJoin}>
               <span className="pt-btn__word">{ticked.length >= 2 ? `Combine ${ticked.length} zones` : "Combine"}</span>
             </button>
             <button type="button" className="pt-btn pt-btn--36 pt-btn--second" onClick={() => onTicks?.(null)}>
-              <span className="pt-btn__word">Cancel</span>
+              <span className="pt-btn__word">Done</span>
             </button>
           </div>
         ) : (canAdd || canCombine) && (
@@ -2976,7 +3063,10 @@ function UnitDetail({
           )}
         </dl>
       )}
-      {alloc.serves !== "system" && airway && (
+      {/* the next flow has no Rooms it serves: a head serves its zone, and
+          zones are put together with Combine (the 3570 walk, 10 December
+          2026: it was a second way to do the same thing) */}
+      {alloc.serves !== "system" && airway && !next && (
         <div className="ds-sb-serves" role="group" aria-label="Rooms it serves">
           <span className="ds-sb-label">Rooms it serves</span>
           {view.zones.map((z) => {
@@ -3024,7 +3114,7 @@ function UnitDetail({
       {airway && (!next || (alloc.serves === "system" ? view.zones.length : served.length) > 1) && (
         <ZoningPanel draft={draft} pack={pack} sys={sys} alloc={alloc} onChange={onChange} next={next} />
       )}
-      {alloc.serves !== "system" && !airway && (
+      {alloc.serves !== "system" && (!airway || next) && (
         <label className="ds-sb-field">
           <span>Zone</span>
           <select

@@ -22,7 +22,10 @@ import { jobHref } from "@/lib/shell/links";
 import { addUsed, dayFor } from "@/lib/mobile/used";
 import { unitOfItem, type Ready } from "@/lib/mobile/used-plan";
 import { currentItemsByCode } from "@/lib/quotes/price-book-server";
+import { addLine, changeLine, undoChange } from "@/lib/quotes/lines-server";
 import { cardLines, type Card } from "./cards";
+import { lineAlreadyOn, placeFor } from "./quote-add";
+import { bookCosts, quoteNow } from "./quote-door";
 import { undoFrom, undoToken, type ActUndo } from "./undo-token";
 
 /* APPROVE: A CARD, WRITTEN — server only, run as the person who pressed it
@@ -43,7 +46,16 @@ import { undoFrom, undoToken, type ActUndo } from "./undo-token";
    which is why each is a card to approve in the first place. */
 
 export type Approved =
-  | { ok: true; line: string; undo: string | null; open?: string }
+  | {
+      ok: true;
+      line: string;
+      undo: string | null;
+      open?: string;
+      /** A new job's: the job it made, for its next step to be tried again on. */
+      made?: { uuid: string; number: string | null; client: string | null; address: string | null };
+      /** A new job's next step (its booking), done after it on the same Approve. */
+      then?: Approved;
+    }
   | { ok: false; error: string };
 
 type Who = { orgId: string; userId: string };
@@ -93,7 +105,11 @@ async function runOf(who: Who, press: Sm8Press | null): Promise<Run> {
 async function checked(c: Card, orgId: string): Promise<string | null> {
   if (c.job) {
     const { data } = await supabaseAdmin.from("sm8_jobs").select("uuid").eq("org_id", orgId).eq("uuid", c.job.uuid).maybeSingle();
-    if (!data) return "That job isn't in your jobs any more.";
+    /* a job just made (a new job's booking tried again) is known from its write before the mirror has it */
+    const made = data
+      ? null
+      : await supabaseAdmin.from("sm8_writes").select("id").eq("org_id", orgId).eq("kind", "job").eq("remote_uuid", c.job.uuid).limit(1).maybeSingle();
+    if (!data && !made?.data) return "That job isn't in your jobs any more.";
   }
   const ids = (c.people ?? []).map((p) => p.id);
   if (ids.length) {
@@ -103,7 +119,42 @@ async function checked(c: Card, orgId: string): Promise<string | null> {
   return null;
 }
 
-const NEEDS_JOB = new Set(["book", "move", "cancel", "note", "status", "used", "time", "contact", "site_info"]);
+const NEEDS_JOB = new Set(["book", "move", "cancel", "note", "status", "used", "time", "contact", "site_info", "quote_add"]);
+
+type Signed = (u: ActUndo | null) => string | null;
+
+/** A booking for `people` on a job, through Book in's own press. */
+async function bookOn(c: Card, jobUuid: string, people: { id: string; name: string }[], who: Who, key: string, signed: Signed): Promise<Approved> {
+  if (!c.day || !c.start) return no("A booking needs a day and a start.");
+  if (!people.length) return no("Who's it for?");
+  const staff: string[] = [];
+  for (const p of people) {
+    const u = await sm8StaffOfCard(who.orgId, p.id);
+    if (!u) return no(`${p.name || "You"} ${p.name ? "isn't" : "aren't"} linked to a ServiceM8 staff member, so nothing was booked.`);
+    staff.push(u);
+  }
+  const ctx = await readBookInContext({ jobUuid, days: [c.day] });
+  if (!ctx.ok) return no(ctx.error);
+  const res = await bookJobIn({
+    jobUuid,
+    pressId: pressIdOf(key),
+    seen: { jobEditDate: ctx.job.editDate, readAt: ctx.readAt },
+    makeWorkOrder: false,
+    bookings: staff.map((staffUuid) => ({ staffUuid, day: c.day!, start: c.start!, minutes: c.minutes ?? 60 })),
+  });
+  if (!res.ok) return no(res.error);
+  return { ok: true, line: ctx.trial ? "Trial run: checked, nothing went to ServiceM8" : "Booked in ServiceM8", undo: signed({ do: "book", job: jobUuid, rows: res.rowIds }) };
+}
+
+/** A new job's booking, on the job it just made: its people checked as any card's are, and nothing tried
+    before ServiceM8 has the job (the phone's Try again books it on that job once it's there). */
+async function thenBooking(b: Card, made: { uuid: string }, landed: boolean, who: Who, key: string, signed: Signed, r: Run): Promise<Approved> {
+  if (!landed) return no("The job is still on its way to ServiceM8, so you aren't booked yet. Try again books you on it.");
+  const bad = await checked({ ...b, job: undefined }, who.orgId);
+  if (bad) return no(bad);
+  const people = b.people?.length ? b.people : r.staffId ? [{ id: r.staffId, name: "" }] : [];
+  return bookOn(b, made.uuid, people, who, `${key}:then`, signed);
+}
 
 /** Approve one card: write it, say what was written, hand back its Undo. */
 export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key: string): Promise<Approved> {
@@ -115,27 +166,8 @@ export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key
   const people = c.people?.length ? c.people : r.staffId ? [{ id: r.staffId, name: "" }] : [];
 
   switch (c.kind) {
-    case "book": {
-      if (!c.day || !c.start) return no("A booking needs a day and a start.");
-      if (!people.length) return no("Who's it for?");
-      const staff: string[] = [];
-      for (const p of people) {
-        const u = await sm8StaffOfCard(who.orgId, p.id);
-        if (!u) return no(`${p.name || "You"} ${p.name ? "isn't" : "aren't"} linked to a ServiceM8 staff member, so nothing was booked.`);
-        staff.push(u);
-      }
-      const ctx = await readBookInContext({ jobUuid: c.job!.uuid, days: [c.day] });
-      if (!ctx.ok) return no(ctx.error);
-      const res = await bookJobIn({
-        jobUuid: c.job!.uuid,
-        pressId: pressIdOf(key),
-        seen: { jobEditDate: ctx.job.editDate, readAt: ctx.readAt },
-        makeWorkOrder: false,
-        bookings: staff.map((staffUuid) => ({ staffUuid, day: c.day!, start: c.start!, minutes: c.minutes ?? 60 })),
-      });
-      if (!res.ok) return no(res.error);
-      return { ok: true, line: ctx.trial ? "Trial run: checked, nothing went to ServiceM8" : "Booked in ServiceM8", undo: signed({ do: "book", job: c.job!.uuid, rows: res.rowIds }) };
-    }
+    case "book":
+      return bookOn(c, c.job!.uuid, people, who, key, signed);
 
     case "move":
     case "cancel": {
@@ -230,12 +262,70 @@ export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key
         next: null,
       });
       if (!res.ok) return no(res.error);
+      const made = { uuid: res.jobUuid, number: res.line.number, client: c.existingClient?.name ?? (client || null), address: c.address ?? null };
       /* New job makes a Quote; a card for work to do goes on to a Work Order */
+      let line = "Made in ServiceM8 as a Quote";
       if ((c.status ?? "").toLowerCase() === "work order") {
         const wo = await makeWorkOrder({ jobUuid: res.jobUuid, pressId: pressIdOf(`${key}:wo`) });
-        return { ok: true, line: wo.ok ? "Made in ServiceM8 as a Work Order" : `Made in ServiceM8 as a Quote. It didn't go to a Work Order: ${wo.error}`, undo: null, open: jobHref(res.jobUuid) };
+        line = wo.ok ? "Made in ServiceM8 as a Work Order" : `Made in ServiceM8 as a Quote. It didn't go to a Work Order: ${wo.error}`;
       }
-      return { ok: true, line: "Made in ServiceM8 as a Quote", undo: null, open: jobHref(res.jobUuid) };
+      /* then its booking, on the job just made, once ServiceM8 has it; a booking that doesn't go leaves the job made */
+      const then = c.then?.kind === "book" ? await thenBooking(c.then, made, res.sm8Url !== null, who, key, signed, r) : undefined;
+      return { ok: true, line, undo: null, open: jobHref(res.jobUuid), made, ...(then ? { then } : {}) };
+    }
+
+    case "quote_add": {
+      /* ON THE QUOTE, AS ITS OWN PAGE WRITES IT (lines-server): each thing read again from the price book, placed
+         beside what's like it, and one the option has already raises that line (Isaac, 8 December 2026, "Yes, my picks") */
+      const options = c.quote?.options ?? [];
+      const items = (c.items ?? []).filter((i) => i.qty && i.qty > 0);
+      if (!options.length) return no("Which option does it go on?");
+      if (items.length !== (c.items ?? []).length || !items.length) return no("Say how many or how long for each first.");
+      if ((c.items ?? []).some((i) => !i.code && i.choices?.length)) return no("Pick which one for each first.");
+      if (!(await can("workboard"))) return no("You can't change quotes.");
+      const now = await quoteNow(who.orgId, c.job!.uuid);
+      if (!now) return no("That job's quote has no lines any more.");
+      if (now.accepted) return no("That quote has been accepted since, so a change now is a variation. Make it on the quote page.");
+      if (options.some((o) => !now.options.some((x) => x.index === o))) return no("That option isn't on the quote any more. Ask Tiff again.");
+      const costs = await bookCosts(who.orgId, items.map((i) => ({ what: i.what, code: i.code ?? null, supplierKey: i.supplierKey ?? null, unit: i.unit })));
+      const changes: number[] = [];
+      for (const o of options) {
+        for (const i of items) {
+          const t = { what: i.what, code: i.code ?? null, supplierKey: i.supplierKey ?? null, unit: i.unit };
+          const on = lineAlreadyOn(t, now.lines, o);
+          const res = on
+            ? await changeLine(who.orgId, c.job!.uuid, on.id, on.version, { qty: on.qty + i.qty! }, who.userId, `Said to Tiff: ${i.said ?? i.what}`)
+            : await addLine(
+                who.orgId,
+                c.job!.uuid,
+                {
+                  optionIndex: o,
+                  ...placeFor(t, now.lines, o),
+                  name: i.what,
+                  code: i.code ?? null,
+                  supplierKey: i.supplierKey ?? null,
+                  kind: "material",
+                  qty: i.qty,
+                  unit: i.unit === "m" ? "m" : "",
+                  costCents: i.code ? (costs.get(`${i.supplierKey}:${i.code}`) ?? 0) : 0,
+                  source: i.code ? "said" : "unknown",
+                  why: i.code ? `Said to Tiff: ${i.said ?? i.what}` : "Not in the price book",
+                },
+                who.userId,
+                "Said to Tiff",
+              );
+          if (!res.ok) {
+            /* part way: take back what went on, so the quote is as it was */
+            for (const id of [...changes].reverse()) await undoChange(who.orgId, c.job!.uuid, id, who.userId).catch(() => null);
+            return no(res.reason);
+          }
+          if (res.changeId != null) changes.push(res.changeId);
+        }
+      }
+      const after = await quoteNow(who.orgId, c.job!.uuid).catch(() => null);
+      const total = options.map((o) => after?.options[o]?.incGstCents).filter((x): x is number => x != null);
+      const line = `Added to the quote${total.length === 1 ? `. Now $${Math.round(total[0]! / 100).toLocaleString("en-AU")}` : ""}`;
+      return { ok: true, line, undo: signed({ do: "quote", job: c.job!.uuid, changes }), open: jobHref(c.job!.uuid) };
     }
 
     case "used": {
@@ -348,6 +438,14 @@ export async function undoApproved(token: unknown, who: Who, press: Sm8Press | n
   if (!u) return { ok: false, error: "That can't be undone any more." };
   const r = await runOf(who, press);
   switch (u.do) {
+    case "quote": {
+      /* each line change taken back, the last first */
+      for (const id of [...(Array.isArray(u.changes) ? (u.changes as number[]) : [])].reverse()) {
+        const res = await undoChange(who.orgId, String(u.job), Number(id), who.userId);
+        if (!res.ok) return { ok: false, error: res.reason };
+      }
+      return { ok: true };
+    }
     case "book": {
       for (const rowId of Array.isArray(u.rows) ? (u.rows as string[]) : []) {
         const res = await takeBackBooking({ jobUuid: String(u.job), rowId });

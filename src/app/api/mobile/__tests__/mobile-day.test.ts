@@ -38,7 +38,7 @@ jest.mock("@/app/actions/sm8-booking-queue", () => ({}));
 jest.mock("@/lib/integrations/sm8-drain", () => ({}));
 jest.mock("@auth0/nextjs-auth0/server", () => ({ Auth0Client: class {} }));
 
-import { AWAY_KEPT_MS, arrivedOf, clockOnPlan, cutOffice, finishedLately, overlapsAny, hasLife, joinDay, mayCarryOn, QUICK_BACK_ON_MS, mayUndo, mergeJobs, normalStartOn, paidFromOf, recentWindow, reopenOffice, rosteredDays, sheetCall, stintTimes, summarise, timeOf, toQuarter, type DayJob } from "@/lib/mobile/day";
+import { AWAY_KEPT_MS, arrivedOf, clockOnPlan, cutOffice, cutStints, finishedLately, overlapsAny, hasLife, joinDay, mayCarryOn, QUICK_BACK_ON_MS, mayUndo, mergeJobs, normalStartOn, paidFromOf, recentWindow, reopenOffice, rosteredDays, sheetCall, stintTimes, summarise, timeOf, toQuarter, type DayJob } from "@/lib/mobile/day";
 import type { MobileCtx } from "@/lib/mobile/auth";
 
 /* 27 October 2026 is daylight time in Sydney: +11:00 */
@@ -419,5 +419,48 @@ describe("a phone whose clock runs ahead (bug 159)", () => {
   });
   it("keeps a time already gone", () => {
     expect(timeOf("2026-11-30T04:00:00Z", now)).toBe("2026-11-30T04:00:00.000Z");
+  });
+});
+
+/* A NEW TIME WINS OVER THE JOBS IT RUNS OVER (bug 178; Isaac, 8 December 2026, "Yes, as drawn"):
+   each stint gives up only the time the new one takes. Drawn on a made-up afternoon, Sydney
+   summer time: job A from 12:49 pm to 4:12 pm. */
+describe("a new time cuts the jobs it runs over (bug 178)", () => {
+  const now = Date.parse("2026-12-07T06:00:00.000Z");
+  const a = { id: "stint-a", sm8_job_uuid: "job-a", checked_in_at: "2026-12-07T01:49:00.000Z", checked_out_at: "2026-12-07T05:12:00.000Z" };
+  it("over its end: it ends where the new time starts", () => {
+    expect(cutStints([a], "2026-12-07T03:30:00.000Z", "2026-12-07T05:15:00.000Z", now)).toEqual([{ id: "stint-a", jobUuid: "job-a", kind: "end", until: "2026-12-07T03:30:00.000Z" }]);
+  });
+  it("over its start: it starts where the new time ends", () => {
+    expect(cutStints([a], "2026-12-07T01:30:00.000Z", "2026-12-07T02:30:00.000Z", now)).toEqual([{ id: "stint-a", jobUuid: "job-a", kind: "start", from: "2026-12-07T02:30:00.000Z" }]);
+  });
+  it("in its middle: it splits round it, before and after", () => {
+    expect(cutStints([a], "2026-12-07T02:00:00.000Z", "2026-12-07T03:00:00.000Z", now)).toEqual([
+      { id: "stint-a", jobUuid: "job-a", kind: "split", until: "2026-12-07T02:00:00.000Z", rest: { from: "2026-12-07T03:00:00.000Z", until: "2026-12-07T05:12:00.000Z" } },
+    ]);
+  });
+  it("over all of it: it comes off", () => {
+    expect(cutStints([a], "2026-12-07T01:30:00.000Z", "2026-12-07T05:15:00.000Z", now)).toEqual([{ id: "stint-a", jobUuid: "job-a", kind: "off" }]);
+  });
+  it("a piece left under a minute goes with it", () => {
+    expect(cutStints([a], "2026-12-07T01:49:30.000Z", "2026-12-07T03:00:00.000Z", now)).toEqual([{ id: "stint-a", jobUuid: "job-a", kind: "start", from: "2026-12-07T03:00:00.000Z" }]);
+  });
+  it("a job before or after it, touching, is left as it is", () => {
+    expect(cutStints([a], "2026-12-07T05:12:00.000Z", "2026-12-07T05:30:00.000Z", now)).toEqual([]);
+    expect(cutStints([a], "2026-12-07T01:00:00.000Z", "2026-12-07T01:49:00.000Z", now)).toEqual([]);
+  });
+  it("over two jobs, both give up their part", () => {
+    const b = { id: "stint-b", sm8_job_uuid: "job-b", checked_in_at: "2026-12-07T05:12:00.000Z", checked_out_at: "2026-12-07T05:50:00.000Z" };
+    expect(cutStints([a, b], "2026-12-07T05:00:00.000Z", "2026-12-07T05:30:00.000Z", now)).toEqual([
+      { id: "stint-a", jobUuid: "job-a", kind: "end", until: "2026-12-07T05:00:00.000Z" },
+      { id: "stint-b", jobUuid: "job-b", kind: "start", from: "2026-12-07T05:30:00.000Z" },
+    ]);
+  });
+  it("an open one runs to now, and the piece after stays open", () => {
+    const open = { ...a, checked_out_at: null };
+    expect(cutStints([open], "2026-12-07T03:00:00.000Z", "2026-12-07T04:00:00.000Z", now)).toEqual([
+      { id: "stint-a", jobUuid: "job-a", kind: "split", until: "2026-12-07T03:00:00.000Z", rest: { from: "2026-12-07T04:00:00.000Z", until: null } },
+    ]);
+    expect(cutStints([open], "2026-12-07T03:00:00.000Z", "2026-12-07T06:00:00.000Z", now)).toEqual([{ id: "stint-a", jobUuid: "job-a", kind: "end", until: "2026-12-07T03:00:00.000Z" }]);
   });
 });

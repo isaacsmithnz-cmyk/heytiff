@@ -2018,6 +2018,10 @@ html[data-ds-display] .dstudio.editing {
       4 18,
     crosshair;
 }
+/* Select over a fitting: it can be picked up (bug 156) */
+.dstudio .ds-cur-grab svg {
+  cursor: grab;
+}
 .dstudio .ds-cur-grabbing svg {
   cursor: grabbing;
 }
@@ -8479,6 +8483,21 @@ html[data-ds-display] .dstudio.editing {
   color: var(--ink);
   pointer-events: auto;
   transition: background-color var(--t-fast) var(--ease);
+}
+/* the next flow's Add another unit: the slot, pressed rather than dropped on */
+button.ds-sb-slot {
+  appearance: none;
+  width: 100%;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.ds-sb-slot:hover {
+  background: var(--tint-2);
+}
+button.ds-sb-slot:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
 }
 /* the card's clear cross, the chip's: on hover and on keyboard focus alike */
 .ds-sb-zone-x {

@@ -15,6 +15,55 @@ import { blockingFindings, doneReason, systemFindings } from "./verdict";
 import { installState } from "./install";
 import { coverPct } from "./fit";
 
+/** the zones short, said in one phrase: by name while there are one or
+    two, by count past that ("Theatre and Bed 4 short", "3 zones short") */
+export function zonesShortWord(names: readonly string[]): string {
+  if (names.length === 0) return "";
+  if (names.length === 1) return `${names[0]} short`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} short`;
+  return `${names.length} zones short`;
+}
+
+/** a system's zones that are short, each with its cover percent */
+function shortZones(
+  doc: DesignDocument,
+  pack: DataPack,
+  basis: SizingBasis,
+  sys: DesignSystem
+): { name: string; pct: number | null }[] {
+  return systemZones(doc, sys.id).flatMap((zone) => {
+    const v = roomVerdict(doc, pack, basis, zone);
+    return v.word === "Undersized" && v.loadKw
+      ? [{ name: String(zone.props.name ?? "Zone"), pct: coverPct(v.coverKw, v.loadKw) }]
+      : [];
+  });
+}
+
+/** EVERY RED THING ON A SYSTEM, one each (the 3570 walk, 10 December 2026:
+    "The side panel shows one issue per system"): each finding that fails
+    the combination, by what is wrong and what fixes it, then each zone that
+    is short. The system's screen lists them all; its card says them in one
+    line (cardStatus). */
+export interface SystemProblem {
+  text: string;
+  why?: string;
+}
+export function systemProblems(
+  doc: DesignDocument,
+  pack: DataPack | null,
+  basis: SizingBasis,
+  sys: DesignSystem
+): SystemProblem[] {
+  if (!pack) return [];
+  const out: SystemProblem[] = blockingFindings(systemFindings(doc, pack, sys)).map((f) => ({
+    text: f.message,
+    why: f.fix ? `${f.fix}.` : undefined,
+  }));
+  if (systemKind(doc, sys) === "empty") return out;
+  for (const z of shortZones(doc, pack, basis, sys)) out.push({ text: `${z.name} short, ${z.pct}%` });
+  return out;
+}
+
 export interface CardStatus {
   text: string;
   tone: "quiet" | "ok" | "bad";
@@ -50,17 +99,16 @@ export function cardStatus(
   const empty = { text: zones.length ? "No units yet" : "No zones", tone: "quiet" as const };
   if (!pack) return empty;
   const findings = systemFindings(doc, pack, sys);
+  const built = systemKind(doc, sys) !== "empty";
+  /* every short zone, not the first: a second one short was never said */
+  const shorts = built ? shortZones(doc, pack, basis, sys) : [];
   if (blockingFindings(findings).length) {
-    return { text: "Combination fails", tone: "bad", why: doneReason(findings) ?? undefined };
+    const also = shorts.length ? `, ${zonesShortWord(shorts.map((z) => z.name))}` : "";
+    return { text: `Combination fails${also}`, tone: "bad", why: doneReason(findings) ?? undefined };
   }
-  if (systemKind(doc, sys) === "empty") return empty;
-  for (const zone of zones) {
-    const v = roomVerdict(doc, pack, basis, zone);
-    if (v.word === "Undersized" && v.loadKw) {
-      const pct = coverPct(v.coverKw, v.loadKw);
-      return { text: `${String(zone.props.name ?? "Zone")} short, ${pct}%`, tone: "bad" };
-    }
-  }
+  if (!built) return empty;
+  if (shorts.length === 1) return { text: `${shorts[0].name} short, ${shorts[0].pct}%`, tone: "bad" };
+  if (shorts.length > 1) return { text: zonesShortWord(shorts.map((z) => z.name)), tone: "bad" };
   const units = hasAllocations(sys) ? allocationsOf(sys).filter((a) => a.model).length : 0;
   const toPlace = trayItems(doc, pack).filter((t) => t.systemId === sys.id).length;
   if (toPlace > 0) {

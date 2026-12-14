@@ -58,19 +58,22 @@ export function isCapability(v: unknown): v is Capability {
 
 // workboard is a staff default: the board is FOR the people on the tools —
 // seeing what's booked, what's overdue and what to bring is their day.
-// Managing it (workboard_manage) follows the timepay_all/approvals precedent:
-// admin by default, grantable to a senior tech via the overrides grid.
+// Managing it (workboard_manage, "Make and change jobs") is a staff default
+// too (Isaac, 11 December 2026, after Leo couldn't add a task or a contact:
+// "they should be able to make changes on every job, not just their own",
+// "booking and moving visits can be done too", then "All of it" to it also
+// covering sending a job's papers and the office lists). The owner can still
+// take it off one person in the overrides grid.
 // workboard_money is in NEITHER default list, admin included: admin is
 // "everything operational, no money", and job values are money. The owner
 // grants it per person — usually to themselves and whoever quotes.
 // tiff_manage mirrors it exactly: everyone READS and asks the library
 // (that's `tiff`), but what goes INTO the company library is a curation
 // decision — and a wrong manual answers questions wrongly for everyone.
-const STAFF_DEFAULTS: readonly Capability[] = ["toolbox", "studio", "tiff", "workboard"];
+const STAFF_DEFAULTS: readonly Capability[] = ["toolbox", "studio", "tiff", "workboard", "workboard_manage"];
 const ADMIN_DEFAULTS: readonly Capability[] = [
   ...STAFF_DEFAULTS,
   "tiff_manage",
-  "workboard_manage",
   "team",
   "timepay_all",
   "approvals",

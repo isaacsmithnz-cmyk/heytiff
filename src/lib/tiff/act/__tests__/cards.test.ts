@@ -3,6 +3,8 @@
  */
 jest.mock("@/lib/supabase-server", () => ({ supabaseAdmin: {} }));
 
+import { ACTION_KINDS } from "@/lib/tiff/action-evals/grade";
+
 import { cardActions, cardLines, claimsDoing, type Card } from "../cards";
 import { findPeople, type TeamMember } from "../people";
 import { actMessages, toolsForTurn } from "../brain";
@@ -71,7 +73,7 @@ describe("her turn", () => {
     expect(toolsForTurn(viewer, new Set(["jobs"])).reads.map((t) => t.name)).not.toContain("schedule_days");
   });
   it("has one draft tool for each action the evals know, and only those", () => {
-    expect(ACT_TOOLS.filter((t) => t.name.startsWith("propose_")).length).toBe(14);
+    expect(ACT_TOOLS.filter((t) => t.name.startsWith("propose_")).length).toBe(ACTION_KINDS.length);
   });
   it("carries earlier cards into the conversation, and the screen's job", () => {
     const card: Card = { id: "c1", kind: "reminder", people: [{ id: "p1", name: "Sam Rivers" }], day: "2026-12-03", start: "07:00", text: "Ring the builder", notes: [] };

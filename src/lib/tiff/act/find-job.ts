@@ -62,8 +62,10 @@ export type FoundJob = {
   score: number;
   /** Why it was found: "number", "client", "address", "work". */
   by: string[];
-  /** Other jobs at the same site, newest first, by number. */
+  /** Other jobs at the same site, newest first, by number: the finished ones (each open one is its own row). */
   alsoHere: string[];
+  /** The first line of what the job is for, short. */
+  work: string | null;
 };
 
 export type FoundCustomer = { uuid: string; name: string; address: string | null; openJobs: string[]; lastJob: string | null };
@@ -161,16 +163,21 @@ export function findJobs(book: JobBook, ask: JobAsk): Found {
       score: Math.round(s),
       by,
       alsoHere: [],
+      work: (j.description ?? "").trim().split("\n")[0]?.trim().slice(0, 60) || null,
       site: siteOf(j, kept),
     });
   }
 
-  /* a site at a time: its best job, open and newest first, the others by number */
+  /* a site at a time: its best job, open and newest first, the finished ones there by number. Each open job
+     is its own row, though: three Work Orders open at one shop are three jobs to pick from, never the top
+     one taken and the others tucked away (Isaac, 8 December 2026: a visit "to check out an issue" went on a
+     maintenance Work Order open since 2024, beside the one made that morning; "Yes, fix it") */
   scored.sort((a, b) => b.score - a.score || (b.date ?? "").localeCompare(a.date ?? "") || (b.number ?? "").localeCompare(a.number ?? ""));
   const sites = new Map<string, Scored>();
   for (const j of scored) {
     const first = sites.get(j.site);
     if (!first) sites.set(j.site, j);
+    else if (j.open) sites.set(`${j.site}\u0000${j.uuid}`, j);
     else if (j.number) first.alsoHere.push(j.number);
   }
   const list = [...sites.values()].filter((j) => j.score >= FLOOR);

@@ -9,6 +9,7 @@ import {
   legsOfCut,
   legsProp,
   legsWithoutDot,
+  movedJunctionEnds,
   nextDot,
   runLengthUnits,
   straightLegsOf,
@@ -193,5 +194,51 @@ describe("where ducts meet", () => {
       return { ...duct(300, points), props };
     };
     expect(ductJunctions([old([A, J]), old([J, B]), old([J, C])])).toEqual([]);
+  });
+});
+
+describe("a fitting picked up (bug 156)", () => {
+  const J = { x: 50, y: 50 };
+  const A = { x: 0, y: 50 };
+  const B = { x: 100, y: 50 };
+  const C = { x: 50, y: 100 };
+  const M = { x: 80, y: 100 };
+  const duct = (id: string, dia: number, points: Point[], props: Record<string, unknown> = {}) =>
+    ({ id, type: "duct-run", floorId: "f", props: { form: "rigid", diaMm: dia, stream: "supply", ...props }, geometry: { kind: "polyline", points } });
+  const to = { x: 60, y: 40 };
+
+  it("moves the end of every duct on it, start or end, and nothing else", () => {
+    const runs = [
+      duct("in", 400, [A, J], { startAttach: { kind: "unit", id: "u" } }),
+      duct("out", 300, [J, B]),
+      duct("branch", 250, [J, M, C]),
+    ];
+    const [j] = ductJunctions(runs);
+    const moved = movedJunctionEnds(runs, j, to);
+    expect(moved.get("in")).toEqual([A, to]);
+    expect(moved.get("out")).toEqual([to, B]);
+    expect(moved.get("branch")).toEqual([to, M, C]);
+    expect(moved.size).toBe(3);
+  });
+
+  it("leaves a duct that only passes near it, and the ducts themselves, as they were", () => {
+    const runs = [duct("a", 300, [A, J]), duct("b", 300, [J, B]), duct("far", 300, [C, M])];
+    const before = JSON.stringify(runs);
+    const moved = movedJunctionEnds(runs, ductJunctions(runs)[0], to);
+    expect([...moved.keys()].sort()).toEqual(["a", "b"]);
+    expect(JSON.stringify(runs)).toBe(before);
+  });
+
+  it("keeps a flex duct's dots, so its straight legs stay put", () => {
+    const runs = [duct("a", 300, [A, M, J], { form: "flex", straight: [0] }), duct("b", 300, [J, B], { form: "flex" })];
+    const moved = movedJunctionEnds(runs, ductJunctions(runs)[0], to);
+    expect(moved.get("a")).toEqual([A, M, to]);
+    expect(moved.get("a")).toHaveLength(3);
+  });
+
+  it("moves both ends of a duct that starts and ends on it", () => {
+    const runs = [duct("loop", 300, [J, B, C, J]), duct("b", 300, [J, A])];
+    const [j] = ductJunctions(runs);
+    expect(movedJunctionEnds(runs, j, to).get("loop")).toEqual([to, B, C, to]);
   });
 });

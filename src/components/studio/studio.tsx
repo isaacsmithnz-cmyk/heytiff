@@ -27,6 +27,7 @@ import {
   type DesignObject,
   type DesignSettings,
   type DesignVariantRef,
+  type Point,
 } from "@/lib/studio/document";
 import { DEFAULT_FLOOR_HEIGHT_M, setFloorHeight } from "@/lib/studio/graph";
 import { NOTE_INKS } from "@/lib/studio/notes";
@@ -78,12 +79,12 @@ import { inSubfloor, planeOfOutdoor, planeOfWhere, underFloorFit, unitWhere, HAN
 import { addSpace, areaM2 as spaceAreaM2, askedSubfloor, canAdd, fitWords, floorFor, mentionWords, outlineOf, patchSpace, removeSpace, spaceOf, subfloorFromReading, SPACE_LEVEL, SPACE_NAME, type SpaceKind, type SubfloorAsk } from "@/lib/studio/floor-spaces";
 import { FloorSpaceOverlay } from "./floor-space-overlay";
 import { GRILLE_SIZES, clampSupply, grilleMount, grilleSize, grilleSplit, grilleStream, grilleStyle, halfOf, isGrille, respotSplitRuns, supplyAtWidth, type Grille } from "@/lib/studio/grilles";
-import { claimZone, newSystem, toggleZone, zoneIdsOf } from "@/lib/studio/zones";
+import { claimZone, newSystem, startLikeLast, toggleZone, zoneIdsOf } from "@/lib/studio/zones";
 import { doneBlockers, systemFindings } from "@/lib/studio/verdict";
 import { SystemsPanel } from "./systems-panel";
 import { canLeaveOut, leaveOut, putBack } from "@/lib/studio/left-out";
 import { addQuotedOption, canAddQuoted, quotedInDesign, quotedOptions, type QuotedLine } from "@/lib/studio/from-quote";
-import { SystemScreen, SystemsList } from "./systems-stack";
+import { MoveZoneAsk, SystemScreen, SystemsList } from "./systems-stack";
 import { BuildingScreen, BuildingsScreen, MoveZonesScreen } from "./buildings-stack";
 import { BuildingKeeper } from "./building-keeper";
 import { addBuilding, addFloorTo, apartOn, buildingsOf, floorRowName, floorWord, HOUSE, keepApart, levelWords, makeBuilding, moveZones, nameForApart, tidyBuildings } from "@/lib/studio/buildings";
@@ -92,7 +93,8 @@ import { airRows, airTags } from "@/lib/studio/air-view";
 import { SetupPanel } from "./setup-panel";
 import { pastPrint, sheetUnitOf } from "@/lib/studio/figure-bounds";
 import { RoomPanel, RoomsPanel } from "./rooms-panel";
-import { foundOn, joinOnSystem, joinRooms, keepFound, markOnScale, readyFloor, readyFromPlans } from "@/lib/studio/room-edit";
+import { foundOn, joinOnSystem, joinRooms, keepFound, markOnScale, readyFloor, readyFromPlans, splitZone } from "@/lib/studio/room-edit";
+import { partsOf } from "@/lib/studio/zone-parts";
 import type { Suggestion } from "@/lib/studio/rooms-from-reading";
 import { RISER_PAINT } from "@/lib/studio/duct-size";
 import { StudioFlowContext, useStudioFlow, type StudioFlow } from "./flow";
@@ -105,7 +107,7 @@ import { measuredForJob, setupNeeds, shareAcrossSet } from "@/lib/studio/plan-se
 import { InstallQuestions } from "./install-questions";
 import { isAirCapable, moduleFor } from "@/lib/studio/modules";
 import { SystemBuilder, ZoneStanding } from "./system-builder";
-import { deleteZone, releaseSystem, releaseZones, moveZone, removeZone, unclaimWithoutPack } from "@/lib/studio/builder";
+import { deleteZone, placeAll, releaseSystem, releaseZones, moveZone, removeZone, unclaimWithoutPack } from "@/lib/studio/builder";
 import { roomAtPoint, roomCoverage, roomsServedBy, systemPairKw } from "@/lib/studio/coverage";
 import { nextMoveZones, type NextMove } from "@/lib/studio/next-move";
 import { StudioHelp } from "./studio-help";
@@ -141,7 +143,8 @@ import { designFromPlans, type JobPlanRead } from "@/lib/jobs/plans";
 import { PLAN_POLL_MS } from "@/lib/jobs/plans-client";
 import { plansInDesign, withJobPlans } from "@/lib/studio/job-plan-floors";
 import { newerPlan, planUpdate, sheetsChanged, updatePlans, type PlanUpdate } from "@/lib/studio/update-plans";
-import { NewerPlansRow, UpdatePlansDialog } from "./update-plans-dialog";
+import { NewerPlansRow, NewPlansDialog, UpdatePlansDialog, type NewPlansState } from "./update-plans-dialog";
+import { LinkJobDialog } from "./summary/job-attach";
 import { PlansDialog, type ChosenFloors } from "@/components/workboard/board/plans-dialog";
 /* the job's Scope column loads as it is opened: it carries Tiff's
    conversation hook, which the Studio has no other need of */
@@ -1185,6 +1188,32 @@ async function addJobPlan(jobUuid: string, file: File): Promise<{ ok: true; plan
   return added.ok ? { ok: true, planIds: added.planIds } : added;
 }
 
+/** UPDATE PLANS FROM THE MENU: the new set onto the job's Plans and its read
+    started. A design whose plans are its own, from before it had a job, has
+    them put on the job first (as Link job does), so the new set is read
+    against them: the plan they became is `lead`. */
+async function newSetOntoJob(
+  jobUuid: string,
+  designId: string,
+  file: File,
+  ownPlans: boolean
+): Promise<{ ok: true; planIds: string[]; lead: string | null } | { ok: false; error: string }> {
+  const { kickPlanReads } = await import("@/lib/jobs/plans-client");
+  let lead: string | null = null;
+  if (ownPlans) {
+    const moved = await import("@/app/actions/job-plans")
+      .then((a) => a.linkPlansToJob(jobUuid, designId))
+      .catch(() => ({ ok: false as const, error: "The design's plans couldn't be put on the job. Try again." }));
+    if (!moved.ok) return moved;
+    if (moved.toRead.length) kickPlanReads(moved.toRead);
+    lead = moved.lead;
+  }
+  const added = await addJobPlan(jobUuid, file).catch(() => ({ ok: false as const, error: "The plan couldn't be added to the job. Try again." }));
+  if (!added.ok) return added;
+  kickPlanReads(added.planIds);
+  return { ok: true, planIds: added.planIds, lead };
+}
+
 /** Files added to a design on a job go into the job's Plans as well, each
     read once there (#1448): what went wrong, or null. */
 async function plansOntoJob(jobUuid: string, files: File[]): Promise<string | null> {
@@ -1451,6 +1480,8 @@ function Editor({
       ? pickedFloorId
       : (doc.floors[0]?.id ?? null);
   const [tool, setTool] = useState<CanvasTool>("select");
+  /** the zone Split zone was pressed on, while its line is drawn */
+  const [cuttingZone, setCuttingZone] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /* the subfloor or roof space picked on the plan (floor-spaces.ts): its bar shows, its corners drag */
   const [pickedSpace, setPickedSpace] = useState<SpaceKind | null>(null);
@@ -1499,6 +1530,53 @@ function Editor({
   const openUpdate = () => {
     if (jobPlans && newer) setUpdating(planUpdate(docRef.current, jobPlans, newer));
   };
+  /* Menu's Update plans: a newer set already on the job opens at once;
+     else the new set is chosen, put on the job's Plans and read there, and
+     what it changed opens when it's read (NewPlansDialog) */
+  const [newPlans, setNewPlans] = useState<NewPlansState | null>(null);
+  const [newPlanIds, setNewPlanIds] = useState<string[]>([]);
+  const [linkingJob, setLinkingJob] = useState(false);
+  const updateFromMenu = () => {
+    if (jobPlans && newer) return openUpdate();
+    setNewPlanIds([]);
+    setNewPlans({ state: "choose" });
+  };
+  const chooseNewPlans = (file: File) => {
+    if (!jobUuid) return;
+    const designId = docRef.current.id;
+    setNewPlans({ state: "reading", name: file.name });
+    void newSetOntoJob(jobUuid, designId, file, !onJobPlans).then((r) => {
+      if (!r.ok) return setNewPlans({ state: "failed", error: r.error });
+      const lead = r.lead;
+      if (lead) mutate((d) => (d.planImport ? { ...d, planImport: { ...d.planImport, jobPlanId: lead } } : d));
+      setNewPlanIds(r.planIds);
+    });
+  };
+  /* while the new set is read, the job's plans are asked again, as Edit
+     plans does; read, it opens what it changed */
+  const readingNew = newPlans?.state === "reading" && newPlanIds.length > 0;
+  useEffect(() => {
+    if (!readingNew || !jobUuid) return;
+    const timer = window.setInterval(() => {
+      void loadJobPlans(jobUuid)
+        .then((plans) => {
+          if (!plans) return;
+          const mine = plans.filter((p) => newPlanIds.includes(p.id));
+          if (mine.some((p) => p.state === "reading")) return;
+          setJobPlans(plans);
+          setNewPlanIds([]);
+          const found = newerPlan(docRef.current, plans);
+          if (!found) {
+            const said = mine.map((p) => p.said).find(Boolean);
+            return setNewPlans({ state: "failed", error: said ? `${said}, so there is nothing to compare.` : "The new plans have no floor plan to compare." });
+          }
+          setNewPlans(null);
+          setUpdating(planUpdate(docRef.current, plans, found));
+        })
+        .catch(() => {});
+    }, PLAN_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [readingNew, jobUuid, newPlanIds]);
   const takeUpdate = (ticked: Set<string>) => {
     if (!jobPlans || !updating) return;
     const up = { plan: updating.plan, was: updating.was, again: updating.again };
@@ -1934,12 +2012,17 @@ function Editor({
      started on its own, and the card said Done over nothing). A claim still
      running for another system ends, so it never runs on out of sight. */
   const onAddSystem = useCallback((livedOnFloor?: string) => {
-    const made = newSystem(docRef.current, packVersion, "", typeof livedOnFloor === "string" ? livedOnFloor : undefined);
+    /* built as the last one was: its brand, its kind, its head type */
+    const like = startLikeLast(
+      docRef.current,
+      (brand, model) => packFor(brand)?.indoor_units.find((u) => u.model === model)?.form_factor ?? null
+    );
+    const made = newSystem(docRef.current, packVersion, like, typeof livedOnFloor === "string" ? livedOnFloor : undefined);
     mutate(() => made.doc);
     setTool((t) => (t === "claim" ? "select" : t));
     setActiveSystemId(made.systemId);
     return made.systemId;
-  }, [mutate, packVersion]);
+  }, [mutate, packVersion, packFor]);
   const onBuildSystem = useCallback((systemId: string) => {
     setActiveSystemId(systemId);
     /* the builder ends zone picking: left on, the next click on the plan
@@ -1984,6 +2067,8 @@ function Editor({
     (zoneId: string, to: string) => mutate((d) => claimZone(d, to, zoneId)),
     [mutate]
   );
+  /** a zone on another system switched on here, waiting on its question */
+  const [moving, setMoving] = useState<{ zoneId: string; from: string; to: string } | null>(null);
   const onRemoveZone = useCallback(
     (zoneId: string, from: string) => {
       /* no brand chosen yet: the claim goes, as a claim is all there is */
@@ -2013,7 +2098,8 @@ function Editor({
     flow === "next" &&
     (tool === "duct" ||
       tool === "airflow" ||
-      (tool === "component" && airComp != null) ||
+      /* with nothing armed yet too: Air opens on its kinds (bug 158) */
+      tool === "component" ||
       (tool === "select" && doc.objects.some((o) => o.id === selectedId && isGrille(o))));
 
   /* spec-§2 gate: the air tools need ≥1 served room AND an air-capable
@@ -2369,6 +2455,7 @@ function Editor({
       onOpen={flow === "next" ? undefined : onHome}
       onSave={onSaveNow}
       onEditPlans={editPlans}
+      onUpdatePlans={doc.floors.some((f) => f.plans.length > 0) ? updateFromMenu : undefined}
       onReference={hasReference ? () => setRefOpen(true) : undefined}
       onStartAgain={onStartAgain}
       onDelete={onDelete}
@@ -2681,6 +2768,18 @@ function Editor({
             placingKw={placingKw}
             roomFits={roomFits}
             onPlaced={onPlaced}
+            onCutZone={(a, b) => {
+              /* Split zone's line, drawn across the zone it was pressed on */
+              const id = cuttingZone;
+              if (!id) return null;
+              const made = splitZone(docRef.current, id, a, b);
+              if (!made) return "That line doesn't cut the zone in two";
+              mutate(() => made.doc);
+              setCuttingZone(null);
+              changeTool("select");
+              setSelectedId(id);
+              return null;
+            }}
             onClaimToggle={onClaimToggle}
             onRoomCreated={(id) => {
               if (flow === "next") setSelectedId(id);
@@ -2823,6 +2922,10 @@ function Editor({
               onMoveZone={onMoveZone}
               onRemoveZone={onRemoveZone}
               onClaimZone={onClaimZone}
+              onSplit={(id) => {
+                setCuttingZone(id);
+                changeTool("cut-zone");
+              }}
             />
           ) : flow === "next" && movingInto && moveFloorId ? (
             <MoveZonesScreen doc={doc} id={movingInto} floorId={moveFloorId} onCancel={() => setMovingInto(null)} onMove={moveHere} />
@@ -2905,7 +3008,8 @@ function Editor({
                 const sysId = effectiveSystemId;
                 const owner = doc.systems.find((x) => x.id !== sysId && zoneIdsOf(x).includes(zoneId));
                 if (!on) onRemoveZone(zoneId, sysId);
-                else if (owner) onMoveZone(zoneId, owner.id, sysId);
+                /* on another system: asked first (MoveZoneAsk) */
+                else if (owner) setMoving({ zoneId, from: owner.id, to: sysId });
                 else onClaimZone(zoneId, sysId);
               }}
               onOpenRoom={openRoom}
@@ -2914,7 +3018,8 @@ function Editor({
               onJoin={() => {
                 if (!sysTicks) return;
                 const { systemId, ids } = sysTicks;
-                setSysTicks(null);
+                /* Combine stays on, its ticks cleared, for the next pair */
+                setSysTicks({ systemId, ids: [] });
                 mutate((d) => joinOnSystem(d, pack, ids, systemId));
               }}
               litRoomId={heldRoomId === selectedId ? heldRoomId : null}
@@ -2924,6 +3029,11 @@ function Editor({
               onInstall={() => onInstallSystem(effectiveSystemId)}
               onAir={() => setAirOpen(true)}
               onArmPlace={armPlace}
+              onPlaceAll={() => {
+                const sysId = effectiveSystemId;
+                const p = packFor(doc.systems.find((x) => x.id === sysId)?.brand ?? "") ?? pack;
+                if (p) mutate((d) => placeAll(d, p, sysId));
+              }}
             />
           ) : flow === "next" ? (
             <SystemsList
@@ -3020,6 +3130,32 @@ function Editor({
         />
       )}
       {updating && <UpdatePlansDialog update={updating} onUpdate={takeUpdate} onClose={() => setUpdating(null)} />}
+      {newPlans && (
+        <NewPlansDialog
+          at={newPlans}
+          job={doc.jobLink ? (doc.jobLink.jobNumber ? `job ${doc.jobLink.jobNumber}` : "the job") : null}
+          onChoose={chooseNewPlans}
+          onLinkJob={() => {
+            setNewPlans(null);
+            setLinkingJob(true);
+          }}
+          onClose={() => setNewPlans(null)}
+        />
+      )}
+      {linkingJob && <LinkJobDialog doc={doc} onMutate={mutate} planImages={planImages} onClose={() => setLinkingJob(false)} />}
+      {moving && (
+        <MoveZoneAsk
+          doc={doc}
+          zoneId={moving.zoneId}
+          from={moving.from}
+          to={moving.to}
+          onMove={() => {
+            setMoving(null);
+            onMoveZone(moving.zoneId, moving.from, moving.to);
+          }}
+          onClose={() => setMoving(null)}
+        />
+      )}
       {refOpen && hasReference && (
         <ReferenceViewer
           doc={doc}
@@ -3207,6 +3343,7 @@ function StudioMenu({
   onOpen,
   onSave,
   onEditPlans,
+  onUpdatePlans,
   onReference,
   onStartAgain,
   onDelete,
@@ -3224,6 +3361,8 @@ function StudioMenu({
   onOpen?: () => void;
   onSave: () => void;
   onEditPlans: () => void;
+  /** a revised set of the plans, on any design with plans */
+  onUpdatePlans?: () => void;
   /** absent until plan pages exist — the item shows disabled */
   onReference?: () => void;
   onStartAgain: () => void;
@@ -3308,6 +3447,7 @@ function StudioMenu({
           {item("save", "Save", onSave)}
           <div className="ds-menu-sep" />
           {item("edit", "Edit plans", onEditPlans)}
+          {onUpdatePlans && item("arrowUp", "Update plans", onUpdatePlans)}
           {item("library", "Reference sheets", onReference)}
           <div className="ds-menu-sep" />
           {item("rotate", flow === "next" ? "Clear design" : "Start again", onStartAgain)}
@@ -4473,6 +4613,7 @@ function RoomScreen({
   onMoveZone,
   onRemoveZone,
   onClaimZone,
+  onSplit,
 }: {
   doc: DesignDocument;
   pack: DataPack | null;
@@ -4487,6 +4628,7 @@ function RoomScreen({
   onMoveZone: (zoneId: string, from: string, to: string) => void;
   onRemoveZone: (zoneId: string, from: string) => void;
   onClaimZone: (zoneId: string, to: string) => void;
+  onSplit: (zoneId: string) => void;
 }) {
   const owner = doc.systems.find((x) => zoneIdsOf(x).includes(room.id));
   return (
@@ -4515,6 +4657,7 @@ function RoomScreen({
         onSelect(null);
         mutate((d) => deleteZone(d, pack, id));
       }}
+      onSplit={partsOf(room).length > 1 ? undefined : () => onSplit(room.id)}
       onLeaveOut={
         canLeaveOut(doc, room.id)
           ? () => {
@@ -4558,6 +4701,7 @@ function DesignPanel({
   placingKw,
   roomFits,
   onPlaced,
+  onCutZone,
   onRoomCreated,
   onOpenRoom,
   remarkRoomId,
@@ -4629,6 +4773,7 @@ function DesignPanel({
   /** rooms whose placed unit missed their load (persists on the label) */
   roomFits: Record<string, "oversized" | "undersized">;
   onPlaced: () => void;
+  onCutZone: (a: Point, b: Point) => string | null;
   onRoomCreated: (id: string) => void;
   /** double-click a room on the plan → open it */
   onOpenRoom: (id: string) => void;
@@ -4717,7 +4862,8 @@ function DesignPanel({
      view state: what the NEXT line is, never what a drawn one was */
   const [draw, setDraw] = useState<DrawOptions>(DEFAULT_DRAW);
   /* the next flow's Air bar: what goes down next on the air side, kept
-     between arms so the bench button picks up where it left off */
+     between arms so a kind picked again comes up as it was left; the bench
+     button arms none of it (bug 158) */
   const [air, setAir] = useState<AirState>(DEFAULT_AIR);
   const armAirRef = useRef<(a: AirState) => void>(() => {});
   const airRef = useRef(air);
@@ -4746,7 +4892,12 @@ function DesignPanel({
     armAirRef.current = armAir;
     airRef.current = air;
   });
-  const airOn = next && (tool === "duct" || tool === "airflow" || (tool === "component" && airComp != null));
+  const airOn = next && (tool === "duct" || tool === "airflow" || tool === "component");
+  /* Air opens with nothing armed, the component tool with no component:
+     nothing follows the pointer and a click puts nothing down until a kind
+     is picked on the Air screen (bug 158, Isaac, 8 December 2026: "air tool
+     arms mouse straightaway") */
+  const airArmed = tool === "duct" || tool === "airflow" || airComp != null;
   /* the Air screen asked for a grille: the bar comes up on Grille */
   const armedFor = useRef(airArm ?? 0);
   useEffect(() => {
@@ -4914,7 +5065,7 @@ function DesignPanel({
                   className={`ds-tool${airOn ? " on" : ""}`}
                   aria-label="Air"
                   disabled={!activeSystemId}
-                  onClick={() => (airOn ? onTool("select") : armAir(air))}
+                  onClick={() => onTool(airOn ? "select" : "component")}
                 >
                   <Icon name="wind" size={15} />
                   Air
@@ -5027,6 +5178,7 @@ function DesignPanel({
             placingKw={placingKw}
             roomFits={roomFits}
             onPlaced={onPlaced}
+            onCutZone={onCutZone}
             component={airComp}
             onComponentPlaced={onComponentPlaced}
             iduSpec={iduSpec}
@@ -5078,7 +5230,7 @@ function DesignPanel({
             while a tool with options is armed (Step 2: the plenum variant) */}
         {airOn &&
           airSlot &&
-          createPortal(<AirScreen air={air} onAir={armAir} back={airBack ?? "Systems"} onBack={() => onTool("select")} />, airSlot)}
+          createPortal(<AirScreen air={air} armed={airArmed} onAir={armAir} back={airBack ?? "Systems"} onBack={() => onTool("select")} />, airSlot)}
         {!next && tool === "component" && airComp?.kind === "grille" && (
           <GrilleHud
             stream={airComp.stream}

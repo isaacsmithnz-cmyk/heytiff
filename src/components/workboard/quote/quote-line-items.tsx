@@ -20,6 +20,7 @@ import { Tooltip } from "@/components/parts/tooltip";
 import { Icon } from "@/components/shell/icon";
 import { Globe } from "./tiff-panel";
 import { CompareCard } from "./compare-card";
+import { UnitSpecs } from "./unit-specs";
 import { Typed } from "./typed";
 import type { LinesView } from "./quote-lines-face";
 import type { LineStand } from "@/lib/quotes/design-units";
@@ -396,6 +397,8 @@ export function QuoteLineItems({
   }
   /* the unit line whose compare is open (compare-card.tsx) */
   const [comparing, setComparing] = useState<string | null>(null);
+  /* the unit line whose specs are open under it (bug 103) */
+  const [specsOf, setSpecsOf] = useState<string | null>(null);
   /* each group's rows carry an id its band's button names */
   const uid = useId();
 
@@ -845,6 +848,11 @@ export function QuoteLineItems({
                                           Compare
                                         </button>
                                       )}
+                                      {l.kind === "unit" && view?.cards && l.id in view.cards && (
+                                        <button type="button" className="ql-cmpbtn" aria-expanded={specsOf === l.id} onClick={() => setSpecsOf(specsOf === l.id ? null : l.id)}>
+                                          {specsOf === l.id ? "Hide specs" : "Specs"}
+                                        </button>
+                                      )}
                                     </span>
                                   )}
                                   {fitOf.get(l.id)?.state === "misfit" && <span className="ql-misfit">{fitOf.get(l.id)!.why}</span>}
@@ -924,6 +932,13 @@ export function QuoteLineItems({
                                 </span>
                               </td>
                             </tr>,
+                            specsOf === l.id && view?.cards ? (
+                              <tr key={`${l.id}-specs`} className="ql-sp">
+                                <td colSpan={6}>
+                                  <UnitSpecs card={view.cards[l.id] ?? null} />
+                                </td>
+                              </tr>
+                            ) : null,
                             l.visit ? <LabourTasks key={`${l.id}-tasks`} line={l} visit={l.visit} busy={busy} onChange={(visit) => change(l, { visit })} /> : null,
                             swapping === l.id ? (
                               <tr key={`${l.id}-pick`} className="ql-pickrow">

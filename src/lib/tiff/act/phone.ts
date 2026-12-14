@@ -34,7 +34,7 @@ export function actHistoryOf(raw: unknown): ActHistoryTurn[] {
     .filter((t): t is Record<string, unknown> => !!t && typeof t === "object")
     .map((t) => {
       const who = t.who === "tiff" ? ("tiff" as const) : ("you" as const);
-      const cards = who === "tiff" && Array.isArray(t.cards) ? t.cards.slice(0, 8).map(cardFrom).filter((c): c is Card => !!c) : [];
+      const cards = who === "tiff" && Array.isArray(t.cards) ? t.cards.slice(0, 8).map((c) => cardFrom(c)).filter((c): c is Card => !!c) : [];
       const p = who === "tiff" && t.pick && typeof t.pick === "object" ? (t.pick as Record<string, unknown>) : null;
       const pick: Pick | null =
         p && Array.isArray(p.options)

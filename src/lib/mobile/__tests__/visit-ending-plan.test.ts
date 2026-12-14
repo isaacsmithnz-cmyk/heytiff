@@ -2,7 +2,7 @@
    https://claude.ai/artifact/ESTib5qakLMfgTXmUW9vCy, 11 November 2026), from
    the real jobs it was drawn on. */
 
-import { endingOf, endingWords, keptFromBefore, quoteMove, withEnding } from "../visit-ending-plan";
+import { endingOf, endingWords, keptFromBefore, quoteMove, quoteSentWords, withEnding } from "../visit-ending-plan";
 
 test("each answer in the words the office reads first", () => {
   expect(endingWords(endingOf({ answer: "finished" })!)).toBe("Finished");
@@ -77,5 +77,30 @@ describe("what an edit does to the quote job", () => {
   it("keeps the told-ServiceM8 mark only while the quote stays off", () => {
     expect(keptFromBefore({ quoteDropped: "noted" }, plain)).toEqual({ quoteDropped: "noted" });
     expect(keptFromBefore({ quoteDropped: "noted" }, quote("x"))).toEqual({});
+  });
+});
+
+/* Bug 185 (Isaac, 11 December 2026, wrapping up a quote visit minutes after sending its quote: "I've already sent the
+   quote off"): Quote needed first shows when it went, and the note says so. */
+describe("the quote already sent", () => {
+  test("the row says the day as today has it; the note only the time on the day wrapped up", () => {
+    expect(quoteSentWords("2026-12-11 08:55:30", "2026-12-11", "2026-12-11")).toEqual({ title: "Today, 8:55 am", line: "8:55 am", sameDay: true });
+    expect(quoteSentWords("2026-12-11 14:05:00", "2026-12-11", "2026-12-12")).toEqual({ title: "Yesterday, 2:05 pm", line: "2:05 pm", sameDay: true });
+    expect(quoteSentWords("2026-12-03 12:00:00", "2026-12-11", "2026-12-11")).toEqual({ title: "Thursday 3 Dec, 12:00 pm", line: "3 Dec, 12:00 pm", sameDay: false });
+  });
+
+  test("a stamp that isn't one says nothing", () => {
+    expect(quoteSentWords("", "2026-12-11", "2026-12-11")).toBeNull();
+    expect(quoteSentWords("2026-12-11 25:00:00", "2026-12-11", "2026-12-11")).toBeNull();
+  });
+
+  test("the answer keeps when it went, and the note's first line says it", () => {
+    const e = endingOf({ answer: "quote_first", detail: { quoteSent: "8:55 am" }, charge: { kind: "job" } });
+    expect(e?.detail).toEqual({ quoteSent: "8:55 am" });
+    expect(endingWords(e!)).toBe("Quote needed first, quote sent 8:55 am");
+  });
+
+  test("not sent yet, the line is as it was", () => {
+    expect(endingWords(endingOf({ answer: "quote_first", detail: { quoteWords: "Swap the pump", quoteWho: "Sam" }, charge: { kind: "job" } })!)).toBe("Quote needed first: Swap the pump, Sam to quote");
   });
 });

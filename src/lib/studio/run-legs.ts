@@ -108,3 +108,22 @@ export const ductJunctions = (runs: readonly RunLike[]): DuctJunction[] => ductM
 
 /** a free end on its own: the circle another duct is dropped on */
 export const ductFreeEnds = (runs: readonly RunLike[]): DuctJunction[] => ductMeets(runs).filter((j) => j.ends.length === 1);
+
+/* A FITTING PICKED UP (bug 156, Luke: "Ability to drag BTO fittings"). A
+   fitting is only where the ends are, so moving one moves those ends: every
+   duct on it has the dot at that end put where the fitting goes, and the rest
+   of the duct stays where it was drawn. The dots keep their count, so a flex
+   duct's straight legs keep their indexes. Each run's dots as they will be. */
+export function movedJunctionEnds(runs: readonly RunLike[], j: DuctJunction, to: Point): Map<string, Point[]> {
+  const out = new Map<string, Point[]>();
+  for (const end of j.ends) {
+    if (!end.runId || !end.fromEnd) continue;
+    const run = runs.find((r) => r.id === end.runId);
+    const pts = out.get(end.runId) ?? run?.geometry.points;
+    if (!pts || pts.length < 2) continue;
+    const next = [...pts];
+    next[end.fromEnd === "start" ? 0 : next.length - 1] = { ...to };
+    out.set(end.runId, next);
+  }
+  return out;
+}

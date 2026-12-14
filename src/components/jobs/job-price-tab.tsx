@@ -545,7 +545,7 @@ function QuotePreview({
                 client={detail?.clientName ?? null}
                 site={address}
                 jobNumber={detail?.jobNumber ?? null}
-                preparedBy={view.names[view.me ?? ""] ?? null}
+                preparedBy={view.preparedBy ?? null}
                 photos={photos && photos.map((m) => ({ id: m.remoteId, url: m.url }))}
                 busy
                 readOnly

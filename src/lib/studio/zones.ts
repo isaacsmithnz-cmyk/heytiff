@@ -21,7 +21,7 @@
    moveZone) live in builder.ts, beside the other allocation writes. */
 
 import { newId, type DesignDocument, type DesignObject, type DesignSystem } from "./document";
-import type { DataPack, IndoorUnit } from "./packs/schema";
+import type { DataPack, FormFactor, IndoorUnit } from "./packs/schema";
 import { allocationsOf, hasAllocations, roomsServed, type Allocation } from "./allocations";
 import { nextSystemColour } from "./modules";
 import { allVrfOnly, joinsVrf } from "./vrf";
@@ -117,17 +117,55 @@ export const toggleZone = (doc: DesignDocument, systemId: string, zoneId: string
     ? unclaimZone(doc, systemId, zoneId)
     : claimZone(doc, systemId, zoneId);
 
+/** What a new system takes from the one built before it (Isaac, the 3570
+    walk of 10 December 2026: C was Mitsubishi Electric, VRF, ducted heads,
+    and Add system opened System 2 on no brand, then Multi and Wall-mounted,
+    three things set again on each of three systems). The last system with a
+    brand gives its brand, its kind when that is more than a split (a split
+    is what one zone makes anyway, so carrying it would only stop two zones
+    reading as a multi), and its head type: its first head's, else the one
+    it was started with. Each is still its own menu to change. */
+export interface SystemStart {
+  brand: string;
+  family?: SystemFamily;
+  headType?: FormFactor;
+}
+
+export function startLikeLast(
+  doc: DesignDocument,
+  headFormOf: (brand: string, model: string) => FormFactor | null
+): SystemStart {
+  const last = [...doc.systems].reverse().find((s) => s.brand);
+  if (!last) return { brand: "" };
+  const family = familyOf(last);
+  const given = last.settings.headType;
+  const head = hasAllocations(last) ? allocationsOf(last).find((a) => a.role === "idu" && a.model) : undefined;
+  const headType =
+    (head?.model ? headFormOf(last.brand, head.model) : null) ??
+    (typeof given === "string" && given ? (given as FormFactor) : undefined);
+  return {
+    brand: last.brand,
+    ...(family !== "split" ? { family } : {}),
+    ...(headType ? { headType } : {}),
+  };
+}
+
 /** a system with no zones and no units, ready to be given zones. The type is
     a placeholder until the units say what it is (systemTypeFor). Its brand
     is the one the person chose for it, and empty until they choose one:
-    never a brand nobody picked (Isaac, 20 November 2026). */
+    never a brand nobody picked (Isaac, 20 November 2026). Given a start
+    (startLikeLast), it is built as the last one was. */
 export function newSystem(
   doc: DesignDocument,
   packVersion: string,
-  brand = "",
-  /** the floor whose lived-in zones on no system it starts with switched on */
+  brand: string | SystemStart = "",
+  /** the floor whose lived-in zones on no system it starts with switched
+      on. Only a design's first system starts so: after it, a new system
+      starts with nothing on, as on a house drawn a system a floor they were
+      as often the wrong ones, switched off one by one (the 3570 walk) */
   livedOnFloor?: string
 ): { doc: DesignDocument; systemId: string } {
+  const start: SystemStart = typeof brand === "string" ? { brand } : brand;
   const id = newId("sys");
   let names = 0;
   for (const s of doc.systems) {
@@ -136,18 +174,25 @@ export function newSystem(
   }
   const sys: DesignSystem = {
     id,
-    type: "split",
-    brand,
+    type: start.family === "vrf" ? "vrf" : start.family === "ducted" ? "ducted" : start.family === "multi" ? "multi-split" : "split",
+    brand: start.brand,
     colour: nextSystemColour(doc.systems),
     name: `System ${Math.max(names, doc.systems.length) + 1}`,
-    settings: { zoneIds: [], roomIds: [] },
+    settings: {
+      zoneIds: [],
+      roomIds: [],
+      ...(start.family ? { family: start.family } : {}),
+      ...(start.headType ? { headType: start.headType } : {}),
+    },
   };
   const made: DesignDocument = {
     ...doc,
     systems: [...doc.systems, sys],
-    packPins: brand ? { ...doc.packPins, [brand]: doc.packPins[brand] ?? packVersion } : doc.packPins,
+    packPins: start.brand
+      ? { ...doc.packPins, [start.brand]: doc.packPins[start.brand] ?? packVersion }
+      : doc.packPins,
   };
-  const lived = livedOnFloor ? livedInZones(doc, livedOnFloor) : [];
+  const lived = livedOnFloor && doc.systems.length === 0 ? livedInZones(doc, livedOnFloor) : [];
   return { doc: lived.length ? withZones(made, id, lived) : made, systemId: id };
 }
 

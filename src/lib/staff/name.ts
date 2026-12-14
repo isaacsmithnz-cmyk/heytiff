@@ -39,6 +39,14 @@ export function displayNameOf(row: NameParts, fallback = "Unnamed"): string {
   return str(row.preferred_name) || fullNameOf(row) || fallback;
 }
 
+/** What a CUSTOMER reads: the person's own name, never their nickname. A
+    proposal's "Prepared by" is signed off to a client, and a nickname there
+    isn't professional (Isaac, 10 December 2026, quote 3671). The nickname
+    stands in only when no name is on the card at all. */
+export function formalNameOf(row: NameParts, fallback = "Unnamed"): string {
+  return fullNameOf(row) || str(row.preferred_name) || fallback;
+}
+
 /* First name for a greeting. A preferred name IS the first name when it's set
    — that's the point of it. Falls back to the stored full name's first token
    for rows that predate the split. */

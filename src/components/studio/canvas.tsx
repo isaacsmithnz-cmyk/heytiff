@@ -110,7 +110,7 @@ import {
 } from "@/lib/studio/duct-draw";
 import { DUCT_LABEL_STYLE, ductLabel, ductWidth, plenumInkOf, riserMark } from "@/lib/studio/duct-size";
 import { ductLinesOn, fittingKey, fittingLabelIn, fittingName, linePathD } from "@/lib/studio/duct-fitting";
-import { ductFreeEnds, ductJunctions, isCurvedRun, legsProp, legsWithoutDot, nextDot, runLengthUnits, straightLegsOf, type StraightLegs } from "@/lib/studio/run-legs";
+import { ductFreeEnds, ductJunctions, isCurvedRun, legsProp, legsWithoutDot, movedJunctionEnds, nextDot, runLengthUnits, straightLegsOf, type DuctJunction, type StraightLegs } from "@/lib/studio/run-legs";
 import { GRILLE_SIZES, grille, grilleSize, grilleSplit, grilleStream, halfOf, hitGrille, isGrille, pulledGrille, splitSideOff, type Grille, type GrilleMount, type GrilleSize, type GrilleStyle } from "@/lib/studio/grilles";
 import { device, deviceHalf, deviceLetter, isDevice, type Device, type DeviceKind } from "@/lib/studio/devices";
 
@@ -153,6 +153,7 @@ import { SimOverlay } from "./sim-overlay";
 import { useStudioFlow } from "./flow";
 import { CALLOUT_FONT_REF, canvasUnit, sheetUnitOf } from "@/lib/studio/figure-bounds";
 import { insertCorner, removeCorner, shapeAfterEdit, wallsAfterInsert, wallsAfterRemove } from "@/lib/studio/room-edit";
+import { partsOf } from "@/lib/studio/zone-parts";
 import type { Suggestion } from "@/lib/studio/rooms-from-reading";
 import {
   areaUnitsToM2,
@@ -247,6 +248,7 @@ export type CanvasTool =
   | "set-north" // place/rotate the true-north arrow
   | "crop" // trim a plan sheet's visible region
   | "split" // keep an area on this floor, give the rest of the page to a new floor
+  | "cut-zone" // Split zone: a line drawn across a zone makes it two
   | "erase"
   | "arrange"
   | "place" // place a unit (armed from the system panel with a model)
@@ -807,6 +809,9 @@ type Drag =
   /* `free`: a joint or riser dragged off its pipe's line stops sliding along
      it for the rest of the drag (joints.ts slideOnRun) */
   | { kind: "point"; id: string; startWorld: Point; orig: Point; free?: boolean }
+  /** a fitting picked up: a click until it travels past the slop, then the
+      ends on it follow the pointer; `to` is where it is now */
+  | { kind: "fitting"; j: DuctJunction; startScreen: Point; startWorld: Point; to?: Point }
   | { kind: "crop"; sheetId: string; start: Point }
   | { kind: "split"; sheetId: string; start: Point }
   | { kind: "north-move"; startWorld: Point; orig: { x: number; y: number } }
@@ -818,6 +823,8 @@ type Drag =
   /** the tape measure: a reading, not an object — it lives only for the
       length of the drag and is never written to the document */
   | { kind: "tape"; from: Point }
+  /** Split zone's line, pulled across the zone */
+  | { kind: "cut"; from: Point }
   /** pulling an airflow mark out the way the air goes */
   | { kind: "airflow"; start: Point }
   | { kind: "grille-pull"; start: Point }
@@ -885,6 +892,7 @@ export function StudioCanvas({
   planImages,
   sharedRefs,
   onSplitFloor,
+  onCutZone,
   activeSystemId = null,
   placing = null,
   placingKw = null,
@@ -944,6 +952,9 @@ export function StudioCanvas({
     other: SheetRegion,
     place: "above" | "below"
   ) => void;
+  /** Split zone: the line drawn across the zone, from wall to wall; what
+      it returns, when the line doesn't cut it, is said on the plan */
+  onCutZone?: (a: Point, b: Point) => string | null;
   /** which render layers are visible (transient view state) */
   layers?: LayerFlags;
   /** desaturate + brighten the plan raster for overlay readability */
@@ -1046,6 +1057,8 @@ export function StudioCanvas({
      plan itself. Hit-tested from the same footprint the click uses, so what
      names itself is exactly what would select. */
   const [hoverUnitId, setHoverUnitId] = useState<string | null>(null);
+  /* a fitting under the resting pointer in Select: the hand says it can be picked up */
+  const [hoverFitting, setHoverFitting] = useState(false);
   /* live geometry override while dragging, committed on pointer-up so the
      autosave/history pipeline sees one mutation per gesture */
   const [liveGeom, setLiveGeom] = useState<{
@@ -1096,6 +1109,8 @@ export function StudioCanvas({
   /* where the pull really is: the plan can be a frame behind the pointer */
   const grillePullAt = useRef<Point | null>(null);
   const [tape, setTape] = useState<{ a: Point; b: Point } | null>(null);
+  /* Split zone's line while it is pulled across */
+  const [cutLine, setCutLine] = useState<{ a: Point; b: Point } | null>(null);
   /* live crop rectangle while dragging a crop (or a split) over a sheet */
   const [liveCrop, setLiveCrop] = useState<{ sheetId: string; a: Point; b: Point } | null>(null);
   /* a freeform area being drawn: clicked corners (world units), and the tool
@@ -1399,6 +1414,7 @@ export function StudioCanvas({
     notePin !== null ||
     calib.a !== undefined ||
     tape !== null ||
+    cutLine !== null ||
     liveCrop !== null ||
     draftShape !== null ||
     splitPending !== null;
@@ -2273,6 +2289,7 @@ export function StudioCanvas({
         setDraftPipe([]);
         pipeStartAttach.current = null;
         setTape(null);
+        setCutLine(null);
         // discard an in-progress wall-marking (a fresh draft makes no room)
         setWallSelect(null);
         // a cloud with nowhere to point is dropped, not stranded
@@ -2646,6 +2663,22 @@ export function StudioCanvas({
       }
       return null;
     };
+
+  /** the fitting under the pointer: within its biggest duct's half width of
+      where the ends meet, never less than the edge a duct is grabbed by */
+  const hitFitting = (w: Point): DuctJunction | null => {
+    let best: DuctJunction | null = null;
+    let bestD = Infinity;
+    for (const j of ductJunctions(runs)) {
+      const d = dist(j.at, w);
+      const r = Math.max(ductWidth(j.diasMm[0], floor.scaleMmPerUnit ?? 10, 1 / vp.zoom) / 2, HIT_EDGE_PX / vp.zoom);
+      if (d <= r && d < bestD) {
+        best = j;
+        bestD = d;
+      }
+    }
+    return best;
+  };
 
   /* ── notes (the markup layer) ────────────────────────────────────────────
      Every measurement of a note — where its words sit, what you can click,
@@ -3424,6 +3457,14 @@ export function StudioCanvas({
           break;
         }
         const sys = hitSystemObject(w);
+        /* a fitting is picked up where its ducts meet (bug 156): pressed, it
+           selects the duct as before; dragged, the ends on it go with it */
+        const fit = !sys || sys.kind === "pipe-run" ? hitFitting(w) : null;
+        if (fit) {
+          onSelect(sys?.id ?? fit.ends[0].runId ?? null);
+          setDrag({ kind: "fitting", j: fit, startScreen: { x: e.clientX, y: e.clientY }, startWorld: w });
+          break;
+        }
         if (sys) {
           onSelect(sys.id);
           // plenums are anchored (their position derives from the AHU) and
@@ -3483,6 +3524,11 @@ export function StudioCanvas({
         break;
       }
       case "component": {
+        // Air open with nothing picked yet: a click puts nothing down, a drag pans (bug 158)
+        if (!component) {
+          tap(() => {});
+          break;
+        }
         // a sensor or a controller goes where it is clicked, and stays armed
         if (component?.kind === "zone-sensor" || component?.kind === "wall-controller") {
           const kind: DeviceKind = component.kind;
@@ -3706,6 +3752,12 @@ export function StudioCanvas({
         setTape({ a: w, b: w });
         break;
       }
+      /* Split zone: pressed on one side, pulled across, let go on the other */
+      case "cut-zone": {
+        setDrag({ kind: "cut", from: w });
+        setCutLine({ a: w, b: w });
+        break;
+      }
       case "arrange": {
         // topmost sheet under the cursor starts a placement drag
         for (let i = floor.plans.length - 1; i >= 0; i--) {
@@ -3738,6 +3790,7 @@ export function StudioCanvas({
        work in hand — and during sim that corner is the sim's own readout. */
     const hit = drag || tool !== "select" || sim ? null : hitSystemObject(w);
     setHoverUnitId(hit?.kind === "unit" ? hit.id : null);
+    setHoverFitting(!drag && tool === "select" && !sim && (!hit || hit.kind === "pipe-run") && hitFitting(w) != null);
     if (!drag) return;
     switch (drag.kind) {
       case "pan": {
@@ -3902,6 +3955,13 @@ export function StudioCanvas({
           y: drag.orig.y + (w.y - drag.startWorld.y),
         });
         break;
+      case "fitting": {
+        if (!drag.to && Math.abs(e.clientX - drag.startScreen.x) <= TAP_SLOP_PX && Math.abs(e.clientY - drag.startScreen.y) <= TAP_SLOP_PX) break;
+        const to = { x: drag.j.at.x + (w.x - drag.startWorld.x), y: drag.j.at.y + (w.y - drag.startWorld.y) };
+        setDrag({ ...drag, to });
+        setLiveSlide(movedJunctionEnds(runs, drag.j, to));
+        break;
+      }
       case "point": {
         const want = {
           x: drag.orig.x + (w.x - drag.startWorld.x),
@@ -3968,6 +4028,11 @@ export function StudioCanvas({
         grillePullAt.current = w;
         setGrillePull({ a: drag.start, b: w });
         break;
+      case "cut": {
+        /* square to the plan with Shift, as the tape */
+        setCutLine({ a: drag.from, b: e.shiftKey ? orthoSnap(drag.from, w) : w });
+        break;
+      }
       case "tape": {
         // Shift holds the tape square to the plan, like the pipe tool
         setTape({ a: drag.from, b: e.shiftKey ? orthoSnap(drag.from, w) : w });
@@ -4026,6 +4091,17 @@ export function StudioCanvas({
           supplyMm: c.supplyMm ? halfOf(put.size.wMm) : null,
         });
         onMutate((d) => ({ ...d, objects: [...d.objects, g] }));
+      }
+      return;
+    }
+    /* Split zone's line let go: the zone is cut, or the plan says why not */
+    if (drag.kind === "cut") {
+      const line = cutLine;
+      setCutLine(null);
+      setDrag(null);
+      if (line && dist(worldToScreen(line.a, vp), worldToScreen(line.b, vp)) > 8) {
+        const why = onCutZone?.(line.a, line.b) ?? null;
+        if (why) setRefusal(why);
       }
       return;
     }
@@ -4236,6 +4312,27 @@ export function StudioCanvas({
         }));
       }
       setLiveCallout(null);
+    }
+    /* a fitting let go: its ends written where it went, one undo step */
+    if (drag.kind === "fitting") {
+      const { j, to } = drag;
+      if (to) {
+        onMutate((d) => {
+          const moved = movedJunctionEnds(
+            d.objects.filter((o): o is DesignObject & { geometry: { kind: "polyline"; points: Point[] } } => o.geometry.kind === "polyline"),
+            j,
+            to
+          );
+          return {
+            ...d,
+            objects: d.objects.map((o) => {
+              const pts = moved.get(o.id);
+              return pts && o.geometry.kind === "polyline" ? { ...o, geometry: { ...o.geometry, points: pts } } : o;
+            }),
+          };
+        });
+      }
+      setLiveSlide(null);
     }
     if (drag.kind === "point" && livePoint && liveSlide) {
       /* slid along its pipe: the same slide on the document, then its
@@ -4968,10 +5065,14 @@ export function StudioCanvas({
   };
 
   const cursorClass =
-    drag?.kind === "pan"
+    drag?.kind === "pan" || (drag?.kind === "fitting" && drag.to)
       ? "ds-cur-grabbing"
       : tool === "select"
-        ? ""
+        ? hoverFitting || drag?.kind === "fitting"
+          ? "ds-cur-grab"
+          : ""
+        : tool === "component" && !component
+          ? ""
         : tool === "erase"
           ? "ds-cur-erase"
           : tool === "set-north"
@@ -5007,6 +5108,8 @@ export function StudioCanvas({
         }
       : tool === "measure"
         ? { icon: "ruler", text: "Drag across anything to measure it — nothing is saved" }
+      : tool === "cut-zone"
+        ? { icon: "minus", text: "Drag a line across the zone from wall to wall, or Esc to cancel" }
       /* the zone tools say their piece HERE — this and the crosshair are the
          canvas's whole half of the conversation, so Esc has to be named */
       : tool === "room-rect"
@@ -5106,8 +5209,16 @@ export function StudioCanvas({
           touches.current.delete(e.pointerId);
           if (drag?.kind === "duct-stroke") ductStrokeDropped(drag);
           if (drag?.kind === "duct-stroke" || drag?.kind === "two-finger") setDrag(null);
+          /* a fitting taken away mid-drag goes back where it was */
+          if (drag?.kind === "fitting") {
+            setLiveSlide(null);
+            setDrag(null);
+          }
         }}
-        onPointerLeave={() => setHoverUnitId(null)}
+        onPointerLeave={() => {
+          setHoverUnitId(null);
+          setHoverFitting(false);
+        }}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
         onDragOver={onDragOver}
@@ -5305,7 +5416,13 @@ export function StudioCanvas({
           {/* rooms */}
           {rooms.map((r) => {
             const pts = roomPoints(r);
-            const c = polygonCentroid(pts);
+            /* a zone joined from rooms that don't meet: filled as one, each
+               room's walls drawn, the way across between them not */
+            const parts = r.geometry.kind === "polygon" && Array.isArray(r.props.parts) ? partsOf(r) : null;
+            const apart = parts && parts.length > 1 ? parts : null;
+            const c = polygonCentroid(
+              apart ? apart.reduce((big, q) => (polygonArea(q) > polygonArea(big) ? q : big)) : pts
+            );
             const areaU = polygonArea(pts);
             const selected = r.id === selectedId;
             // the room being sized reads as loose (dashed) until it's saved
@@ -5346,7 +5463,14 @@ export function StudioCanvas({
                 }${owners.length ? " zoned" : ""}${picked?.includes(r.id) ? " picked" : ""}`}
                 style={zoneStyle}
               >
-                <polygon points={pts.map((p) => `${p.x},${p.y}`).join(" ")} />
+                <polygon points={pts.map((p) => `${p.x},${p.y}`).join(" ")} style={apart ? { strokeOpacity: 0 } : undefined} />
+                {apart?.map((q, i) => (
+                  <polygon
+                    key={i}
+                    points={q.map((p) => `${p.x},${p.y}`).join(" ")}
+                    style={{ fill: "none", pointerEvents: "none" }}
+                  />
+                ))}
                 {/* the label's tab: the tool hint's grey, OVER the room's wash
                     (under it, the wash tinted it the room's colour and it was
                     lost — Isaac, "where is the grey background"), then the
@@ -5355,11 +5479,14 @@ export function StudioCanvas({
                 {tab && (
                   <>
                     <path className="ds-room-tab" d={tabPath(tab, tabPx)} />
-                    <polygon
-                      className="ds-room-wall"
-                      points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
-                      style={{ fill: "none", pointerEvents: "none" }}
-                    />
+                    {(apart ?? [pts]).map((q, i) => (
+                      <polygon
+                        key={i}
+                        className="ds-room-wall"
+                        points={q.map((p) => `${p.x},${p.y}`).join(" ")}
+                        style={{ fill: "none", pointerEvents: "none" }}
+                      />
+                    ))}
                     <path className="ds-room-tab-edge" d={tabPath(tab, tabPx, true)} />
                   </>
                 )}
@@ -6416,6 +6543,11 @@ export function StudioCanvas({
           {/* tape measure — a reading in flight. Dashed and its own colour so
               it can't be mistaken for a pipe run or a calibration line, and
               gone the moment the pointer comes up. */}
+          {cutLine && (
+            <g className="ds-tape" data-testid="cut-line">
+              <line x1={cutLine.a.x} y1={cutLine.a.y} x2={cutLine.b.x} y2={cutLine.b.y} />
+            </g>
+          )}
           {tape && mm && (
             <g className="ds-tape" data-testid="tape-measure">
               <line x1={tape.a.x} y1={tape.a.y} x2={tape.b.x} y2={tape.b.y} />

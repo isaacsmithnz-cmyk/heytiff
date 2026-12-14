@@ -89,10 +89,11 @@ function offendersIn(file: string): string[] {
 }
 
 describe("the JSX entity-spacing trap", () => {
-  /* The behaviour itself, pinned. If a future Next/SWC upgrade fixes the
-     transform, THIS is the test that fails — and the scan below, plus the
-     hand-written `{" "}` at the call sites, can all be retired together. */
-  it("eats the leading space when the block wraps AND carries an entity", () => {
+  /* The behaviour itself, pinned. Next 16.5.1's SWC fixed the transform
+     (December 2026): the wrapped block with an entity now keeps its space,
+     and this pin was flipped. The scan below stays for now; it costs
+     nothing, and the hand-written `{" "}` at the call sites are harmless. */
+  it("keeps the leading space when the block wraps AND carries an entity (fixed in Next 16.5.1)", () => {
     const n = "$412.90";
     const render = (el: React.ReactElement) =>
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -109,7 +110,7 @@ describe("the JSX entity-spacing trap", () => {
         </p>,
       ),
     ).toContain("$412.90 of this");
-    // BROKEN: wraps and carries an entity
+    // was BROKEN before Next 16.5.1 ("$412.90of this"): wraps and carries an entity
     expect(
       render(
         <p>
@@ -117,7 +118,7 @@ describe("the JSX entity-spacing trap", () => {
           approved yet. The business hasn&rsquo;t taken it.
         </p>,
       ),
-    ).toContain("$412.90of this");
+    ).toContain("$412.90 of this");
     // fixed by making the space explicit
     expect(
       render(

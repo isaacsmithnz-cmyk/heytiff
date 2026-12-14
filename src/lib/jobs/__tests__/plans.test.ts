@@ -134,6 +134,35 @@ describe("which pages are floors, by their words", () => {
     /* the title block and the drawing's own label name the one floor twice */
     expect(guessPageByWords(words("GROUND FLOOR PLAN", "1:100", "GF PLAN", "A102"))).toEqual(ground);
   });
+
+  /* bug 182, 9 December 2026: a set whose sheets each print one legend (a
+     sewer's maintenance hole, a setout marker) read as no floor plan in its
+     6 pages, and its floors are general arrangement plans */
+  const LEGEND = ["NOTES LEGEND", "SETOUT MARKER", "SEWER MAINTENANCE", "HOLE", "EXPANSION JOINT", "FINISH FLOOR LEVEL"];
+  it("reads a general arrangement plan as the floor it names", () => {
+    expect(guessPageByWords(words("100 PLANS", "GROUND FLOOR GA PLAN", "PROJECT ADDRESS", ...LEGEND))).toEqual({ kind: "floor", name: "Ground floor", level: 0 });
+    expect(guessPageByWords(words("100 PLANS", "FIRST FLOOR GA PLAN", "PROJECT ADDRESS", "DOCUMENT DATE", ...LEGEND))).toEqual({ kind: "floor", name: "Level 1", level: 1 });
+    expect(guessPageByWords(words("LEVEL 2 GENERAL ARRANGEMENT PLAN"))).toEqual({ kind: "floor", name: "Level 2", level: 2 });
+    expect(guessPageByWords(words("GA PLAN - GROUND FLOOR"))).toEqual({ kind: "floor", name: "Ground floor", level: 0 });
+  });
+  it("takes a plan that isn't the rooms from its title, not from a legend on every sheet", () => {
+    const other = { kind: "other", name: "", level: null };
+    expect(guessPageByWords(words("ROOF PLAN", "BOX GUTTER", ...LEGEND))).toEqual({ kind: "roof", name: "", level: null });
+    expect(guessPageByWords(words("SITE PLAN", ...LEGEND))).toEqual({ kind: "site", name: "", level: null });
+    /* a page its words leave unsaid goes to the look */
+    expect(guessPageByWords(words("KITCHEN - PLAN", ...LEGEND))).toBeNull();
+    expect(guessPageByWords(words("STORMWATER MANAGEMENT PLAN"))).toEqual(other);
+    expect(guessPageByWords(words("SEDIMENT AND EROSION CONTROL PLAN"))).toEqual(other);
+    expect(guessPageByWords(words("PLAN - ELECTRICAL", "A501"))).toEqual(other);
+    /* details drawn off a floor are no floor */
+    expect(guessPageByWords(words("GF PLAN DETAILS", "PLAN DETAIL - FRONT DOOR"))).toEqual(other);
+    expect(guessPageByWords(words("L1 PLAN DETAILS"))).toEqual(other);
+  });
+  it("takes a roof plan from its title, not a level marked on an elevation or a note", () => {
+    expect(guessPageByWords(words("SHED ROOF PLAN RL 196410", "SHED ROOF PLAN RL 196410"))).toBeNull();
+    expect(guessPageByWords(words("STANDING SEAM ROOF", "REFER ROOF PLAN"))).toBeNull();
+    expect(guessPageByWords(words("ROOF PLAN", "1:100"))).toEqual({ kind: "roof", name: "", level: null });
+  });
 });
 
 describe("what the read came to", () => {

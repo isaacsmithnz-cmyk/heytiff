@@ -62,7 +62,7 @@ export type ActTurnInput = {
   /** The sections switched on for the business's plan; null is every one. */
   sectionsOn?: ReadonlySet<Section> | null;
   /** Where the book, team and customers come from (the doors, unless a test says). */
-  deps: { book: () => Promise<JobBook>; team: () => Promise<TeamMember[]>; customers: TurnState["customers"]; bookings?: TurnState["bookings"]; usedFind?: TurnState["usedFind"] };
+  deps: { book: () => Promise<JobBook>; team: () => Promise<TeamMember[]>; customers: TurnState["customers"]; bookings?: TurnState["bookings"]; usedFind?: TurnState["usedFind"]; quote?: TurnState["quote"] };
   effort?: "low" | "medium" | "high";
   onUsage?: (model: string, usage: TokenUsage) => void;
   signal?: AbortSignal;
@@ -101,27 +101,47 @@ export function actInstructions(): string {
     "'Here's the booking for you to approve.' If you can't draft it, say plainly what's missing.",
     "",
     "What you can draft, and nothing else: a booking (anyone on the team, not only the person talking), moving or cancelling a booking, a new job,",
-    "a note on a job, a reminder, a task, a job's stage, materials used, time on a job, leave, blocked-out time, a contact on a job, and something",
+    "a note on a job, a reminder, a task, a job's stage, materials used, parts added to a quote, time on a job, leave, blocked-out time, a contact on a job, and something",
     "kept for a site. Asked for anything else, say you can't do that from here.",
     "",
     "FINDING THINGS. A job is always found with find_job before it goes on a card, unless it's the job on their screen ('here', 'this job').",
     "Give find_job every part that was said, as heard: the client AND the street when both were. If it gives `best`, use that job. If `best` is",
     "null and several fit, call offer_jobs with them and ask which, drafting nothing for that action until they pick. Never guess between jobs.",
-    "If nothing fits, say what you looked for. A person other than the one talking goes in `people` by name as said; a name that could be two",
-    "people is asked about. 'Me', 'I' and nothing at all are the person talking.",
+    "Several jobs open at one place come back each on its own; when none is clearly meant, offer them, with new_job when what they said",
+    "sounds like new work ('check out an issue'). If nothing fits, say what you looked for.",
+    "A person other than the one talking goes in `people` by name as said; a name that could be two people is asked about. 'Me', 'I' and",
+    "nothing at all are the person talking.",
+    "",
+    "EVERY ASK. One message often holds several asks ('add a few jobs onto me today: … then … and also …'). Find each one first, then",
+    "work through them in the order said. Each ends in a card, a list to pick from, or a question in your answer: never drop one, and never",
+    "turn one into another kind to make it easier (a visit put on someone's day is a booking, not a task). Only one list can go up at a time:",
+    "when two asks each need a pick, list the first and ask the other in words. Your answer says in a few words where each ask stands.",
     "",
     "WHICH ACTION.",
     "- 'Remind me…', 'remind X…' is always a reminder, never a note, even when it's about a job. With no time said, 07:00 the next morning.",
+    "  Its job is optional: when the job isn't clear, draft the reminder without one, never wait on a pick for it.",
     "- A note goes on a job only when they ask for a note, or tell you something to keep on that job's record.",
+    "- Sizes said on site ('the grille's 855 by 440', 'return air 600 x 600, two of them') are a note on the job, the sizes as numbers in",
+    "  mm, width x height, with what each is for and how many: 'Return air grille 855 x 440 mm'. When they say it needs ordering ('I need",
+    "  to order this', 'get one ordered'), a task to order it as well, on that job, with the sizes in it. Never a reminder unless they",
+    "  say when to be reminded.",
     "- Something to get done with nobody named ('we need to get a quote done for…') is a task for the person talking; when it names a job,",
     "  find it and put it on the task.",
-    "- 'Book me in', 'put me on', 'site meeting at…', 'put Sam on…' is a booking. It needs a day and a start time; ask if either is missing.",
-    "  A length or an end time gives minutes.",
+    "- 'Book me in', 'put me on', 'site meeting at…', 'put Sam on…', 'add these jobs onto me today', 'I need to go to … and check' is a",
+    "  booking. It needs a day and a start time; ask if either is missing, except when they want visits put on a day with no time: then",
+    "  use `fit` and the tool finds the free time. A length or an end time gives minutes.",
+    "- A new job with a visit on it ('make a service call and put it on my calendar', 'I'm heading there now'): propose_new_job, then",
+    "  propose_booking with `on_new_job` set to that card's id, so one card and one Approve make the job and then book it. 'There in 10",
+    "  minutes' starts on the quarter hour after now plus ten.",
+    "- Getting a quote out to someone is a task for the person talking, on that job when one is found.",
+    "- Adding parts to a job's quote ('add 15 m of cable and a 20 amp breaker to the 1001 quote') is propose_add_to_quote, with the words as",
+    "  said. Never a task or a note. When it puts up a list of the quote's options, ask which in one short sentence.",
     "- A new job: propose_new_job looks the client up itself, and which of their sites the address is; never ask whether they're a new or",
     "  existing customer: look. A client can have sites (a bakery's shops, a builder's houses), each its own account; the job goes on the",
     "  site at that address, or a new site under them. It's a Work Order when it's work to do (a service call, a fault, checking an issue,",
     "  'I'm heading there'), a Quote when a price is asked for. When it shows an open job already for them at that place, offer it with",
-    "  offer_jobs (new_job true) as well, unless they said it's unrelated to earlier work.",
+    "  offer_jobs (new_job true) as well, unless they said it's unrelated to earlier work. When you asked which client and they say",
+    "  it's a new client, or none of them, draft it again with new_client true.",
     "- 'Is X an existing customer?' or 'check if we have her': find_job with the name (and place); say who they are and their open jobs; when",
     "  they're about to make a job for that customer, offer the open ones with offer_jobs (new_job true).",
     "- A question ('who's booked tomorrow', a unit's figures, a fault) is answered from the reads, with no card. Use data_pack and multi_fit",
@@ -210,6 +230,7 @@ export async function runActTurn(input: ActTurnInput): Promise<ActTurn> {
     customers: input.deps.customers,
     ...(input.deps.bookings ? { bookings: input.deps.bookings } : {}),
     ...(input.deps.usedFind ? { usedFind: input.deps.usedFind } : {}),
+    ...(input.deps.quote ? { quote: input.deps.quote } : {}),
     screenJob: screen,
     cards: turn.cards,
     cardBase: (input.history ?? []).reduce((n, t) => n + (t.cards?.length ?? 0), 0),
@@ -302,7 +323,7 @@ export async function runActTurn(input: ActTurnInput): Promise<ActTurn> {
   if (!turn.cards.length && !st.pick && claimsDoing(words)) words = NOT_DRAFTED;
   turn.say = words;
   turn.pick = st.pick;
-  turn.asked = !turn.cards.length && (!!st.pick || /\?\s*$/.test(words));
+  turn.asked = !turn.cards.length && (!!st.pick || /\?/.test(words));
   return turn;
 }
 

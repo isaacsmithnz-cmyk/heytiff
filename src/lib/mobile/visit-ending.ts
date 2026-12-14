@@ -5,7 +5,12 @@ import { writeJobNote } from "@/lib/workboard/job-note-write";
 import type { MobileCtx } from "@/lib/mobile/auth";
 import { headOfNote } from "./day-writeup";
 import { replaceWrapupNote, stretchNote } from "./wrapup-replace";
-import { endingWords, keptFromBefore, withEnding, type Ending } from "./visit-ending-plan";
+import { bookingZone } from "@/lib/integrations/sm8-booking-zone";
+import { localNow } from "@/lib/integrations/sm8-booking-plan";
+import { byHandOf } from "@/lib/quotes/lines-job";
+import { readLines } from "@/lib/quotes/lines-server";
+import { engineOf } from "@/lib/quotes/lines";
+import { endingWords, keptFromBefore, quoteSentWords, withEnding, type Ending, type QuoteSent } from "./visit-ending-plan";
 
 /* HOW A VISIT ENDED, READ AND SAID (visit-ending-plan says the words). One
    answer a job a day: the first wrap-up's stands, and the others see it and
@@ -24,6 +29,8 @@ export type EndingRead = {
   booked: { at: string; who: string[] } | null;
   /** how the job is charged, as the Charge row says it */
   charge: string;
+  /** the job's quote, gone to the client: when, who sent it, its options (bug 185); absent when it hasn't gone */
+  quote?: (QuoteSent & { who: string | null; options: number | null }) | null;
 };
 
 async function nameOf(orgId: string, staffId: string | null): Promise<string | null> {
@@ -49,6 +56,7 @@ export async function readEnding(orgId: string, job: string, day: string): Promi
       .limit(20),
     supabaseAdmin.from("sm8_jobs").select("status, quote_sent_stamp, total_invoice_amount").eq("org_id", orgId).in("uuid", either).limit(1),
   ]);
+  const quote = await quoteSentOf(orgId, job, day, ((facts ?? []) as { quote_sent_stamp: string | null }[])[0]?.quote_sent_stamp ?? null);
   const r = row as { answer: Ending["answer"]; detail: Ending["detail"]; charge: Ending["charge"]; said_by_staff: string | null; updated_at: string } | null;
   const said = r ? { answer: r.answer, detail: r.detail ?? {}, charge: r.charge ?? { kind: "job" }, by: await nameOf(orgId, r.said_by_staff), at: r.updated_at } : null;
 
@@ -64,7 +72,35 @@ export async function readEnding(orgId: string, job: string, day: string): Promi
   const f = ((facts ?? []) as { status: string | null; quote_sent_stamp: string | null; total_invoice_amount: string | number | null }[])[0];
   const total = Number(f?.total_invoice_amount ?? 0);
   const quoted = !!f?.quote_sent_stamp && f.status !== "Quote" && total > 0;
-  return { said, booked, charge: quoted ? `As quoted, ${money(total)}` : "With the job" };
+  return { said, booked, charge: quoted ? `As quoted, ${money(total)}` : "With the job", quote };
+}
+
+/** When the job's quote went to the client: HeyTiff's own sent mark (a trial send isn't one), else ServiceM8's
+    stamp; with who sent it and how many options, where HeyTiff wrote it. A read that fails says nothing. */
+async function quoteSentOf(orgId: string, job: string, day: string, sm8Stamp: string | null): Promise<EndingRead["quote"]> {
+  try {
+    const zone = (await bookingZone(orgId)).zone;
+    const now = localNow(zone, Date.now());
+    const today = now?.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+    const { data } = await supabaseAdmin.from("quote_drafts").select("engine, draft").eq("org_id", orgId).eq("sm8_job_uuid", job).maybeSingle();
+    const draft = data as { engine: unknown; draft: unknown } | null;
+    const sent = draft ? byHandOf(draft.draft).sent : null;
+    const mine = sent && !sent.trial && Number.isFinite(Date.parse(sent.at)) ? localNow(zone, Date.parse(sent.at)) : null;
+    const words = quoteSentWords(mine ?? sm8Stamp ?? "", day, today);
+    if (!words) return null;
+    let who: string | null = null;
+    let options: number | null = null;
+    if (mine && sent) {
+      const [staffId, lines] = await Promise.all([staffProfileIdFor(orgId, sent.by), engineOf(draft!.engine) === "lines" ? readLines(orgId, job) : Promise.resolve([])]);
+      who = await nameOf(orgId, staffId);
+      const count = new Set(lines.map((l) => l.optionIndex)).size;
+      options = count || null;
+    }
+    return { ...words, who, options };
+  } catch (err) {
+    console.error(`[mobile] couldn't read when ${job}'s quote went: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
 }
 
 /** The answer kept, and put into the first line of the stretch's note (`line`, the wrap-up's own first line).

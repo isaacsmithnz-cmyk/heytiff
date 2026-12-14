@@ -48,7 +48,8 @@ export type JobFacts = {
   workOrderOn: string | null;
   quoted: number | null;
 };
-export type OfficeRow = { list: ListName; jobUuid: string; day: string; title: string; sub: string; days: number; tone: "late" | "getting" | null };
+/** `sent`: a quote waiting, the day ServiceM8 says it went (web Home's Quotes waiting); absent while it's still to price. */
+export type OfficeRow = { list: ListName; jobUuid: string; day: string; title: string; sub: string; days: number; tone: "late" | "getting" | null; sent?: string };
 export type OfficeLists = { list: ListName; title: string; rows: OfficeRow[] }[];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -73,7 +74,7 @@ function quoteRow(q: JobFacts, since: string, words: string | undefined, make: (
   if (q.status === "Unsuccessful" || q.status === "Completed" || !q.active) return null;
   if (q.workOrderOn && q.workOrderOn >= since) return null;
   const sent = q.quoteSentOn && q.quoteSentOn >= since ? q.quoteSentOn : null;
-  if (sent) return make([q.quoted && q.quoted > 0 ? money(q.quoted) : null, `sent ${dayWord(sent)}`].filter(Boolean).join(", "), sent);
+  if (sent) return { ...make([q.quoted && q.quoted > 0 ? money(q.quoted) : null, `sent ${dayWord(sent)}`].filter(Boolean).join(", "), sent), sent };
   return make(["To price", words].filter(Boolean).join(", "));
 }
 

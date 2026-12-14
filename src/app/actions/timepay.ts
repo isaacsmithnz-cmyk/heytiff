@@ -305,6 +305,19 @@ export async function sendBackWeek(
    to waiting for you, as it was, while its person hasn't touched it. Only
    your own decision, only while it is still sent back. */
 export async function undoSendBack(staffProfileId: string, periodStart: string): Promise<TimepayResult> {
+  return undoReview(staffProfileId, periodStart, "sent_back");
+}
+
+/* UNDO an approval, from Home's toast (Isaac, 11 December 2026, "Build" to
+   https://claude.ai/artifact/15zHb2otVwSo133xSYmigE): a sheet that was sent
+   and waiting, approved a moment ago, goes back to waiting. Approving one
+   that was sent changes nothing but its state, so nothing else needs
+   taking back. Only your own approval, only while it is still approved. */
+export async function undoApproveWeek(staffProfileId: string, periodStart: string): Promise<TimepayResult> {
+  return undoReview(staffProfileId, periodStart, "approved");
+}
+
+async function undoReview(staffProfileId: string, periodStart: string, was: "sent_back" | "approved"): Promise<TimepayResult> {
   const ctx = await context();
   if (!ctx) return { ok: false, error: "Not signed in." };
   if (!(await can("approvals"))) return { ok: false, error: "You can't approve timesheets." };
@@ -315,7 +328,7 @@ export async function undoSendBack(staffProfileId: string, periodStart: string):
     .eq("staff_profile_id", staffProfileId)
     .eq("period_start", periodStart)
     .maybeSingle();
-  if (!row || row.status !== "sent_back" || (row.reviewed_by ?? null) !== (ctx.staffId ?? null))
+  if (!row || row.status !== was || (row.reviewed_by ?? null) !== (ctx.staffId ?? null))
     return { ok: false, error: "That sheet has moved on since, so it can't be taken back." };
   const { error } = await supabaseAdmin
     .from("timesheets")
@@ -323,7 +336,7 @@ export async function undoSendBack(staffProfileId: string, periodStart: string):
     .eq("org_id", ctx.orgId)
     .eq("staff_profile_id", staffProfileId)
     .eq("period_start", periodStart)
-    .eq("status", "sent_back");
+    .eq("status", was);
   if (error) return { ok: false, error: "Couldn't take that back." };
   refresh();
   return { ok: true };

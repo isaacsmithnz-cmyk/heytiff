@@ -63,6 +63,15 @@ describe("how names sound", () => {
     expect(nameAlike("Du Pont", "Samantha Du Pont")).toBeGreaterThanOrEqual(0.6);
     expect(nameAlike("Ben Du Pont", "Samantha Du Pont")).toBe(0);
   });
+  it("never takes a business said for a client kept by a first name it only sounds like (bug 186)", () => {
+    expect(nameAlike("Bill and Kath Early Learning", "William")).toBe(0);
+    expect(nameAlike("Bill and Kath Early Learning", "Katherine")).toBe(0);
+    expect(nameAlike("Bill and Kath Early Learning", "William Andrews")).toBe(0);
+    expect(nameAlike("Bill and Kath Early Learning", "Katherine Building")).toBe(0);
+    /* spelt the same it still counts, and a first name said short among fewer words left over */
+    expect(nameAlike("Sam Lorem", "Sam")).toBeGreaterThanOrEqual(0.6);
+    expect(nameAlike("Sam Du Pont Sampleton", "Samantha Du Pont")).toBeGreaterThanOrEqual(0.6);
+  });
 });
 
 describe("where a job is, as said", () => {
@@ -128,5 +137,25 @@ describe("findJobs", () => {
   it("says which customers the name is", () => {
     expect(findJobs(book, { client: "Sam Du Pont" }).customers[0]).toMatchObject({ uuid: "c-sam", openJobs: ["1005"] });
     expect(findJobs(book, { client: "Nobody Atall" }).customers).toEqual([]);
+  });
+  it("gives each open job at one place its own row, and takes none of them when none is clearly meant", () => {
+    /* FAKE DATA ONLY: a shop with a maintenance Work Order left open for years, another this year, and one made today */
+    const shop: JobBook = {
+      companies: [{ uuid: "c-shop", name: "Amet Salon", parentUuid: null }],
+      jobs: [
+        { uuid: "s1", number: "2001", address: "7 Tempor St\nSampleton NSW 2095", status: "Work Order", companyUuid: "c-shop", date: "2024-08-23 00:00:00", description: "Annual Maintenance - Bi Monthly" },
+        { uuid: "s2", number: "2002", address: "7 Tempor Street\nSampleton NSW 2095", status: "Work Order", companyUuid: "c-shop", date: "2026-02-20 00:00:00", description: "Annual maintenance service" },
+        { uuid: "s3", number: "2003", address: "7 Tempor Street\nSampleton NSW 2095", status: "Work Order", companyUuid: "c-shop", date: "2026-12-07 00:00:00", description: null },
+        { uuid: "s4", number: "2004", address: "Unit 1/7 Tempor St\nSampleton NSW 2095", status: "Completed", companyUuid: "c-shop", date: "2026-08-04 00:00:00", description: "AC not heating" },
+        { uuid: "s5", number: "2005", address: "7 Tempor St\nSampleton NSW 2095", status: "Completed", companyUuid: "c-shop", date: "2025-01-15 00:00:00", description: "Service" },
+      ],
+    };
+    const f = findJobs(shop, { place: "7 Tempor Street, Sampleton", work: "check out an issue" });
+    expect(f.best).toBeNull();
+    expect(f.jobs.filter((j) => j.open).map((j) => j.number).sort()).toEqual(["2001", "2002", "2003"]);
+    expect(f.jobs.flatMap((j) => j.alsoHere)).toContain("2005");
+    expect(f.jobs.find((j) => j.number === "2001")?.work).toBe("Annual Maintenance - Bi Monthly");
+    /* its number said, it's that one */
+    expect(findJobs(shop, { number: "2002", place: "7 Tempor St" }).best?.number).toBe("2002");
   });
 });

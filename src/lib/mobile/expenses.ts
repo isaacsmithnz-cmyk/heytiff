@@ -118,6 +118,8 @@ export type PhoneReceiptRead = {
   gst: number | null;
   litres: number | null;
   abn: string | null;
+  /** a fuel receipt's shop items, left off the fuel: said, never claimed (bug 187) */
+  notFuel?: { total: number; items: number } | null;
 };
 
 /** Tiff reads the photo into a draft for checking; fuel also through the fuel log's reader. A failed read is an empty draft. */
@@ -145,6 +147,14 @@ export async function readPhoneReceipt(ctx: MobileCtx, body: Record<string, unkn
     if (fuel?.ok) {
       draft.litres = fuel.litres;
       draft.abn = fuel.abn;
+      /* the fuel alone, when the receipt has the shop on it too: what was
+         paid for fuel and its GST, the rest said and left off (bug 187,
+         BP Mosman: $105.15 paid, $88.60 of it fuel) */
+      if (fuel.notFuel && fuel.cost !== null) {
+        draft.total = fuel.cost;
+        draft.gst = fuel.gst;
+        draft.notFuel = fuel.notFuel;
+      }
     }
   }
   return { ok: true, value: draft };

@@ -68,9 +68,10 @@ jest.mock("@/app/actions/expense-ai", () => ({
 jest.mock("@/app/actions/fleet-ai", () => ({
   readFuelReceipt: async () => {
     asked.push("read fuel");
-    return { ok: true, litres: 62.4, cost: 121.5, station: "Ampol Exampleria", date: "2026-10-27", gst: 11.05, abn: "40004201307" };
+    return { ok: true, litres: 62.4, cost: 121.5, station: "Ampol Exampleria", date: "2026-10-27", gst: 11.05, abn: "40004201307", ...fuelExtra };
   },
 }));
+let fuelExtra: Record<string, unknown> = {};
 jest.mock("@/app/actions/expenses", () => ({
   submitClaim: async (input: Record<string, unknown>) => {
     asked.push(`submit ${JSON.stringify(input)}`);
@@ -145,6 +146,16 @@ describe("the phone's expense claims", () => {
     const r = await readPhoneReceipt(ctx, { data: "aGVsbG8=" });
     expect(asked).toContain("read fuel");
     expect(r.ok && r.value).toMatchObject({ category: "fuel", litres: 62.4, abn: "40004201307" });
+  });
+
+  it("takes the fuel alone off a receipt with the shop on it, and says what was left off (bug 187)", async () => {
+    fuelExtra = { cost: 88.6, gst: 8.05, notFuel: { total: 16.55, items: 4 } };
+    try {
+      const r = await readPhoneReceipt(ctx, { data: "aGVsbG8=", fuel: true });
+      expect(r.ok && r.value).toMatchObject({ total: 88.6, gst: 8.05, notFuel: { total: 16.55, items: 4 }, litres: 62.4 });
+    } finally {
+      fuelExtra = {};
+    }
   });
 
   it("reads with the fuel log's reader too when Your vehicle logs fuel, whatever the docket reads as", async () => {

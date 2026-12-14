@@ -153,6 +153,7 @@ import { SimOverlay } from "./sim-overlay";
 import { useStudioFlow } from "./flow";
 import { CALLOUT_FONT_REF, canvasUnit, sheetUnitOf } from "@/lib/studio/figure-bounds";
 import { insertCorner, removeCorner, shapeAfterEdit, wallsAfterInsert, wallsAfterRemove } from "@/lib/studio/room-edit";
+import { partsOf } from "@/lib/studio/zone-parts";
 import type { Suggestion } from "@/lib/studio/rooms-from-reading";
 import {
   areaUnitsToM2,
@@ -247,6 +248,7 @@ export type CanvasTool =
   | "set-north" // place/rotate the true-north arrow
   | "crop" // trim a plan sheet's visible region
   | "split" // keep an area on this floor, give the rest of the page to a new floor
+  | "cut-zone" // Split zone: a line drawn across a zone makes it two
   | "erase"
   | "arrange"
   | "place" // place a unit (armed from the system panel with a model)
@@ -821,6 +823,8 @@ type Drag =
   /** the tape measure: a reading, not an object — it lives only for the
       length of the drag and is never written to the document */
   | { kind: "tape"; from: Point }
+  /** Split zone's line, pulled across the zone */
+  | { kind: "cut"; from: Point }
   /** pulling an airflow mark out the way the air goes */
   | { kind: "airflow"; start: Point }
   | { kind: "grille-pull"; start: Point }
@@ -888,6 +892,7 @@ export function StudioCanvas({
   planImages,
   sharedRefs,
   onSplitFloor,
+  onCutZone,
   activeSystemId = null,
   placing = null,
   placingKw = null,
@@ -947,6 +952,9 @@ export function StudioCanvas({
     other: SheetRegion,
     place: "above" | "below"
   ) => void;
+  /** Split zone: the line drawn across the zone, from wall to wall; what
+      it returns, when the line doesn't cut it, is said on the plan */
+  onCutZone?: (a: Point, b: Point) => string | null;
   /** which render layers are visible (transient view state) */
   layers?: LayerFlags;
   /** desaturate + brighten the plan raster for overlay readability */
@@ -1101,6 +1109,8 @@ export function StudioCanvas({
   /* where the pull really is: the plan can be a frame behind the pointer */
   const grillePullAt = useRef<Point | null>(null);
   const [tape, setTape] = useState<{ a: Point; b: Point } | null>(null);
+  /* Split zone's line while it is pulled across */
+  const [cutLine, setCutLine] = useState<{ a: Point; b: Point } | null>(null);
   /* live crop rectangle while dragging a crop (or a split) over a sheet */
   const [liveCrop, setLiveCrop] = useState<{ sheetId: string; a: Point; b: Point } | null>(null);
   /* a freeform area being drawn: clicked corners (world units), and the tool
@@ -1404,6 +1414,7 @@ export function StudioCanvas({
     notePin !== null ||
     calib.a !== undefined ||
     tape !== null ||
+    cutLine !== null ||
     liveCrop !== null ||
     draftShape !== null ||
     splitPending !== null;
@@ -2278,6 +2289,7 @@ export function StudioCanvas({
         setDraftPipe([]);
         pipeStartAttach.current = null;
         setTape(null);
+        setCutLine(null);
         // discard an in-progress wall-marking (a fresh draft makes no room)
         setWallSelect(null);
         // a cloud with nowhere to point is dropped, not stranded
@@ -3740,6 +3752,12 @@ export function StudioCanvas({
         setTape({ a: w, b: w });
         break;
       }
+      /* Split zone: pressed on one side, pulled across, let go on the other */
+      case "cut-zone": {
+        setDrag({ kind: "cut", from: w });
+        setCutLine({ a: w, b: w });
+        break;
+      }
       case "arrange": {
         // topmost sheet under the cursor starts a placement drag
         for (let i = floor.plans.length - 1; i >= 0; i--) {
@@ -4010,6 +4028,11 @@ export function StudioCanvas({
         grillePullAt.current = w;
         setGrillePull({ a: drag.start, b: w });
         break;
+      case "cut": {
+        /* square to the plan with Shift, as the tape */
+        setCutLine({ a: drag.from, b: e.shiftKey ? orthoSnap(drag.from, w) : w });
+        break;
+      }
       case "tape": {
         // Shift holds the tape square to the plan, like the pipe tool
         setTape({ a: drag.from, b: e.shiftKey ? orthoSnap(drag.from, w) : w });
@@ -4068,6 +4091,17 @@ export function StudioCanvas({
           supplyMm: c.supplyMm ? halfOf(put.size.wMm) : null,
         });
         onMutate((d) => ({ ...d, objects: [...d.objects, g] }));
+      }
+      return;
+    }
+    /* Split zone's line let go: the zone is cut, or the plan says why not */
+    if (drag.kind === "cut") {
+      const line = cutLine;
+      setCutLine(null);
+      setDrag(null);
+      if (line && dist(worldToScreen(line.a, vp), worldToScreen(line.b, vp)) > 8) {
+        const why = onCutZone?.(line.a, line.b) ?? null;
+        if (why) setRefusal(why);
       }
       return;
     }
@@ -5074,6 +5108,8 @@ export function StudioCanvas({
         }
       : tool === "measure"
         ? { icon: "ruler", text: "Drag across anything to measure it — nothing is saved" }
+      : tool === "cut-zone"
+        ? { icon: "minus", text: "Drag a line across the zone from wall to wall, or Esc to cancel" }
       /* the zone tools say their piece HERE — this and the crosshair are the
          canvas's whole half of the conversation, so Esc has to be named */
       : tool === "room-rect"
@@ -5380,7 +5416,13 @@ export function StudioCanvas({
           {/* rooms */}
           {rooms.map((r) => {
             const pts = roomPoints(r);
-            const c = polygonCentroid(pts);
+            /* a zone joined from rooms that don't meet: filled as one, each
+               room's walls drawn, the way across between them not */
+            const parts = r.geometry.kind === "polygon" && Array.isArray(r.props.parts) ? partsOf(r) : null;
+            const apart = parts && parts.length > 1 ? parts : null;
+            const c = polygonCentroid(
+              apart ? apart.reduce((big, q) => (polygonArea(q) > polygonArea(big) ? q : big)) : pts
+            );
             const areaU = polygonArea(pts);
             const selected = r.id === selectedId;
             // the room being sized reads as loose (dashed) until it's saved
@@ -5421,7 +5463,14 @@ export function StudioCanvas({
                 }${owners.length ? " zoned" : ""}${picked?.includes(r.id) ? " picked" : ""}`}
                 style={zoneStyle}
               >
-                <polygon points={pts.map((p) => `${p.x},${p.y}`).join(" ")} />
+                <polygon points={pts.map((p) => `${p.x},${p.y}`).join(" ")} style={apart ? { strokeOpacity: 0 } : undefined} />
+                {apart?.map((q, i) => (
+                  <polygon
+                    key={i}
+                    points={q.map((p) => `${p.x},${p.y}`).join(" ")}
+                    style={{ fill: "none", pointerEvents: "none" }}
+                  />
+                ))}
                 {/* the label's tab: the tool hint's grey, OVER the room's wash
                     (under it, the wash tinted it the room's colour and it was
                     lost — Isaac, "where is the grey background"), then the
@@ -5430,11 +5479,14 @@ export function StudioCanvas({
                 {tab && (
                   <>
                     <path className="ds-room-tab" d={tabPath(tab, tabPx)} />
-                    <polygon
-                      className="ds-room-wall"
-                      points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
-                      style={{ fill: "none", pointerEvents: "none" }}
-                    />
+                    {(apart ?? [pts]).map((q, i) => (
+                      <polygon
+                        key={i}
+                        className="ds-room-wall"
+                        points={q.map((p) => `${p.x},${p.y}`).join(" ")}
+                        style={{ fill: "none", pointerEvents: "none" }}
+                      />
+                    ))}
                     <path className="ds-room-tab-edge" d={tabPath(tab, tabPx, true)} />
                   </>
                 )}
@@ -6491,6 +6543,11 @@ export function StudioCanvas({
           {/* tape measure — a reading in flight. Dashed and its own colour so
               it can't be mistaken for a pipe run or a calibration line, and
               gone the moment the pointer comes up. */}
+          {cutLine && (
+            <g className="ds-tape" data-testid="cut-line">
+              <line x1={cutLine.a.x} y1={cutLine.a.y} x2={cutLine.b.x} y2={cutLine.b.y} />
+            </g>
+          )}
           {tape && mm && (
             <g className="ds-tape" data-testid="tape-measure">
               <line x1={tape.a.x} y1={tape.a.y} x2={tape.b.x} y2={tape.b.y} />

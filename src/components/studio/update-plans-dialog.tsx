@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/parts/button";
 import { Dialog } from "@/components/parts/dialog";
 import { Field } from "@/components/parts/field";
@@ -160,5 +160,82 @@ export function NewerPlansRow({ plan, was, again, changed, onOpen }: { plan: Job
         {again ? "Use on this design" : "Update plans"}
       </Button>
     </div>
+  );
+}
+
+/* UPDATE PLANS FROM THE MENU, ON EVERY DESIGN (the 3570 walk, 10 December
+   2026: a revised set of drawings couldn't be brought in, as Update plans
+   came only when the job's Plans already had a newer set; "Build 10 to 16",
+   14 December 2026). The new set is chosen here and goes onto the job's
+   Plans, where every set is read; once it's read, the dialog above says
+   what it changed. A design on no job is linked to its job first, as its
+   plans are kept there. */
+export type NewPlansState =
+  | { state: "choose" }
+  | { state: "reading"; name: string }
+  | { state: "failed"; error: string };
+
+export function NewPlansDialog({
+  at,
+  job,
+  onChoose,
+  onLinkJob,
+  onClose,
+}: {
+  at: NewPlansState;
+  /** the job's number or name, null on a design with no job */
+  job: string | null;
+  onChoose: (file: File) => void;
+  onLinkJob: () => void;
+  onClose: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const pick = () => input.current?.click();
+  const noJob = job == null;
+  return (
+    <Dialog
+      heading="Update plans"
+      width={560}
+      onClose={onClose}
+      foot={
+        <>
+          <Button onClick={onClose}>{at.state === "reading" ? "Close" : "Cancel"}</Button>
+          {at.state !== "reading" &&
+            (noJob ? (
+              <Button kind="main" onClick={onLinkJob}>
+                Link job
+              </Button>
+            ) : (
+              <Button kind="main" onClick={pick}>
+                {at.state === "failed" ? "Choose another file" : "Choose the new plans"}
+              </Button>
+            ))}
+        </>
+      }
+    >
+      <div className="ds2-nd-form">
+        <p className="upl-lede" role={at.state === "failed" ? "alert" : undefined}>
+          {at.state === "reading"
+            ? `Reading ${at.name}. What it changes shows here once it's read, and the job's Plans has it either way.`
+            : at.state === "failed"
+              ? at.error
+              : noJob
+                ? "A design's plans are kept on its job's Plans and read there. Link this design to its job, then choose the new plans."
+                : `The new plans go onto ${job}'s Plans and are read there, then you see what they change before anything does.`}
+        </p>
+        <input
+          ref={input}
+          type="file"
+          accept="application/pdf,image/png,image/jpeg"
+          hidden
+          aria-label="The new plans"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) onChoose(file);
+          }}
+        />
+      </div>
+    </Dialog>
   );
 }

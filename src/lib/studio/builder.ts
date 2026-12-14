@@ -33,6 +33,8 @@ import type { SizingBasis } from "./loads";
 import type { RoomObj } from "./loads-room";
 import { BAND_KEY } from "./zoning";
 import { designBrands } from "./packs/merge";
+import { partsOf } from "./zone-parts";
+import { polygonArea, polygonCentroid } from "./geometry";
 
 export { allocationsOf, hasAllocations, type Allocation } from "./allocations";
 
@@ -815,6 +817,64 @@ export function placeAllocation(
     },
   };
   return { ...doc, objects: [...doc.objects, obj] };
+}
+
+/** Where n heads go in a zone: spread along its length, each in the middle
+    of the zone across it (the 3570 walk, 10 December 2026: "Place all").
+    Each station along the long side takes the middle of the widest stretch
+    of the zone across it, so an L or a T still has its heads inside it. */
+export function spotsIn(poly: Point[], n: number): Point[] {
+  if (poly.length < 3 || n < 1) return [];
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const alongX = x1 - x0 >= y1 - y0;
+  const L = (p: Point) => (alongX ? p.x : p.y);
+  const C = (p: Point) => (alongX ? p.y : p.x);
+  const [lo, hi] = alongX ? [x0, x1] : [y0, y1];
+  const centre = polygonCentroid(poly);
+  return Array.from({ length: n }, (_, k) => {
+    const t = lo + ((k + 0.5) / n) * (hi - lo);
+    const cross: number[] = [];
+    poly.forEach((p, i) => {
+      const q = poly[(i + 1) % poly.length];
+      if ((L(p) <= t && t < L(q)) || (L(q) <= t && t < L(p))) cross.push(C(p) + ((t - L(p)) * (C(q) - C(p))) / (L(q) - L(p)));
+    });
+    cross.sort((a, b) => a - b);
+    let best: [number, number] | null = null;
+    for (let i = 0; i + 1 < cross.length; i += 2) {
+      if (!best || cross[i + 1] - cross[i] > best[1] - best[0]) best = [cross[i], cross[i + 1]];
+    }
+    const mid = best ? (best[0] + best[1]) / 2 : C(centre);
+    return alongX ? { x: t, y: mid } : { x: mid, y: t };
+  });
+}
+
+/** PLACE ALL (the 3570 walk, 10 December 2026: each of C's units was a row
+    saying To place, dragged onto the plan by hand, seventeen on 3570): every
+    head with a zone and no place yet goes in its zone's middle, two in a zone
+    sharing it along its length. A zone joined from rooms that don't meet
+    takes its heads in its biggest room. The outdoor, and a unit serving the
+    whole system, are left to place: where they go is a choice. */
+export function placeAll(doc: DesignDocument, pack: DataPack, systemId: string): DesignDocument {
+  const sys = doc.systems.find((s) => s.id === systemId);
+  if (!sys || !hasAllocations(sys)) return doc;
+  const heads = allocationsOf(sys).filter((a) => a.role === "idu" && a.model && a.roomId && a.serves !== "system");
+  const byZone = new Map<string, Allocation[]>();
+  for (const a of heads) byZone.set(a.roomId!, [...(byZone.get(a.roomId!) ?? []), a]);
+  let d = doc;
+  for (const [zoneId, inZone] of byZone) {
+    const zone = doc.objects.find((o) => o.id === zoneId && o.type === "room" && o.geometry.kind === "polygon");
+    if (!zone || !zone.floorId) continue;
+    const parts = partsOf(zone);
+    const big = parts.reduce((b, q) => (Math.abs(polygonArea(q)) > Math.abs(polygonArea(b)) ? q : b));
+    const spots = spotsIn(big, inZone.length);
+    inZone.forEach((a, i) => {
+      if (d.objects.some((o) => o.id === a.id) || !spots[i]) return;
+      d = placeAllocation(d, pack, systemId, a.id, zone.floorId!, spots[i]);
+    });
+  }
+  return d;
 }
 
 function footprint(pack: DataPack, a: Allocation): { widthMm: number; depthMm: number } {

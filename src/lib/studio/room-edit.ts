@@ -12,12 +12,14 @@
 import { subfloorFromReading } from "./floor-spaces";
 import { KEPT_FIELDS, markHand, withValues } from "./building-kept";
 import { releaseZones } from "./builder";
-import type { DesignDocument, DesignObject, Point } from "./document";
-import { distToSegment, isAxisAlignedRect } from "./geometry";
+import { newId, type DesignDocument, type DesignObject, type Point } from "./document";
+import { distToSegment, isAxisAlignedRect, pointInPolygon, polygonArea, polygonCentroid } from "./geometry";
+import { allocationsOf, hasAllocations, roomsServed } from "./allocations";
 import type { DataPack } from "./packs/schema";
 import { proposedScale } from "./plan-set";
 import type { ReadOpening } from "./reading";
 import { joinOutlines, roomFrom, suggestionsFor, type Suggestion } from "./rooms-from-reading";
+import { partsOf } from "./zone-parts";
 import { claimZone, zoneIdsOf } from "./zones";
 
 /** A new corner on the wall from corner `edge` to the next, at `at`. */
@@ -251,20 +253,50 @@ function within(p: Point, poly: Point[]): boolean {
   return c;
 }
 
-/** The rooms picked to join, if they can be: each one meets one before it,
-    within a wall's width (300 mm), so the join never draws over a hall. */
+/** The rooms picked to join, if they can be: two or more on one floor.
+    Rooms that meet are traced round as one across the walls between; rooms
+    that don't (a robe across the hall) join too, each keeping its own shape,
+    so the hall between stays a hall (the 3570 walk, 10 December 2026). */
 export function canJoin(doc: DesignDocument, ids: string[]): boolean {
   const rooms = ids.map((id) => doc.objects.find((o) => o.id === id && o.type === "room"));
-  if (rooms.length < 2 || rooms.some((r) => !r || r.geometry.kind !== "polygon" || r.floorId !== rooms[0]!.floorId)) return false;
-  const floor = doc.floors.find((f) => f.id === rooms[0]!.floorId);
-  const gap = floor?.scaleMmPerUnit ? 300 / floor.scaleMmPerUnit : 0;
-  const pts = rooms.map((r) => (r!.geometry.kind === "polygon" ? r!.geometry.points : []));
-  return pts.slice(1).every((p, i) => pts.slice(0, i + 1).some((q) => touches(p, q, gap)));
+  return rooms.length >= 2 && !rooms.some((r) => !r || r.geometry.kind !== "polygon" || r.floorId !== rooms[0]!.floorId);
 }
 
-/** Rooms picked together as one, under the first one's name: the outline
-    traced round them across the walls between, what sat in the others now
-    in it, and the others off any system that claimed them. */
+/** why the rooms picked can't join, in a few words, or null when they can */
+export function joinRefusal(doc: DesignDocument, ids: string[]): string | null {
+  if (ids.length < 2 || canJoin(doc, ids)) return null;
+  const floors = new Set(ids.map((id) => doc.objects.find((o) => o.id === id)?.floorId));
+  return floors.size > 1 ? (ids.length === 2 ? "These two are on different floors" : "These are on different floors") : null;
+}
+
+const signedArea = (pts: Point[]) => pts.reduce((s, p, i) => {
+  const q = pts[(i + 1) % pts.length];
+  return s + p.x * q.y - q.x * p.y;
+}, 0);
+
+/** Two outlines that don't meet as one, each keeping its shape: the first
+    walked round to its corner nearest the second, across to the second's
+    nearest corner, round the second, and back the same way. The way across
+    and back has no width, so nothing between them is taken in. The plan
+    draws each part's walls (partsOf), never the way across. */
+export function bridgeOutlines(a: Point[], b: Point[]): Point[] {
+  const bb = Math.sign(signedArea(a)) === Math.sign(signedArea(b)) ? b : [...b].reverse();
+  let best = { i: 0, j: 0, d: Infinity };
+  a.forEach((p, i) =>
+    bb.forEach((q, j) => {
+      const d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2;
+      if (d < best.d) best = { i, j, d };
+    })
+  );
+  const { i, j } = best;
+  const round = [...bb.slice(j), ...bb.slice(0, j)];
+  return [...a.slice(0, i + 1), ...round, bb[j], a[i], ...a.slice(i + 1)];
+}
+
+/** Rooms picked together as one, under the first one's name: those that
+    meet traced round across the walls between, those that don't joined
+    each keeping its shape (bridgeOutlines), what sat in the others now in
+    it, and the others off any system that claimed them. */
 export function joinRooms(doc: DesignDocument, pack: DataPack | null, ids: string[]): DesignDocument {
   if (!canJoin(doc, ids)) return doc;
   const rooms = ids.map((id) => doc.objects.find((o) => o.id === id && o.type === "room")).filter((o): o is DesignObject => !!o);
@@ -273,7 +305,30 @@ export function joinRooms(doc: DesignDocument, pack: DataPack | null, ids: strin
   if (!floor || rest.some((r) => r.floorId !== first.floorId)) return doc;
   const wall = floor.scaleMmPerUnit ? 300 / floor.scaleMmPerUnit : 0;
   const ptsOf = (o: DesignObject) => (o.geometry.kind === "polygon" ? o.geometry.points : []);
-  const points = rest.reduce((acc, r) => joinOutlines(acc, ptsOf(r), wall), ptsOf(first));
+  /* the rooms that meet, in groups, each traced as one; the first room's
+     group first. A zone joined before from parts that don't meet is taken
+     back to its parts, so a room joined to one of them is traced with it */
+  const left = rooms.flatMap(partsOf);
+  const groups: Point[][] = [];
+  while (left.length) {
+    const seed = left.shift()!;
+    let ring = seed;
+    const met = [seed];
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (let k = 0; k < left.length; k++) {
+        const p = left[k];
+        if (!met.some((m) => touches(p, m, wall))) continue;
+        ring = joinOutlines(ring, p, wall);
+        met.push(p);
+        left.splice(k, 1);
+        grew = true;
+        break;
+      }
+    }
+    groups.push(ring);
+  }
+  const points = groups.slice(1).reduce((acc, g) => bridgeOutlines(acc, g), groups[0]);
   const gone = new Set(rest.map((r) => r.id));
   const released = releaseZones(doc, pack, gone);
   const walls = new Set<number>();
@@ -306,6 +361,7 @@ export function joinRooms(doc: DesignDocument, pack: DataPack | null, ids: strin
               joinedKeys: rest.flatMap((r) => [r.props.readKey, ...(Array.isArray(r.props.joinedKeys) ? r.props.joinedKeys : [])]).concat(Array.isArray(o.props.joinedKeys) ? o.props.joinedKeys : []).filter((k) => typeof k === "string"),
               externalWalls: [...walls].sort((a, b) => a - b),
               hasExternalWalls: walls.size > 0 || rooms.some((r) => r.props.hasExternalWalls === true),
+              parts: groups.length > 1 ? groups : undefined,
             },
           };
         if (typeof o.props.roomId === "string" && gone.has(o.props.roomId)) return { ...o, props: { ...o.props, roomId: first.id } };
@@ -324,4 +380,136 @@ export function joinOnSystem(doc: DesignDocument, pack: DataPack | null, ids: st
   const sys = doc.systems.find((s) => s.id === systemId);
   const wasOn = !!sys && ids.some((id) => zoneIdsOf(sys).includes(id));
   return wasOn ? claimZone(joined, systemId, ids[0]) : joined;
+}
+
+/* ── a zone split in two ─────────────────────────────────────────────────── */
+
+/** A line drawn across an outline, cutting it in two: the line is taken a
+    little past both its ends, so one drawn to the walls (not over them)
+    still cuts, and it must cross the outline exactly twice. Null when it
+    doesn't, or a piece would be a sliver. */
+export function cutOutline(poly: Point[], a: Point, b: Point): [Point[], Point[]] | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0 || poly.length < 3) return null;
+  const hits: { i: number; at: Point }[] = [];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    const ex = q.x - p.x;
+    const ey = q.y - p.y;
+    const den = dx * ey - dy * ex;
+    if (den === 0) return;
+    /* t along the edge [0, 1), s along the line, a tenth past each end */
+    const t = ((a.x - p.x) * dy - (a.y - p.y) * dx) / -den;
+    const s = ((p.x - a.x) * ey - (p.y - a.y) * ex) / den;
+    if (t >= 0 && t < 1 && s >= -0.1 && s <= 1.1) hits.push({ i, at: { x: p.x + t * ex, y: p.y + t * ey } });
+  });
+  if (hits.length !== 2) return null;
+  const [h1, h2] = hits[0].i <= hits[1].i ? hits : [hits[1], hits[0]];
+  const one = [h1.at, ...poly.slice(h1.i + 1, h2.i + 1), h2.at];
+  const two = [h2.at, ...poly.slice(h2.i + 1), ...poly.slice(0, h1.i + 1), h1.at];
+  const clean = (pts: Point[]) => pts.filter((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    return Math.hypot(p.x - q.x, p.y - q.y) > 1e-6;
+  });
+  const [c1, c2] = [clean(one), clean(two)];
+  const whole = Math.abs(polygonArea(poly));
+  if (c1.length < 3 || c2.length < 3 || Math.abs(polygonArea(c1)) < whole * 0.02 || Math.abs(polygonArea(c2)) < whole * 0.02) return null;
+  return [c1, c2];
+}
+
+/** the two names a zone split in two takes: a name of two rooms
+    ("Kitchen/Family", "Kitchen & Family") gives one each, in the order the
+    pieces read on the plan (left to right, else top to bottom); any other
+    keeps its name on the first, and the second is it with a 2 */
+function namesFor(name: string): [string, string] {
+  const two = name.split(/\s*(?:\/|&|\band\b|\+)\s*/i).map((x) => x.trim()).filter(Boolean);
+  return two.length === 2 ? [two[0], two[1]] : [name, `${name} 2`];
+}
+
+/** SPLIT ZONE (the 3570 walk, 10 December 2026: Kitchen/Family was drawn as
+    one zone with no way to cut it in two). A line drawn across a zone makes
+    it two zones: the first piece keeps the zone (its id, its read, its
+    place on every system), the second is a new zone beside it on the same
+    systems. Each has its share of the load by its area, as loads come from
+    area. Its outside walls stay outside walls. Its units go with the piece
+    they stand in; those not placed yet go one to each piece. A zone joined
+    from rooms that don't meet isn't split: split the rooms before joining.
+    Returns the new zone's id, or null when the line doesn't cut it. */
+export function splitZone(
+  doc: DesignDocument,
+  zoneId: string,
+  a: Point,
+  b: Point
+): { doc: DesignDocument; newId: string } | null {
+  const zone = doc.objects.find((o) => o.id === zoneId && o.type === "room" && o.geometry.kind === "polygon");
+  if (!zone || zone.geometry.kind !== "polygon" || partsOf(zone).length > 1) return null;
+  const pts = zone.geometry.points;
+  const cut = cutOutline(pts, a, b);
+  if (!cut) return null;
+  /* the pieces in reading order: left to right, else top to bottom */
+  const [ca, cb] = cut.map(polygonCentroid);
+  const across = Math.abs(ca.x - cb.x) >= Math.abs(ca.y - cb.y);
+  const [first, second] = (across ? ca.x <= cb.x : ca.y <= cb.y) ? cut : [cut[1], cut[0]];
+  const [name1, name2] = namesFor(String(zone.props.name ?? "Zone"));
+  /* outside walls: a piece's wall lying on an outside wall of the zone */
+  const marked = Array.isArray(zone.props.externalWalls) ? (zone.props.externalWalls as number[]) : [];
+  const outside = marked
+    .map((i) => [pts[i], pts[(i + 1) % pts.length]] as const)
+    .filter(([p, q]) => !!p && !!q);
+  const tol = 1e-3 * Math.max(1, ...pts.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
+  const wallsOf = (piece: Point[]) =>
+    piece
+      .map((p, i) => [p, piece[(i + 1) % piece.length]] as const)
+      .flatMap(([p, q], i) => (outside.some(([s, e]) => distToSegment(p, s, e) <= tol && distToSegment(q, s, e) <= tol) ? [i] : []));
+  const w1 = wallsOf(first);
+  const w2 = wallsOf(second);
+  const id = newId("obj");
+  const { readKey: _key, joinedKeys: _joined, ...kept } = zone.props;
+  void _key;
+  void _joined;
+  const piece = (o: DesignObject, points: Point[], name: string, walls: number[]): DesignObject => ({
+    ...o,
+    geometry: { kind: "polygon", points },
+    props: {
+      ...o.props,
+      name,
+      shape: shapeAfterEdit(points),
+      externalWalls: walls,
+      hasExternalWalls: walls.length > 0 || (marked.length === 0 && zone.props.hasExternalWalls !== false),
+    },
+  });
+  const made: DesignObject = piece({ ...zone, id, props: kept }, second, name2, w2);
+  /* what stands in the second piece is its */
+  const inSecond = (o: DesignObject) => o.geometry.kind === "point" && pointInPolygon(o.geometry.at, second);
+  let d: DesignDocument = {
+    ...doc,
+    objects: doc.objects.flatMap((o) => {
+      if (o.id === zoneId) return [piece(o, first, name1, w1), made];
+      if (o.props.roomId === zoneId && inSecond(o)) return [{ ...o, props: { ...o.props, roomId: id } }];
+      return [o];
+    }),
+  };
+  /* on every system the zone was on, both pieces are; its heads go with the
+     piece they stand in, and those not placed go one to each */
+  for (const sys of doc.systems) {
+    if (!zoneIdsOf(sys).includes(zoneId) && !allocationsOf(sys).some((x) => roomsServed(x).includes(zoneId))) continue;
+    let loose = 0;
+    const allocs = allocationsOf(sys).map((x) => {
+      if (x.role !== "idu") return x;
+      if (x.roomId === zoneId) {
+        const obj = doc.objects.find((o) => o.id === x.id);
+        const toSecond = obj ? inSecond(obj) : loose++ % 2 === 1;
+        return toSecond ? { ...x, roomId: id } : x;
+      }
+      return x.alsoServes?.includes(zoneId) ? { ...x, alsoServes: [...x.alsoServes, id] } : x;
+    });
+    d = {
+      ...d,
+      systems: d.systems.map((s) => (s.id === sys.id && hasAllocations(s) ? { ...s, settings: { ...s.settings, allocations: allocs } } : s)),
+    };
+    if (zoneIdsOf(sys).includes(zoneId)) d = claimZone(d, sys.id, id);
+  }
+  return { doc: d, newId: id };
 }

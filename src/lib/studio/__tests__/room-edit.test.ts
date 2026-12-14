@@ -1,5 +1,6 @@
 import { createDesign, type DesignDocument, type DesignObject } from "../document";
 import type { ReadOpening, SheetReading } from "../reading";
+import { polygonArea } from "../geometry";
 import { canJoin, foundOn, storeysFromSections, insertCorner, joinOnSystem, joinRooms, keepFound, markOnScale, readyFromPlans, removeCorner, shapeAfterEdit, wallsAfterInsert, wallsAfterRemove, wallsWithOpenings } from "../room-edit";
 import { glassM2, suggestionsFor } from "../rooms-from-reading";
 import { claimZone, newSystem, zoneIdsOf } from "../zones";
@@ -281,12 +282,18 @@ describe("join", () => {
     expect(foundOn(j, "gf").map((s) => s.name)).toEqual(["Garage"]);
   });
 
-  test("rooms that don't meet don't join: the hall between stays a hall", () => {
+  test("rooms that don't meet join too, each keeping its shape: the hall between stays a hall", () => {
     const d = keepFound(design(), "gf", ["s1:0", "s1:2"]);
     const [bed, garage] = d.objects.filter((o) => o.type === "room");
-    /* the garage is 1 m below the bedroom, three walls' width */
-    expect(canJoin(d, [bed.id, garage.id])).toBe(false);
-    expect(joinRooms(d, null, [bed.id, garage.id])).toBe(d);
+    /* the garage is 1 m below the bedroom, three walls' width (the 3570
+       walk, 10 December 2026: a robe across the hall is its bedroom's) */
+    expect(canJoin(d, [bed.id, garage.id])).toBe(true);
+    const j = joinRooms(d, null, [bed.id, garage.id]);
+    const rooms = j.objects.filter((o) => o.type === "room");
+    expect(rooms).toHaveLength(1);
+    const area = (o: DesignObject) => Math.abs(polygonArea(o.geometry.kind === "polygon" ? o.geometry.points : []));
+    expect(area(rooms[0])).toBeCloseTo(area(bed) + area(garage), 0);
+    expect(rooms[0].props.parts).toHaveLength(2);
   });
 
   test("joined from a system's zones, the zone they make is on the system when either was", () => {

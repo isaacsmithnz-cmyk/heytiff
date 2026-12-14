@@ -1,4 +1,4 @@
-import type { ReadLook, ReadOpening, ReadPoint, ReadSpace, SheetReading, SpaceJoin, WallGap } from "../reading";
+import { ownRobes, type ReadLook, type ReadOpening, type ReadPoint, type ReadSpace, type SheetReading, type SpaceJoin, type WallGap } from "../reading";
 import { agreement, inside } from "./rooms";
 
 /* THE MEASURED ROOMS INTO THE SHEET'S READING. A floor is still read by
@@ -40,7 +40,8 @@ export function withMeasured(picture: SheetReading | null, m: MeasuredRooms, she
     const gaps = (m.gaps ?? []).filter((_, i) => !opened.includes(i));
     const homed = rehomed(picture, spaces);
     const walls = m.walls?.length ? { walls: m.walls, gaps } : {};
-    return { ...picture, ...homed, openings: gaps.length ? onGaps(homed.openings, gaps) : homed.openings, spaces, walled: { grid: m.grid, rounds: m.rounds, look: [...m.look], ...walls } };
+    /* each robe named for the room it opens off (reading.ts ownRobes) */
+    return ownRobes({ ...picture, ...homed, openings: gaps.length ? onGaps(homed.openings, gaps) : homed.openings, spaces, walled: { grid: m.grid, rounds: m.rounds, look: [...m.look], ...walls } });
   }
   const why = setAside(picture, m);
   if (why && picture) return { ...picture, walled: { grid: m.grid, rounds: m.rounds, look: [{ kind: "readers", room: "", said: `The rooms were also measured off the walls, and that read was set aside: ${why}.` }] } };
@@ -97,7 +98,10 @@ export function withMeasured(picture: SheetReading | null, m: MeasuredRooms, she
         (p) => OPEN.has(p.kind) && !beyond.includes(p) && (p.outline?.length ?? 0) >= 3 && !measured.some((s) => s.kind === p.kind && (s.outline?.length ?? 0) >= 3 && inside(mean(s.outline)!, p.outline)),
       )
     : [];
-  const spaces = [...measured, ...beyond, ...open];
+  const base: SheetReading = picture ?? { sheetId, spaces: [], openings: [], marks: [], furniture: [], checklist: [], flags: [], planUp: "" };
+  /* each robe named for the room it opens off (reading.ts ownRobes), before
+     the two reads are compared: the picture read's robes are named so */
+  const spaces = ownRobes({ ...base, spaces: [...measured, ...beyond, ...open] }).spaces;
   if (picture) {
     const a = agreement(spaces, picture.spaces);
     const missed = walledIn(picture.spaces).filter((s) => a.onlyB.includes(s.name) && !beyond.includes(s));
@@ -111,7 +115,6 @@ export function withMeasured(picture: SheetReading | null, m: MeasuredRooms, she
       if (WALLED.has(d.a.kind) && WALLED.has(d.b.kind) && d.a.named && d.b.named)
         look.push({ kind: "readers", room: d.a.name, said: `${d.a.name}: a second read of the plan calls this room ${d.b.name}. Check which it is.` });
   }
-  const base: SheetReading = picture ?? { sheetId, spaces: [], openings: [], marks: [], furniture: [], checklist: [], flags: [], planUp: "" };
   return { ...base, ...(picture ? rehomed(picture, spaces) : {}), spaces, walled: { grid: m.grid, rounds: m.rounds, look } };
 }
 

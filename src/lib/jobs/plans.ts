@@ -196,7 +196,11 @@ type Word = { text: string };
    cabana's "ground floor plans" were taken for the house */
 const LEVEL_WORDS =
   "LOWER\\s+GROUND|UPPER\\s+GROUND|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH|UPPER|LOWER|BASEMENT|MEZZANINE|ATTIC|LOFT|LEVEL\\s*\\d{1,2}|L\\s?\\d{1,2}|1ST|2ND|3RD|LGF|UGF|LG|UG|GF|FF";
-const FLOOR_TITLE = new RegExp(`\\b(?:(${LEVEL_WORDS})\\s+(?:FLOOR\\s+)?PLAN\\b|\\bFLOOR\\s+PLAN\\b|\\bPLAN\\s*[-–:]?\\s*(LOWER\\s+GROUND|GROUND|FIRST|SECOND|BASEMENT|LEVEL\\s*\\d{1,2}|LGF|GF|FF))`, "g");
+/** a general arrangement plan is the floor plan as the architect names it:
+   "GROUND FLOOR GA PLAN", "FIRST FLOOR GENERAL ARRANGEMENT PLAN" (bug 182,
+   9 December 2026: a set titled so read as no floor plan in its 6 pages) */
+const GA = "(?:GA\\s+|G\\.A\\.\\s*|GENERAL\\s+ARRANGEMENT\\s+)?";
+const FLOOR_TITLE = new RegExp(`\\b(?:(${LEVEL_WORDS})\\s+(?:FLOOR\\s+)?${GA}PLAN\\b|\\bFLOOR\\s+${GA}PLAN\\b|\\bPLAN\\s*[-–:]?\\s*(LOWER\\s+GROUND|GROUND|FIRST|SECOND|BASEMENT|LEVEL\\s*\\d{1,2}|LGF|GF|FF))`, "g");
 /** a building of its own on the site: its floors aren't the house's */
 /** ...named just before the title, as "GARAGE GROUND FLOOR PLAN" names it:
     a room called Pool beside a house's plan is not one */
@@ -222,12 +226,34 @@ const PROPOSED_BEFORE = /\bPROPOSED\W{0,3}$/;
     window and door sheet is named as a phrase ("WINDOW & DOOR PLAN - GF",
     "DOOR SCHEDULE"), not by a bare DOOR, which a floor plan prints beside
     its rooms (3608 page 18, "Window & Door Plan - GF", was read as the
-    ground floor and stacked on it) */
-const NOT_A_FLOOR = /\b(WINDOWS?\s*(?:&|AND|\/|\+)\s*DOORS?|DOORS?\s*(?:&|AND|\/|\+)\s*WINDOWS?|(?:WINDOW|DOOR)S?\s+(?:SCHEDULE|PLAN|LAYOUT)|PLUMBING|DEMOLITION|ELECTRICAL|LIGHTING|REFLECTED\s+CEILING|RCP|DRAINAGE|STORMWATER|SEWER|HYDRAULIC|LANDSCAPE|SEDIMENT|EROSION|SET[\s-]?OUT|SLAB|FOOTING|FRAMING|BRACING|TILING|FINISHES|FURNITURE|CEILING\s+PLAN|SHADOW|WASTE|BASIX|FIRE|SIGNAGE|MARKING)\b/;
+    ground floor and stacked on it). Nor is a sheet of plan details ("GF
+    PLAN DETAILS", details drawn off the ground floor): bug 182's job had a
+    second set whose "GF PLAN DETAILS" and "L1 PLAN DETAILS" were read as its
+    ground and first floors, with no rooms on either */
+const NOT_A_FLOOR = /\b(WINDOWS?\s*(?:&|AND|\/|\+)\s*DOORS?|DOORS?\s*(?:&|AND|\/|\+)\s*WINDOWS?|(?:WINDOW|DOOR)S?\s+(?:SCHEDULE|PLAN|LAYOUT)|PLAN\s+DETAILS?|PLUMBING|DEMOLITION|ELECTRICAL|LIGHTING|REFLECTED\s+CEILING|RCP|DRAINAGE|STORMWATER|SEWER|HYDRAULIC|LANDSCAPE|SEDIMENT|EROSION|SET[\s-]?OUT|SLAB|FOOTING|FRAMING|BRACING|TILING|FINISHES|FURNITURE|CEILING\s+PLAN|SHADOW|WASTE|BASIX|FIRE|SIGNAGE|MARKING)\b/;
 const SITE_TITLE = /\b(SITE\s+(?:ANALYSIS\s+)?PLAN|LOCATION\s+PLAN|LOCALITY\s+PLAN|SITE\s+AND\s+ROOF\s+PLAN|SITE\/ROOF\s+PLAN|BLOCK\s+PLAN)\b/;
-const ROOF_TITLE = /\bROOF\s+PLAN\b/;
+/** a roof plan by its title: not a level marked on an elevation ("ROOF PLAN
+    RL 196410"), nor a note pointing at the roof plan ("REFER ROOF PLAN") */
+const ROOF_TITLE = /(?<!\b(?:REFER|SEE)(?:\s+TO)?\s+)\bROOF\s+PLAN\b(?!\s*(?:RL|R\.L\.)(?![A-Z]))/;
 const ELEVATION_TITLE = /\bELEVATIONS?\b/;
 const SECTION_TITLE = /\bSECTIONS?\b/;
+
+/** A plan of something other than the rooms, named as one: the word in the
+    plan's title ("DEMOLITION PLAN", "STORMWATER MANAGEMENT PLAN", "PLAN -
+    ELECTRICAL", "WINDOW PLAN"), not anywhere on the sheet. A set's legend,
+    printed on every sheet, names a sewer's maintenance hole and a setout
+    marker: taken from anywhere, they made a floor plan, the roof plan and
+    every other sheet of a set "other", and no look was had at them (bug 182, Luke, 9 December 2026:
+    "Won't read the plans."). */
+function namesAPlanNotAFloor(text: string): boolean {
+  for (const m of text.matchAll(new RegExp(NOT_A_FLOOR.source, "g"))) {
+    if (/\bPLAN$/.test(m[0])) return true;
+    const at = m.index!;
+    if (/^(?:\s+[A-Z&/]+){0,2}?\s+PLANS?\b/.test(text.slice(at + m[0].length, at + m[0].length + 40))) return true;
+    if (/\bPLANS?\s*[-–:]\s*$/.test(text.slice(Math.max(0, at - 12), at))) return true;
+  }
+  return false;
+}
 
 /** The level a floor's title names: Ground 0, Level 1 and First 1, Basement -1. */
 export function levelOfTitle(title: string): { level: number; name: string } | null {
@@ -369,7 +395,7 @@ export function guessPageByWords(words: readonly Word[] | null | undefined): Pag
     return { kind: "floor", name: lv?.name ?? "Floor plan", level: lv?.level ?? 0 };
   }
   /* a plan of something other than the rooms, named as one: not a floor to read, and not for a look either */
-  if (!floor && NOT_A_FLOOR.test(text) && /\bPLAN\b/.test(text)) return { kind: "other", name: "", level: null };
+  if (!floor && namesAPlanNotAFloor(text)) return { kind: "other", name: "", level: null };
   if (SITE_TITLE.test(text)) return { kind: "site", name: "", level: null };
   if (ROOF_TITLE.test(text)) return { kind: "roof", name: "", level: null };
   if (ELEVATION_TITLE.test(text) && !/\bPLAN\b/.test(text)) return { kind: "elevation", name: "", level: null };

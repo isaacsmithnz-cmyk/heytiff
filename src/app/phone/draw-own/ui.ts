@@ -495,7 +495,6 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   }
 
   /* ---------- taps ---------- */
-  let sup = false;
   const onClick = (e: MouseEvent) => {
     const b = (e.target as HTMLElement).closest("button"), id = b?.id, sel = st.sel;
     if (b?.dataset.k) return keyIn(b.dataset.k);
@@ -582,12 +581,6 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
       remask();
       return draw();
     }
-    if ((e.target as HTMLElement).closest(".dro-panel")) return;
-    const g = (e.target as Element).closest("#dro-grid");
-    if (!g) return;
-    if (sup) { sup = false; return; }
-    const r = g.getBoundingClientRect();
-    gridTap(((e.clientX - r.left) * GW) / r.width, ((e.clientY - r.top) * GH) / r.height);
   };
   const onKey = (e: KeyboardEvent) => {
     if (!numOpen() || (e.target as HTMLElement).id === "dro-notein") return;
@@ -601,6 +594,7 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   let dn: { x: number; y: number; yaw: number; pitch: number; moved: boolean } | null = null;
   let raf = 0, wt = 0;
   let gd: { i: number; x0: number; y0: number; r: DOMRect; snap: string; moved: boolean } | null = null;
+  let gt: { id: number; x: number; y: number } | null = null;
   let two: { c: V2; d: number; pan: V2; zoom: number } | null = null;
   const ptrs = new Map<number, V2>();
   const frame = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; shoot(1); paint(); }); };
@@ -617,8 +611,11 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
       }
       return;
     }
+    // A tap on the grid is read off the finger going down and up, not off a click: iOS sends no click for a plain drawing like the grid.
     const g = (e.target as Element).closest("#dro-grid");
-    if (!g || st.view !== "grid" || st.tool) return;
+    if (!g || st.view !== "grid") return;
+    gt = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    if (st.tool) return;
     const key = st.key, f = m.f[vOf(key)];
     if (!f.closed) return;
     const r = g.getBoundingClientRect(), dx = ((e.clientX - r.left) * GW) / r.width, y = ((e.clientY - r.top) * GH) / r.height, x = FACE[key].flip ? GW - dx : dx;
@@ -670,7 +667,16 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   };
   const onUp = (e: PointerEvent) => {
     if (endPtr(e)) return;
-    if (gd) { const d = gd; gd = null; if (d.moved) { st.hist.push(d.snap); sup = true; setTimeout(() => { sup = false; }, 60); draw(); } return; }
+    const t = gt;
+    gt = null;
+    if (gd) { const d = gd; gd = null; if (d.moved) { st.hist.push(d.snap); draw(); return; } }
+    if (t) {
+      const g = document.getElementById("dro-grid");
+      if (!g || t.id !== e.pointerId || Math.hypot(e.clientX - t.x, e.clientY - t.y) >= 10) return;
+      const r = g.getBoundingClientRect();
+      gridTap(((e.clientX - r.left) * GW) / r.width, ((e.clientY - r.top) * GH) / r.height);
+      return;
+    }
     if (!dn) return;
     const d = dn;
     dn = null;
@@ -694,7 +700,7 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   pg.addEventListener("pointerdown", onDown);
   pg.addEventListener("pointermove", onMove);
   pg.addEventListener("pointerup", onUp);
-  pg.addEventListener("pointercancel", endPtr);
+  pg.addEventListener("pointercancel", (e) => { gt = null; endPtr(e); });
   pg.addEventListener("wheel", onWheel, { passive: false });
   document.addEventListener("keydown", onKey);
   draw(true);

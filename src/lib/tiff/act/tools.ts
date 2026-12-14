@@ -413,6 +413,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
       "puts the job on that site, or on a new site under the client when none is at that address, and says on the card when they're already a customer. " +
       "Stage: a Work Order for work to do (a service call, a fault, checking an issue, going there now); a Quote when a price is asked for. " +
       "When the client has several sites and no address was said, or two clients answer to the name, it says so: ask which. " +
+      "When they say it's a new client (none of those), draft it again with new_client true: the card makes a new client by the name said. " +
       "It returns any open job already at that site: offer it with offer_jobs (new_job true), unless they said it's unrelated to earlier work.",
     inputSchema: {
       type: "object",
@@ -421,6 +422,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
         address: str("The site's address as said, if said"),
         work: str("What the job is for"),
         stage: { type: "string", enum: ["Quote", "Work Order"], description: "Work Order for work to do; Quote for a price" },
+        new_client: { type: "boolean", description: "True when they said it's a new client, not one already kept" },
         replaces: str("The id of a card from earlier this conversation that this one changes"),
       },
       required: ["client", "work", "stage"],
@@ -430,10 +432,13 @@ export const ACT_TOOLS: readonly ActTool[] = [
       const client = s(input.client);
       const address = s(input.address);
       const book = await st.book();
-      const w = whoAndWhere(book, { client, place: address });
-      if (w.several.length) refuse(`More than one client answers to "${client}": ${w.several.map((c) => `${c.name}${c.address ? ` (${c.address})` : ""}`).join("; ")}. Ask which.`);
+      /* "New client" is an answer: the name said is looked up no more, and the card makes a client by it (bug 186) */
+      const fresh = input.new_client === true;
+      if (fresh && !client) refuse("What's the new client called?");
+      const w = whoAndWhere(book, fresh ? { place: address } : { client, place: address });
+      if (w.several.length) refuse(`More than one client answers to "${client}": ${w.several.map((c) => `${c.name}${c.address ? ` (${c.address})` : ""}`).join("; ")}. Ask which, or whether it's a new client (then new_client true).`);
       if (w.whichSite) refuse(`${w.client!.name} has ${w.client!.sites.length} sites: ${w.client!.sites.map((x) => `${x.name}${x.address ? `, ${x.address}` : ""}`).join("; ")}. Ask which site, unless one was said.`);
-      const f = findJobs(book, { client, place: address });
+      const f = findJobs(book, fresh ? { place: address } : { client, place: address });
       for (const j of f.jobs) if (j.number) st.seen.set(j.number.toUpperCase(), { uuid: j.uuid, number: j.number, client: j.client, address: j.address });
       const existing = w.client;
       const lastJob = existing ? f.customers.find((c) => c.uuid === existing.uuid)?.lastJob ?? null : null;

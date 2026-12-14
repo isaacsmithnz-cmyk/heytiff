@@ -166,10 +166,21 @@ export function nameAlike(said: string | null | undefined, kept: string | null |
   const telling = k.map((w, i) => ({ w, v: best[i]!, generic: GENERIC.has(w) }));
   const tellingWords = telling.filter((t) => !t.generic);
   const saidLeft = s.filter((w, i) => !used.has(i) && !GENERIC.has(w));
+  /* a name said that is mostly something else, its book name answering
+     only loosely (by sound, said short, the start of a word), is another
+     name: a kindergarten said as "Bill and Kath Early Learning" is neither
+     a client kept as "William" (Bill is said for him) nor one kept as
+     "Katherine" (bug 186, Isaac, 14 December 2026: a kindergarten's name
+     answered to two people kept by a first name alone). Spelt the same, or
+     a letter out, it still counts: "Sam Lorem" said is a client kept as "Sam". */
+  const loose = (vs: number[]) => saidLeft.length >= vs.length && vs.some((v) => v < 0.9);
   /* a name of only generic words ("Air Group") needs every word said */
   if (!tellingWords.length) return best.every((v) => v > 0) && !saidLeft.length ? Math.min(...best) * 0.9 : 0;
-  if (best.every((v) => v > 0)) return Math.min(...best) * (saidLeft.length ? 0.85 : 1);
-  if (tellingWords.every((t) => t.v > 0)) return Math.min(...tellingWords.map((t) => t.v)) * (saidLeft.length ? 0.7 : 0.85);
+  if (best.every((v) => v > 0)) return loose(best) ? 0 : Math.min(...best) * (saidLeft.length ? 0.85 : 1);
+  if (tellingWords.every((t) => t.v > 0)) {
+    const vs = tellingWords.map((t) => t.v);
+    return loose(vs) ? 0 : Math.min(...vs) * (saidLeft.length ? 0.7 : 0.85);
+  }
   /* a person by surname alone: "Du Pont" for Samantha Du Pont, unless
      another first name was said against it */
   const last = telling[telling.length - 1]!;

@@ -63,6 +63,15 @@ describe("how names sound", () => {
     expect(nameAlike("Du Pont", "Samantha Du Pont")).toBeGreaterThanOrEqual(0.6);
     expect(nameAlike("Ben Du Pont", "Samantha Du Pont")).toBe(0);
   });
+  it("never takes a business said for a client kept by a first name it only sounds like (bug 186)", () => {
+    expect(nameAlike("Bill and Kath Early Learning", "William")).toBe(0);
+    expect(nameAlike("Bill and Kath Early Learning", "Katherine")).toBe(0);
+    expect(nameAlike("Bill and Kath Early Learning", "William Andrews")).toBe(0);
+    expect(nameAlike("Bill and Kath Early Learning", "Katherine Building")).toBe(0);
+    /* spelt the same it still counts, and a first name said short among fewer words left over */
+    expect(nameAlike("Sam Lorem", "Sam")).toBeGreaterThanOrEqual(0.6);
+    expect(nameAlike("Sam Du Pont Sampleton", "Samantha Du Pont")).toBeGreaterThanOrEqual(0.6);
+  });
 });
 
 describe("where a job is, as said", () => {

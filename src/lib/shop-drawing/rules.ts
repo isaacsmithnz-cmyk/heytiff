@@ -3,9 +3,12 @@
    Framework free: the same file is copied into the phone app. */
 import { FORMS, autoR, formP } from "./forms";
 import type { FormPiece, FormShape } from "./types";
+import { joinsTxt } from "./drawn";
 import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, OwnPiece, OwnSizes, Piece, Side, SideWay, Spigot, Tag, Vanes } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
+  /* a piece drawn from its faces has its sizes on its drawing, none by a letter */
+  drawn: {},
   elbow: {
     W: ["Width", "Across both ends"],
     L: ["Length", "Along the bottom end"],
@@ -218,6 +221,7 @@ export function lineName(pc: Piece, t: Tag): [string, string] {
 }
 
 export function val(pc: Piece, t: Tag): number {
+  if (pc.kind === "drawn") return 0;
   if (pc.kind === "own") {
     if (t === "D") return pc.p.D;
     const sp = sidePart(t), n = pc.p.pts.length;
@@ -236,6 +240,7 @@ export function val(pc: Piece, t: Tag): number {
    too (Isaac, 1 December 2026: "leave measurements blank. Then tap line to add number") ---------- */
 const DEP: Partial<Record<Tag, Tag[]>> = { S: ["L", "R"], E: ["L"], F: ["H"], T: ["W", "C0", "C1"], YU: ["H0", "H1"], ZU: ["D0", "D1"] };
 export function blankOf(pc: Piece, t: Tag): boolean {
+  if (pc.kind === "drawn") return false;
   const u = pc.unset;
   /* a radius that follows a width is blank till the width is given */
   if (pc.kind === "form") return u.includes(t) || (t === "R" && !!formOf(pc).rOf && u.includes(formOf(pc).rOf!) && pc.p.R === autoR(val(pc, formOf(pc).rOf!)));
@@ -454,6 +459,8 @@ function camFor(nx: number, ny: number): { yaw: number; pitch: number } {
   return { yaw: Math.round((Math.atan2(v[0], v[2]) * 180) / Math.PI), pitch: Math.max(-70, Math.min(70, Math.round((Math.asin(v[1]) * 180) / Math.PI))) };
 }
 export function faceList(pc: Piece): FaceDef[] {
+  /* a drawn piece's faces are set on its drawing */
+  if (pc.kind === "drawn") return [];
   if (pc.kind === "form") {
     /* each open end, by its size and join, then the body with the rest of its sizes */
     const def = formOf(pc);
@@ -525,6 +532,7 @@ export function nextFace(pc: Piece, id: string | null): FaceId | null {
 }
 /** A face in a line: its size and how it joins. */
 export function faceSub(pc: Piece, f: FaceDef): string {
+  if (pc.kind === "drawn") return summary(pc);
   const j = (k: EndKey) => (pc.ends[k] ? endTxt(pc, k) : "Closed");
   const g = (t: Tag) => fig(pc, t);
   if (pc.kind === "form") {
@@ -568,11 +576,16 @@ export function faceSub(pc: Piece, f: FaceDef): string {
 export const openChecks = (pc: Piece) => Object.values(pc.checks).filter((c) => !c.a);
 export const checkTags = (pc: Piece): Tag[] => [...openChecks(pc).flatMap((c) => c.tags), ...pc.unset];
 export const toCheck = (pc: Piece) =>
-  openChecks(pc).length + pc.unset.length + pc.spig.filter((s) => s.shape === "nofit").length;
+  openChecks(pc).length + pc.unset.length + (pc.kind === "drawn" ? pc.p.todo : 0) + pc.spig.filter((s) => s.shape === "nofit").length;
 export const totalToCheck = (pieces: Piece[]) => pieces.reduce((a, pc) => a + toCheck(pc), 0);
 
 export function summary(pc: Piece): string {
   const g = (t: Tag) => fig(pc, t);
+  /* drawn from its faces: its size each way, then how its open faces join */
+  if (pc.kind === "drawn") {
+    const j = joinsTxt(pc.p);
+    return `${pc.p.X} wide, ${pc.p.Y} high, ${pc.p.Z} deep${j ? ", " + j : ", closed all round"}`;
+  }
   if (pc.kind === "own") {
     const xs = pc.p.pts.map((q) => q[0]), ys = pc.p.pts.map((q) => q[1]);
     const all = pc.unset.some((t) => t !== "D") ? "" : `, ${Math.round(Math.max(...xs) - Math.min(...xs))} × ${Math.round(Math.max(...ys) - Math.min(...ys))} overall`;
@@ -622,6 +635,7 @@ export function settle(pc: BoxPiece): void {
    Returns an error in words when no shape can take the size; otherwise the lines that moved with it. */
 export function change(pc: Piece, t: Tag, v: number): { err: string } | { follow: Follow[] } {
   const follow: Follow[] = [];
+  if (pc.kind === "drawn") return { err: "A drawn piece's sizes are changed on its drawing." };
   if (pc.kind === "own") return changeOwn(pc, t, v);
   if (pc.kind === "form") return changeForm(pc, t, v);
   if (pc.kind === "box" && isTr(pc)) return changeTr(pc, t, v);
@@ -875,6 +889,7 @@ export const followWords = (f: Follow[]) => f.map((x) => `${x.name.toLowerCase()
 /* ---------- the make-up rows ---------- */
 export type Row = { k: string; t: string; s: string; w?: string | null; red?: boolean; add?: boolean };
 export function insTxt(pc: Piece): string {
+  if (pc.kind === "drawn") return pc.p.ins === "Nude" || !pc.p.ins ? "None" : pc.p.ins;
   const c = pc.checks.insul;
   const i = pc.ins;
   const at = c ? c.a : i.at;
@@ -892,6 +907,14 @@ export function rows(pc: Piece): Row[] {
   const ck = pc.checks;
   const g = (t: Tag) => fig(pc, t);
   R.push({ k: "name", t: "Piece", s: pc.name });
+  if (pc.kind === "drawn") {
+    const p = pc.p;
+    const sp = Object.values(p.fk).flatMap((K) => K?.spig ?? []);
+    R.push({ k: "drawn:size", t: "Overall", s: `${p.X} wide, ${p.Y} high, ${p.Z} deep` });
+    R.push({ k: "drawn:joins", t: "Open", s: joinsTxt(p) || "Closed all round" });
+    sp.forEach((x, i) => R.push({ k: "drawn:spig:" + i, t: "Spigot", s: `Ø${x.d} round` }));
+    if (p.todo) R.push({ k: "drawn:todo", t: "Sizes", s: `${p.todo} still to set`, w: "To check" });
+  }
   if (pc.kind === "own") {
     /* every face, how it joins: a side by its size */
     const fs: EndKey[] = [...pc.p.pts.map((_, i) => sideTag(i)), "front", "back"];
@@ -1105,6 +1128,7 @@ export const renumber = (pieces: Piece[]) => pieces.forEach((pc, i) => (pc.n = i
    change to one end moves the other ---------- */
 /** An end's opening: across, then up (or front to back on the top). */
 export function endSize(pc: Piece, k: EndKey): [number, number] {
+  if (pc.kind === "drawn") return [0, 0];
   if (pc.kind === "form") return [val(pc, formOf(pc).depth), val(pc, formOf(pc).across[k] ?? formOf(pc).depth)];
   if (pc.kind === "own") return isSide(k) ? [pc.p.D, val(pc, k)] : [pc.p.D, pc.p.D];
   if (pc.kind === "elbow") return k === "bottom" ? [pc.p.W, bEnd(pc.p)] : [pc.p.W, sEnd(pc.p)];
@@ -1114,6 +1138,7 @@ export function endSize(pc: Piece, k: EndKey): [number, number] {
 }
 /** The sizes that make an end's opening, in the same order. */
 export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
+  if (pc.kind === "drawn") return ["D", "D"];
   if (pc.kind === "form") return [formOf(pc).depth, formOf(pc).across[k] ?? formOf(pc).depth];
   if (pc.kind === "own") return ["D", isSide(k) ? k : "D"];
   if (pc.kind === "elbow") return k === "bottom" ? ["W", throat(pc) ? "E" : "L"] : ["W", throat(pc) ? "F" : "H"];
@@ -1122,7 +1147,7 @@ export function endTags(pc: Piece, k: EndKey): [Tag, Tag] {
 /** The end each kind meets another piece with. */
 export const FIRST_END: Record<string, EndKey> = { ...Object.fromEntries(Object.values(FORMS).flatMap((d) => (d.first && d.across[d.first] && !d.round ? [[d.name, d.first]] : []))), Transition: "left", "Mitred offset": "left", "Straight duct": "left", "Square throat radius bend": "bottom", "Square bend": "bottom", "Plenum box": "front", "Return air box": "front" };
 /** An open end another piece can start on: a side of a piece drawn by hand is a rectangle, its front and back aren't. */
-export const canJoin = (pc: Piece, k: EndKey) => isOpen(pc, k) && !(pc.kind === "own" && !isSide(k)) && !(pc.kind === "form" && (!formOf(pc).across[k] || formOf(pc).round || pc.shape === "round-spigot"));
+export const canJoin = (pc: Piece, k: EndKey) => pc.kind !== "drawn" && isOpen(pc, k) && !(pc.kind === "own" && !isSide(k)) && !(pc.kind === "form" && (!formOf(pc).across[k] || formOf(pc).round || pc.shape === "round-spigot"));
 export const joinOf = (pc: Piece, k: EndKey): Join | undefined => pc.joins?.find((j) => j.end === k);
 /** An end made the size of the one it meets: what moved with it, and its sizes no longer to set. */
 export function setEnd(pc: Piece, k: EndKey, [a, b]: [number, number]): Follow[] {

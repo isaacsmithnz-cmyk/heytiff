@@ -138,7 +138,7 @@ export function told(input: Piece[], text: string, current: number): Told {
             ? ", too big for the face"
             : ""),
     );
-  } else if (!nm && !note) {
+  } else if (!nm && !note && pc.kind !== "drawn") {
     if (pc.kind === "own") {
       set("D", num(/(\d{2,4})\s*(?:mm)?\s*deep|(?:deep|depth)\D{0,12}(\d{2,4})/));
       /* "side 2 450", and for an angled side "side 3 across 300", "side 3 up 200"; one worked out isn't given */
@@ -243,7 +243,8 @@ export function told(input: Piece[], text: string, current: number): Told {
     const w = em[2];
     const nv: End =
       w === "tdf" ? "TDF" : w === "raw" ? "Raw" : w === "closed" ? "Closed" : w.startsWith("turnout") ? "Turnout" : w.startsWith("turn") ? "Turn-in" : w.startsWith("slide") ? "Slide" : "Swage";
-    if (!(pc.kind === "elbow" && !(k in pc.ends)) && !(pc.kind === "own" && k !== "front" && k !== "back")) {
+    /* a drawn piece's faces and ends are said on its drawing */
+    if (pc.kind !== "drawn" && !(pc.kind === "elbow" && !(k in pc.ends)) && !(pc.kind === "own" && k !== "front" && k !== "back")) {
       const was = pc.ends[k] ? endTxt(pc, k) : "Closed";
       pc.ends[k] = nv;
       if (nv === "Turnout" || nv === "Turn-in") pc.turn[k] = Number(em[3]) || pc.turn[k] || (nv === "Turnout" ? 20 : 15);

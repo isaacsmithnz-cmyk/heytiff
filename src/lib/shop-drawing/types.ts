@@ -1,7 +1,9 @@
 /* A shop drawing: the pieces of sheetmetal drawn from a site sketch, kept on a job.
    Plain data, framework free: the same file is copied into the phone app. */
 
-export type Kind = "elbow" | "box" | "own" | "form";
+import type { DrawnSizes } from "./drawn";
+
+export type Kind = "elbow" | "box" | "own" | "form" | "drawn";
 /** The standard pieces that are a shape of their own (forms.ts). */
 export type FormShape = "radius-bend" | "mitre-bend" | "radius-offset" | "rect-round" | "radius-tee" | "square-tee" | "trouser" | "radius-branch" | "square-branch" | "shoe" | "round-spigot";
 /** A shape's sizes, each named by the shape: W is how deep it is on all but the round spigot; T is an angle. */
@@ -91,7 +93,11 @@ export type BoxPiece = Common & { kind: "box"; p: BoxSizes };
 export type OwnPiece = Common & { kind: "own"; p: OwnSizes };
 /** A round spigot's damper is on unless it's said plain. */
 export type FormPiece = Common & { kind: "form"; shape: FormShape; p: FormSizes; plain?: boolean };
-export type Piece = ElbowPiece | BoxPiece | OwnPiece | FormPiece;
+/** A piece drawn from its faces (drawn.ts): its faces as drawn, and the picture of it in 3D the drawing page took
+    when it was kept, a PNG as a data URL. Its ends, turnouts and spigots are on its faces, so the piece's own lists
+    are empty. */
+export type DrawnPiece = Common & { kind: "drawn"; p: DrawnSizes; pic?: string };
+export type Piece = ElbowPiece | BoxPiece | OwnPiece | FormPiece | DrawnPiece;
 
 export type Drawing = {
   pieces: Piece[];

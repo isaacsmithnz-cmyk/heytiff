@@ -1,0 +1,96 @@
+/* Draw your own, as it sits on a phone (ui.ts). Built to the mock he said build
+   (https://claude.ai/artifact/WTi8TVDUj2CPaEsrEUs9an, v17), on the design file's
+   scale: 44 controls, 20 the phone's screen title, 16 what's tapped, 14 and 13 the rest. */
+
+.dro {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 14px;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.dro button { font-family: inherit; }
+.dro svg { display: block; max-width: 100%; }
+
+.dro-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; }
+.dro-ttl { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; text-align: center; }
+.dro-top .dro-w { justify-self: start; font-size: 16px; }
+.dro-top .dro-w.dn { justify-self: end; }
+.dro-sub { color: var(--q); font-size: 13px; min-height: 18px; margin: 0 0 8px; text-align: center; }
+.dro-err { color: var(--red-w); font-size: 14px; min-height: 20px; margin-top: 4px; font-weight: 500; }
+
+/* a word to press: blue, no box */
+.dro-w { background: none; border: 0; color: var(--press); font-weight: 600; font-size: 16px; padding: 0; min-height: 44px; cursor: pointer; }
+.dro-w:disabled { color: var(--q); cursor: default; }
+.dro-w.cur { color: var(--ink); }
+.dro-w:focus-visible, .dro-main:focus-visible, .dro-tools button:focus-visible, .dro-kb button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.dro-words { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.dro-panel .dro-words .dro-w { padding: 0 12px; }
+.dro-words.foot { margin-top: auto; padding-bottom: 16px; }
+
+.dro-main { background: var(--press); color: var(--paper); border: 0; border-radius: 10px; height: 44px; font-size: 16px; font-weight: 600; padding: 0 24px; cursor: pointer; }
+.dro-main.wide { width: 100%; margin-top: 8px; }
+
+/* the 3D */
+.dro-stage { position: relative; width: 343px; max-width: 100%; margin: 8px auto 0; }
+.dro-stage.small { width: 230px; }
+.dro-stage canvas { display: block; width: 100%; height: auto; cursor: grab; touch-action: none; }
+.dro-stage svg.dro-d3 { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.dro-dl { position: absolute; transform: translate(-50%, -50%); min-width: 44px; min-height: 44px; padding: 0 4px; border: 0; background: transparent; font-size: 16px; font-weight: 700; text-shadow: 0 0 4px var(--paper), 0 0 4px var(--paper), 0 0 4px var(--paper); cursor: pointer; }
+.dro-lb { position: absolute; transform: translate(-50%, -50%); font-size: 14px; font-weight: 600; color: var(--press); pointer-events: none; text-shadow: 0 0 4px var(--paper), 0 0 4px var(--paper); text-align: center; }
+.dro-lb b { display: block; color: var(--ink); font-weight: 700; }
+.dro-lb.on { background: var(--press); color: var(--paper); text-shadow: none; border-radius: 10px; padding: 2px 8px; }
+.dro-lb.on b { color: var(--paper); }
+.dro-chev { position: absolute; bottom: -4px; width: 44px; height: 44px; background: none; border: 0; color: var(--press); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.dro-chev.l { left: -8px; }
+.dro-chev.r { right: -8px; }
+.dro-chev svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.dro-vb[hidden] { display: none; }
+
+/* how many, the insulation, a note */
+.dro-rows { margin-top: 4px; }
+.dro-rows .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); font-size: 16px; }
+.dro-rows .v { background: none; border: 0; font-size: 16px; font-weight: 600; color: var(--ink); min-height: 44px; padding: 0; cursor: pointer; max-width: 210px; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.dro-rows .v.add { color: var(--press); }
+.dro-rows .v.nt { -webkit-mask-image: linear-gradient(90deg, var(--ink) 80%, transparent); mask-image: linear-gradient(90deg, var(--ink) 80%, transparent); }
+.dro-rows .step { display: flex; align-items: center; gap: 8px; }
+.dro-rows .step b { min-width: 28px; text-align: center; font-size: 16px; }
+.dro-rows .step button { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--edge); background: var(--paper); color: var(--press); font-size: 20px; font-weight: 600; cursor: pointer; }
+.dro-rows .step button:disabled { color: var(--q); }
+
+/* a face on its grid */
+.dro-gw { position: relative; flex: 1 1 auto; min-height: 0; display: flex; justify-content: center; align-items: flex-start; width: 100%; }
+.dro-gw.crop { overflow: hidden; }
+.dro-gw svg { flex: none; overflow: visible; }
+.dro-grid { touch-action: manipulation; cursor: crosshair; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); }
+.dro-tools { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: auto; border-top: 1px solid var(--line); padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
+.dro-tools button { background: none; border: 0; color: var(--press); font-size: 13px; font-weight: 600; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.dro-tools button:disabled { color: var(--q); cursor: default; }
+.dro-tools button.cur { color: var(--ink); }
+.dro-tools svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* the size being set sits under the drawing, the keys under it, so the drawing stays in view */
+.dro-panel { margin-top: auto; border-top: 1px solid var(--line); padding: 4px 0 8px; }
+.dro-panel .ph { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+.dro-panel .pl { font-weight: 600; font-size: 16px; }
+.dro-x { width: 44px; height: 44px; margin-right: -12px; background: none; border: 0; color: var(--press); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.dro-x svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2.2; fill: none; stroke-linecap: round; }
+.dro-panel .ask { display: flex; gap: 8px; align-items: center; }
+.dro-panel .val { flex: 1; min-width: 0; height: 44px; border: 1px solid var(--ink); border-radius: 6px; padding: 0 12px; font-size: 20px; font-weight: 700; display: flex; align-items: center; }
+.dro-panel .val .d { border-radius: 6px; padding: 0 2px; margin-left: -2px; }
+.dro-panel .val .d.sel { background: var(--sel); }
+.dro-panel .val .car { width: 2px; height: 24px; background: var(--press); margin-left: 1px; }
+.dro-panel .val .mm { color: var(--q); font-weight: 500; font-size: 14px; margin-left: auto; }
+.dro-panel textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); border-radius: 6px; padding: 8px 12px; resize: none; margin: 4px 0 8px; -webkit-user-select: text; user-select: text; }
+.dro-kb { margin: 0 calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); background: var(--soft); padding: 8px 8px max(24px, env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.dro-kb button { height: 44px; border: 1px solid var(--edge); border-radius: 10px; background: var(--paper); font-size: 20px; font-weight: 500; color: var(--ink); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.dro-kb button.fn { background: transparent; border-color: transparent; }
+.dro-kb svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }

@@ -4,7 +4,8 @@
    Framework free: the same file is copied into the phone app. */
 import { edgeOut, formEdges, formOf, fp, val, endShort, faceList, faceWants, isOpen, isTr, kindsOf, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
 import { COLLAR } from "./forms";
-import type { BoxPiece, ElbowPiece, ElbowSizes, FormPiece, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
+import type { BoxPiece, DrawnPiece, ElbowPiece, ElbowSizes, FormPiece, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
+import { area, fromSizes, geoOf, KV, legMm, lenMm, SHUT, shownLegs, sideAx, SIZED, TURN_MM, upWord, VIEW_NAME, type View } from "./drawn";
 
 export const INK = "#050505";
 export const GREYQ = "#5F6A79";
@@ -21,6 +22,8 @@ export type Mark =
   | { k: "path"; d: string; stroke: string; width: number; fill?: string; dash?: string; round?: boolean }
   | { k: "text"; x: number; y: number; text: string; size: number; weight: number; fill: string; anchor: "start" | "middle" | "end"; rotate?: number; halo?: boolean }
   | { k: "dot"; x: number; y: number; r: number; fill: string }
+  /** A picture: a drawn piece's 3D, as the drawing page took it, kept to its own shape inside the box. */
+  | { k: "img"; x: number; y: number; w: number; h: number; href: string }
   /** A wide, invisible target over a line or shape; pressing it opens that size (or spigot "SP0"). */
   | { k: "hit"; d: string; tag: string; width: number; area?: boolean };
 /** A spigot that can be dragged across its face: where it's drawn, and how far one mm along and up its face is on the
@@ -339,6 +342,12 @@ function solidBox(p: BoxPiece["p"]): Face3[] {
    no face but a way in, the far walls inside seen through it, darker, its frame round it (TDF's 35 and a turnout
    fold out, a turn-in folds in) and its lining inside it ("insulation not showing"). */
 export function iso(pc: Piece, w: number, h: number, o: ViewOpts): Scene {
+  /* a piece drawn from its faces is the picture its drawing page took; with none, the box it fills */
+  if (pc.kind === "drawn") {
+    const m = o.thumb ? 4 : 14;
+    if (pc.pic) return { w, h, marks: [{ k: "img", x: m, y: m, w: w - 2 * m, h: h - 2 * m, href: pc.pic }], label: "3D" };
+    return iso({ ...pc, kind: "box", p: { W: pc.p.X, D0: pc.p.Z, D1: pc.p.Z, H0: pc.p.Y, H1: pc.p.Y }, spig: [], ends: {} }, w, h, { ...o, hit: false });
+  }
   const CV = camVecs(o.cam ?? DEFCAM);
   const pj = (q: V3): V2 => [dot(q, CV.r) * 1.2247, -dot(q, CV.u) * 1.2247];
   const F = pc.kind === "elbow" ? solidElbow(pc.p) : pc.kind === "own" ? solidOwn(pc.p) : pc.kind === "form" ? solidForm(pc) : solidBox(pc.p);
@@ -679,6 +688,7 @@ export function views(pc: Piece): Flat[] {
     return V;
   }
   if (pc.kind === "own") return ownViews(pc);
+  if (pc.kind === "drawn") return drawnViews(pc);
   if (pc.kind === "form") return formViews(pc);
   if (isTr(pc)) return trViews(pc);
   const { W, D0, D1, H0, H1 } = pc.p;
@@ -961,6 +971,76 @@ function trViews(pc: BoxPiece): Flat[] {
   return [side("Front", H0, H1, Y, "H0", "H1", "YU", "Y", true), side("From above", D0, D1, Z, "D0", "D1", "ZU", "Z", false)];
 }
 
+/** A piece drawn from its faces: each face drawn, flat, with the sizes its drawing showed (the ones set and the ones
+    worked out from them; one still to set an orange line), how each open end joins beside it, a rounded corner's
+    radius inside it, and its spigots. Seen as drawn: the front, from above (the back at the top), the right side. */
+function drawnViews(pc: DrawnPiece): Flat[] {
+  const m = fromSizes(pc.p);
+  const out: Flat[] = [];
+  for (const v of ["front", "top", "side"] as View[]) {
+    const f = m.f[v];
+    if (!f.closed) continue;
+    const P = f.pts as V2[], n = P.length, G = geoOf(f), sg = area(f.pts) > 0 ? 1 : -1;
+    const segs: Seg[] = [];
+    P.forEach((a, i) => {
+      const b = P[(i + 1) % n], g0 = G[i], g1 = G[(i + 1) % n];
+      segs.push({ a: g0 ? (g0.p2 as V2) : a, b: g1 ? (g1.p1 as V2) : b, t: null });
+      if (g0) g0.arc.forEach((q, k) => { if (k) segs.push({ a: g0.arc[k - 1] as V2, b: q as V2, t: null }); });
+    });
+    for (const [a, b] of f.lines) segs.push({ a: a as V2, b: b as V2, t: null });
+    const dims: Dim[] = [];
+    const placed: { off: V2; lo: number; hi: number }[] = [];
+    /* sizes on the same side of the face that would overlap step out, one past the other */
+    const put = (a: V2, b: V2, off: V2, t: string, text: string) => {
+      const along = Math.abs(off[0]) > 0.5 ? 1 : 0, lo = Math.min(a[along], b[along]), hi = Math.max(a[along], b[along]);
+      const lvl = 1 + placed.filter((x) => x.off[0] === off[0] && x.off[1] === off[1] && x.lo < hi - 0.5 && lo < x.hi - 0.5).length;
+      placed.push({ off, lo, hi });
+      dims.push({ a, b, off: [off[0] * (1 + (lvl - 1) * 1.6), off[1] * (1 + (lvl - 1) * 1.6)], t, text });
+    };
+    for (const { i, ax, known } of shownLegs(m, v)) {
+      const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const nx = (sg * (b[1] - a[1])) / l, ny = (-sg * (b[0] - a[0])) / l;
+      const t = `d:${v}:${i}:${ax}`, mm = known ? String(legMm(f, i, ax)) : "";
+      if (sideAx(f.pts, i) >= 0) {
+        put(a, b, Math.abs(nx) > Math.abs(ny) ? [Math.sign(nx), 0] : [0, Math.sign(ny)], t, mm);
+      } else if (ax === 1) {
+        const sx = nx > 0 ? Math.max(a[0], b[0]) : Math.min(a[0], b[0]);
+        put([sx, a[1]], [sx, b[1]], [nx > 0 ? 1 : -1, 0], t, mm && `${upWord(m, KV[v][0], i)} ${mm}`);
+      } else {
+        const sy = ny > 0 ? Math.max(a[1], b[1]) : Math.min(a[1], b[1]);
+        put([a[0], sy], [b[0], sy], [0, ny > 0 ? 1 : -1], t, mm && `Across ${mm}`);
+      }
+    }
+    const labels: Lab[] = [];
+    P.forEach((a, i) => {
+      const j = f.ends[i];
+      if (!j || (SHUT(j) && j !== "End cap")) return;
+      const b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const nx = (sg * (b[1] - a[1])) / l, ny = (-sg * (b[0] - a[0])) / l;
+      labels.push({ p: [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4], text: SIZED(j) ? `${j} ${f.esz[i] ?? TURN_MM}` : j, col: INK, dy: ny > 0.5 ? -8 : ny < -0.5 ? 8 : 0, anchor: nx > 0.5 ? "end" : nx < -0.5 ? "start" : "middle" });
+    });
+    G.forEach((g, i) => { if (g) labels.push({ p: [g.c[0] + (g.mid[0] - g.c[0]) * 0.45, g.c[1] + (g.mid[1] - g.c[1]) * 0.45], text: `R${f.round[i]}`, col: f.rtyped[i] ? INK : ORANGE_WORD }); });
+    const shapes: Shp[] = [];
+    for (const key of KV[v]) {
+      const K = m.fk[key];
+      /* what's on the face away from you is drawn from this side: its parts' joins and its spigots, dashed */
+      const back = key[0] === "n";
+      for (const pt of K.parts) if (!SHUT(pt.join) || pt.join === "End cap") labels.push({ p: pt.p as V2, text: back ? `${pt.join} at the back` : pt.join, col: INK });
+      for (const sp of K.spig) {
+        shapes.push({ pts: oval(sp.p[0], sp.p[1], sp.d, sp.d), t: "", dash: back, col: INK });
+        labels.push({ p: sp.p as V2, text: `Ø${sp.d}`, col: INK, fitW: sp.d });
+      }
+    }
+    for (let i = 0; i < f.lines.length; i++) if (f.typed["l" + i]) {
+      const [a, b] = f.lines[i];
+      labels.push({ p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dy: -8, text: String(lenMm(f, a as V2, b as V2)), col: INK });
+    }
+    const sl = P.some((_, i) => sideAx(f.pts, i) < 0);
+    out.push({ name: VIEW_NAME[v], pts: P, segs, dims, labels, flanges: [], shapes, margin: sl ? [40, 70, 40, 70] : null });
+  }
+  return out;
+}
+
 export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
   /* room for the sizes round it grows with how far out they sit, so a bigger figure isn't cut off at the edge */
   const mk = Math.max(1, (o.dd ?? 15) / 15);
@@ -1036,6 +1116,7 @@ export function svgString(sc: Scene, font = "Plus Jakarta Sans, sans-serif"): st
   for (const m of sc.marks) {
     if (m.k === "path")
       out += `<path d="${m.d}" stroke="${m.stroke}" stroke-width="${m.width}" fill="${m.fill ?? "none"}"${m.dash ? ` stroke-dasharray="${m.dash}"` : ""}${m.round ? ' stroke-linecap="round"' : ""} stroke-linejoin="round"/>`;
+    else if (m.k === "img") out += `<image x="${m.x.toFixed(1)}" y="${m.y.toFixed(1)}" width="${m.w.toFixed(1)}" height="${m.h.toFixed(1)}" href="${esc(m.href)}"/>`;
     else if (m.k === "dot") out += `<circle cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="${m.r}" fill="${m.fill}"/>`;
     else if (m.k === "text") {
       const y = m.y + m.size * 0.35;

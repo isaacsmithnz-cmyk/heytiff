@@ -31,7 +31,7 @@ import { Field } from "@/components/parts/field";
 import { Chooser } from "@/components/parts/chooser";
 import { NO_PACK } from "@/lib/studio/packs/merge";
 import { Tick } from "@/components/parts/tick";
-import { canJoin, joinOnSystem } from "@/lib/studio/room-edit";
+import { canJoin, joinOnSystem, joinRefusal } from "@/lib/studio/room-edit";
 import {
   addBandUnit,
   addHead,
@@ -745,9 +745,12 @@ export function SystemBuilder({
     [perRoom, pack, basis, headPool, ductedFamily]
   );
   const firstHeadType = view?.heads[0] ? (iduRowOf(pack, view.heads[0].model)?.form_factor ?? null) : null;
+  /* the head type a new system was started with, from the one built before it */
+  const startHeadType = typeof sys?.settings.headType === "string" ? (sys.settings.headType as FormFactor) : null;
   const headType: FormFactor | null =
     (formFactor && headTypes.some((t) => t.value === formFactor) ? formFactor : null) ??
     (firstHeadType && headTypes.some((t) => t.value === firstHeadType) ? firstHeadType : null) ??
+    (startHeadType && headTypes.some((t) => t.value === startHeadType) ? startHeadType : null) ??
     (headTypes.some((t) => t.value === (ductedFamily ? "ducted" : "wall"))
       ? ductedFamily
         ? "ducted"
@@ -1141,7 +1144,8 @@ export function SystemBuilder({
               }}
               onJoin={() => {
                 if (!ticks) return;
-                setTicks(null);
+                /* Combine stays on, its ticks cleared, until Done */
+                setTicks([]);
                 write(joinOnSystem(draft, given, ticks, view.sys.id));
               }}
               next={next}
@@ -1473,9 +1477,14 @@ export function SystemBuilder({
               Discard changes
             </button>
           )}
+          {/* Save system saves whatever the combination: an outdoor picked
+              before every head is in is kept as a placeholder while the rest
+              is drawn, the red line beside it and on the system's screen
+              until it's right (the 3570 walk, 10 December 2026: PUHY-P500 at
+              33% connected couldn't be saved) */}
           <button
             className={next ? "pt-btn pt-btn--36 pt-btn--main" : "ds-sb-btn primary"}
-            disabled={!!view && view.blocking.length > 0}
+            disabled={!next && !!view && view.blocking.length > 0}
             onClick={() => (dirty ? onCommit(draft) : onClose())}
           >
             {next ? "Save system" : "Done"}
@@ -2150,6 +2159,7 @@ function PipingRail({
   const canCombine = next && !!onTicks && zoneIds.length >= 2;
   const ticked = ticks ? ticks.filter((id) => zoneIds.includes(id)) : null;
   const joinable = !!ticked && ticked.length >= 2 && canJoin(draft, ticked);
+  const refused = ticked ? joinRefusal(draft, ticked) : null;
   const tickZone = (id: string) =>
     ticked && onTicks?.(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]);
   const tickBox = (id: string, name: string) =>
@@ -2733,14 +2743,12 @@ function PipingRail({
             on, Combine and Cancel take the place of both */}
         {ticked ? (
           <div className="ds-sb-addwrap two" style={{ paddingLeft: gutter }}>
-            {ticked.length >= 2 && !joinable && (
-              <span className="ds-sb-state bad wrap">{ticked.length === 2 ? "These two don't touch" : "These don't all touch"}</span>
-            )}
+            {refused && <span className="ds-sb-state bad wrap">{refused}</span>}
             <button type="button" className="pt-btn pt-btn--36 pt-btn--main" disabled={!joinable} onClick={onJoin}>
               <span className="pt-btn__word">{ticked.length >= 2 ? `Combine ${ticked.length} zones` : "Combine"}</span>
             </button>
             <button type="button" className="pt-btn pt-btn--36 pt-btn--second" onClick={() => onTicks?.(null)}>
-              <span className="pt-btn__word">Cancel</span>
+              <span className="pt-btn__word">Done</span>
             </button>
           </div>
         ) : (canAdd || canCombine) && (
@@ -3055,7 +3063,10 @@ function UnitDetail({
           )}
         </dl>
       )}
-      {alloc.serves !== "system" && airway && (
+      {/* the next flow has no Rooms it serves: a head serves its zone, and
+          zones are put together with Combine (the 3570 walk, 10 December
+          2026: it was a second way to do the same thing) */}
+      {alloc.serves !== "system" && airway && !next && (
         <div className="ds-sb-serves" role="group" aria-label="Rooms it serves">
           <span className="ds-sb-label">Rooms it serves</span>
           {view.zones.map((z) => {
@@ -3103,7 +3114,7 @@ function UnitDetail({
       {airway && (!next || (alloc.serves === "system" ? view.zones.length : served.length) > 1) && (
         <ZoningPanel draft={draft} pack={pack} sys={sys} alloc={alloc} onChange={onChange} next={next} />
       )}
-      {alloc.serves !== "system" && !airway && (
+      {alloc.serves !== "system" && (!airway || next) && (
         <label className="ds-sb-field">
           <span>Zone</span>
           <select

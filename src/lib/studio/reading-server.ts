@@ -28,6 +28,7 @@ import {
   type SheetReading,
   type SiteReading,
   type SpaceKind,
+  ownRobes,
 } from "./reading";
 import { distToSegment } from "./geometry";
 import { MARK, markKey } from "./schedule";
@@ -242,7 +243,8 @@ export function toSheet(raw: Raw, furniture: Raw, sheetId: string, k: number, ox
     if (sp.name && sp.name !== read[i].name && read.filter((r) => norm(r.name) === was).length === 1) renamed.set(was, sp.name);
   });
   const roomOf = (v: unknown) => renamed.get(norm(s(v))) ?? s(v);
-  return {
+  /* each robe named for the room it opens off (reading.ts ownRobes) */
+  return ownRobes({
     sheetId,
     planUp,
     spaces,
@@ -266,7 +268,7 @@ export function toSheet(raw: Raw, furniture: Raw, sheetId: string, k: number, ox
       .filter((c) => (CHECKLIST as readonly string[]).includes(s(c.item)))
       .map((c): ReadCheck => ({ item: s(c.item) as ReadCheck["item"], found: c.status === "found", count: n(c.count), note: s(c.note) })),
     flags: [],
-  };
+  });
 }
 
 /* ── what the plan prints, by its own words ── */

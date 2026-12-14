@@ -133,7 +133,7 @@ describe("a system's screen", () => {
 });
 
 describe("a system's zones' Combine", () => {
-  it("ticks in place of the switches, says when they don't touch, and combines the ticked", () => {
+  it("ticks in place of the switches, combines the ticked whether they touch or not, and ends on Done", () => {
     const made = newSystem(house(), pack.meta.version);
     const d = claimZone(made.doc, made.systemId, "living");
     const onCombine = jest.fn();
@@ -151,14 +151,16 @@ describe("a system's zones' Combine", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Bed 1" }));
     expect(onCombine).toHaveBeenLastCalledWith(["bed1"]);
 
+    /* the robe doesn't touch the living room, and combines all the same
+       (the 3570 walk, 10 December 2026) */
     rerender(<SystemScreen {...p} combine={["living", "robe"]} />);
-    expect(screen.getByText("These two don't touch")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Combine 2 zones" })).toBeDisabled();
+    expect(screen.queryByText("These two don't touch")).toBeNull();
+    expect(screen.getByRole("button", { name: "Combine 2 zones" })).toBeEnabled();
 
     rerender(<SystemScreen {...p} combine={["living", "bed1"]} />);
     fireEvent.click(screen.getByRole("button", { name: "Combine 2 zones" }));
     expect(onJoin).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onCombine).toHaveBeenLastCalledWith(null);
 
     // the screen gone, its ticks go too

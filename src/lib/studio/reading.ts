@@ -559,3 +559,82 @@ export function pagesToSend(total: number, from: number, most: number): number[]
   const start = Math.min(Math.max(0, from), Math.max(0, total - 1));
   return Array.from({ length: Math.max(0, Math.min(most, total - start)) }, (_, i) => start + i);
 }
+
+/* ── a robe named for its room ──────────────────────────────────────────── */
+
+/* EACH ROBE NAMED FOR THE ROOM IT OPENS OFF (the 3570 walk, 10 December
+   2026: four robes all read WIR, so the zone list and Combine couldn't tell
+   them apart). A space the plan names only as a robe (WIR, W.I.R., Robe,
+   Walk-in robe) takes the name of the bedroom its door opens into, else of
+   the one bedroom it shares a wall with: "Bed 2 WIR". Where no door and no
+   one bedroom says whose it is, it keeps its name. What she put in it (its
+   doors, marks, furniture) goes with the new name. */
+
+const BARE_ROBE = /^(w\.?\s?i\.?\s?r\.?|w\.?\s?i\.?\s?c\.?|robe|walk[- ]?in robe|walk[- ]?in wardrobe)$/i;
+const SLEEPS = /\b(bed|beds|bedroom|master|guest|nursery|retreat|suite)\b/i;
+const NOT_A_BEDROOM = /\b(ensuite|en suite|bath|bathroom|shower|wc|toilet|powder|wir|wic|robe|robes|wardrobe|hall|hallway|landing)\b/i;
+
+const segDist = (p: ReadPoint, a: ReadPoint, b: ReadPoint): number => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+};
+const nearOutline = (p: ReadPoint, poly: ReadPoint[], tol: number): boolean =>
+  inside(p, poly) || poly.some((q, i) => segDist(p, q, poly[(i + 1) % poly.length]) <= tol);
+const meets = (a: ReadPoint[], b: ReadPoint[], tol: number): boolean =>
+  a.some((p) => nearOutline(p, b, tol)) || b.some((p) => nearOutline(p, a, tol));
+
+export function ownRobes(sheet: SheetReading): SheetReading {
+  const beds = sheet.spaces.filter((sp) => SLEEPS.test(sp.name) && !NOT_A_BEDROOM.test(sp.name) && sp.outline.length >= 3);
+  if (!beds.length) return sheet;
+  const renamed = new Map<number, string>();
+  sheet.spaces.forEach((sp, i) => {
+    const bare = sp.name.trim();
+    if (!BARE_ROBE.test(bare) || sp.outline.length < 3) return;
+    const xs = sp.outline.map((p) => p.x);
+    const ys = sp.outline.map((p) => p.y);
+    /* a quarter of its narrow side: a wall's width on any robe, at any scale */
+    const tol = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 4;
+    const doors = sheet.openings.filter(
+      (o) => o.kind === "door" && nearOutline({ x: (o.a.x + o.b.x) / 2, y: (o.a.y + o.b.y) / 2 }, sp.outline, tol)
+    );
+    const byDoor = beds.filter((b) =>
+      doors.some((o) => nearOutline({ x: (o.a.x + o.b.x) / 2, y: (o.a.y + o.b.y) / 2 }, b.outline, tol))
+    );
+    const byWall = beds.filter((b) => meets(sp.outline, b.outline, tol));
+    const owner = byDoor.length === 1 ? byDoor[0] : byDoor.length === 0 && byWall.length === 1 ? byWall[0] : null;
+    if (owner) renamed.set(i, `${owner.name.trim()} ${bare}`);
+  });
+  if (!renamed.size) return sheet;
+  /* its doors, marks and furniture: those in it or on its walls, by place,
+     as every robe had the same name */
+  const ownerAt = (bare: string, at: ReadPoint[]): string | null => {
+    for (const [i, name] of renamed) {
+      const sp = sheet.spaces[i];
+      if (norm(sp.name) !== norm(bare)) continue;
+      const xs = sp.outline.map((p) => p.x);
+      const ys = sp.outline.map((p) => p.y);
+      const tol = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 4;
+      const mid = at.length ? { x: at.reduce((t, p) => t + p.x, 0) / at.length, y: at.reduce((t, p) => t + p.y, 0) / at.length } : null;
+      if (mid && nearOutline(mid, sp.outline, tol)) return name;
+    }
+    return null;
+  };
+  return {
+    ...sheet,
+    spaces: sheet.spaces.map((sp, i) => (renamed.has(i) ? { ...sp, name: renamed.get(i)! } : sp)),
+    openings: sheet.openings.map((o) => {
+      const to = BARE_ROBE.test(o.room.trim()) ? ownerAt(o.room, [o.a, o.b]) : null;
+      return to ? { ...o, room: to } : o;
+    }),
+    marks: sheet.marks.map((m) => {
+      const to = BARE_ROBE.test(m.room.trim()) ? ownerAt(m.room, m.outline) : null;
+      return to ? { ...m, room: to } : m;
+    }),
+    furniture: sheet.furniture.map((f) => {
+      const to = BARE_ROBE.test(f.room.trim()) ? ownerAt(f.room, f.outline) : null;
+      return to ? { ...f, room: to } : f;
+    }),
+  };
+}

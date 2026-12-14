@@ -124,7 +124,7 @@ function PageThumb({ imageRef, alt, planImages }: { imageRef: string; alt: strin
   return url ? <img src={url} alt={alt} /> : <span className="jpl-page-blank" aria-hidden="true" />;
 }
 
-function LinkJobDialog({
+export function LinkJobDialog({
   doc,
   onMutate,
   planImages,

@@ -19,7 +19,7 @@ import type { DesignDocument } from "@/lib/studio/document";
 import { boundsOfPoints, formatArea, isAxisAlignedRect, polygonArea, unitsToMeters } from "@/lib/studio/geometry";
 import { ORIENT_LABELS, ORIENT_MULT, orientationFromWalls, type GlazingLevel, type Orientation, type RoomCondition } from "@/lib/studio/loads";
 import { roomAreaM2, roomLoadKw, type RoomObj } from "@/lib/studio/loads-room";
-import { canJoin, readHeightOf } from "@/lib/studio/room-edit";
+import { canJoin, joinRefusal, readHeightOf } from "@/lib/studio/room-edit";
 import type { Suggestion } from "@/lib/studio/rooms-from-reading";
 import { zoneIdsOf } from "@/lib/studio/zones";
 import { kwWords } from "@/lib/studio/system-rows";
@@ -117,7 +117,7 @@ export function RoomsPanel({
         />
         {pickedRooms.length >= 2 && !joinable ? (
           <StackGroup>
-            <StackRow danger name={pickedRooms.length === 2 ? "These two don't touch" : "These don't all touch"} />
+            <StackRow danger name={joinRefusal(doc, pickedRooms.map((r) => r.id)) ?? "These can't combine"} />
           </StackGroup>
         ) : null}
         <StackGroup>
@@ -207,6 +207,7 @@ export function RoomPanel({
   onEditSystem,
   onDelete,
   onLeaveOut,
+  onSplit,
   back,
   onBack,
   onMove,
@@ -229,6 +230,8 @@ export function RoomPanel({
   onDelete: () => void;
   /** off the design, kept to put back (left-out.ts); absent on a room a system has */
   onLeaveOut?: () => void;
+  /** Split zone: a line drawn across it on the plan makes it two */
+  onSplit?: () => void;
 }) {
   const nameRef = useRef<HTMLInputElement>(null);
   const room = doc.objects.find((o): o is RoomObj => o.id === roomId && o.type === "room" && o.geometry.kind === "polygon");
@@ -341,6 +344,7 @@ export function RoomPanel({
         </StackGroup>
         <StackGroup>
           {onLeaveOut ? <StackRow blue name="Leave out" onPress={onLeaveOut} /> : null}
+          {onSplit ? <StackRow blue name="Split zone" onPress={onSplit} /> : null}
           <StackRow danger name="Delete zone" onPress={onDelete} />
         </StackGroup>
       </StackScreen>

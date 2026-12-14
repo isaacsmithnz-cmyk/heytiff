@@ -253,25 +253,31 @@ function joining(): { doc: DesignDocument; systemId: string } {
 const rail = () => document.querySelector(".ds-sb-rail") as HTMLElement;
 
 describe("Combine zones in the window", () => {
-  it("ticks the zone cards, says when they don't touch, and Save system keeps the combine", () => {
+  it("ticks the zone cards, combines zones that don't touch too, stays on until Done, and Save system keeps the combine", () => {
     const t = joining();
     const onCommit = jest.fn();
     render(<SystemBuilder next doc={t.doc} pack={pack} systemId={t.systemId} onCommit={onCommit} onClose={() => {}} />);
     expect(within(rail()).queryByRole("checkbox", { name: "Family" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Combine zones" }));
-    // a tick on each card in place of its cross, and Combine and Cancel in place of the two
+    // a tick on each card in place of its cross, and Combine and Done in place of the two
     expect(screen.queryByRole("button", { name: "Clear Family from System 1" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Combine zones" })).toBeNull();
     expect(screen.getByRole("button", { name: "Combine" })).toBeDisabled();
 
+    // Study doesn't touch Family, and combines all the same (the 3570 walk, 10 December 2026)
     fireEvent.click(screen.getByRole("checkbox", { name: "Family" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Study" }));
-    expect(screen.getByText("These two don't touch")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Combine 2 zones" })).toBeDisabled();
+    expect(screen.queryByText("These two don't touch")).toBeNull();
+    expect(screen.getByRole("button", { name: "Combine 2 zones" })).toBeEnabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "Study" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Kitchen" }));
     expect(document.querySelectorAll(".ds-sb-zone.ticked")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Combine 2 zones" }));
+
+    // Combine stays on for the next pair, nothing ticked, until Done
+    expect(document.querySelectorAll(".ds-sb-zone.ticked")).toHaveLength(0);
+    expect(within(rail()).getAllByRole("checkbox")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
 
     // one Family card, Study beside it, the ticks gone and Discard changes there
     expect(within(rail()).queryByRole("checkbox")).toBeNull();
@@ -282,11 +288,11 @@ describe("Combine zones in the window", () => {
     expect(built.objects.filter((o) => o.type === "room").map((o) => o.id)).toEqual(["family", "study"]);
   });
 
-  it("Cancel and Esc put the cards back as they were", () => {
+  it("Done and Esc put the cards back as they were", () => {
     const t = joining();
     render(<SystemBuilder next doc={t.doc} pack={pack} systemId={t.systemId} onCommit={() => {}} onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Combine zones" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(within(rail()).queryByRole("checkbox")).toBeNull();
     expect(screen.getByRole("button", { name: "Put the next unit in Family" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Combine zones" }));

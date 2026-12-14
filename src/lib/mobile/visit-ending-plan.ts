@@ -22,6 +22,8 @@ export type Detail = {
   howLong?: string;
   booked?: string;
   reason?: Reason;
+  /** Quote needed first, the quote already gone: when, as the note says it ("8:55 am"; bug 185) */
+  quoteSent?: string;
 };
 export type Charge = { kind: "job" } | { kind: "none"; reason: Free; words?: string };
 export type Ending = { answer: Answer; detail: Detail; charge: Charge };
@@ -77,6 +79,7 @@ export function endingOf(raw: unknown): Ending | null {
   } else if (answer === "quote_first") {
     detail.quoteWords = clip(d.quoteWords, 2000);
     detail.quoteWho = clip(d.quoteWho, 120);
+    detail.quoteSent = clip(d.quoteSent, 40);
   } else {
     detail.reason = oneOf(REASONS, d.reason);
     if (!detail.reason) return null;
@@ -147,9 +150,36 @@ export function endingWords(e: Ending): string {
      them. Finished's quote words go on the quote job it opens, so its line stays as it was. */
   if (e.answer === "quote_first") {
     const what = oneLine(e.detail.quoteWords);
-    words += [what ? `: ${what}` : "", e.detail.quoteWho ? `, ${e.detail.quoteWho} to quote` : ""].join("");
+    const sent = oneLine(e.detail.quoteSent);
+    words += [sent ? `, quote sent ${sent}` : "", what ? `: ${what}` : "", e.detail.quoteWho ? `, ${e.detail.quoteWho} to quote` : ""].join("");
   }
   return e.charge.kind === "none" ? `${words} · No charge, ${FREE_WORDS[e.charge.reason]}` : words;
+}
+
+/* THE QUOTE ALREADY SENT (bug 185, Isaac, 11 December 2026, on 3637's wrap-up minutes after he sent its quote: "I've
+   already sent the quote off"; then "Show Quote sent" to https://claude.ai/artifact/BRZWEhujpJmtXJicTiZAyC). Quote
+   needed first asked What's to quote? and Who quotes it of a quote that had gone. Now it shows when it went, as Next
+   visit shows a booking. The time is the account's wall clock ("2026-12-11 08:55:30"): the row says the day as the
+   phone's today has it, the note's line only the time when it went the day being wrapped up. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const dayBefore = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
+export type QuoteSent = { title: string; line: string; sameDay: boolean };
+
+/** When the quote went, for the wrap-up's row ("Today, 8:55 am") and the note's line ("8:55 am"); null for a stamp that isn't one. */
+export function quoteSentWords(stamp: string, day: string, today: string): QuoteSent | null {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(stamp.trim());
+  if (!m) return null;
+  const date = m[1]!, hh = m[2]!, mm = m[3]!;
+  const h = Number(hh);
+  if (h > 23 || Number(mm) > 59) return null;
+  const time = `${h % 12 || 12}:${mm} ${h < 12 ? "am" : "pm"}`;
+  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
+  const dated = `${d} ${MONTHS[mo - 1]}`;
+  const weekday = WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
+  const title = date === today ? `Today, ${time}` : date === dayBefore(today) ? `Yesterday, ${time}` : `${weekday} ${dated}, ${time}`;
+  return { title, line: date === day ? time : `${dated}, ${time}`, sameDay: date === day };
 }
 
 const ENDING_START = /^(Finished|Coming back|Quote needed first|Can’t go ahead|Can't go ahead|No charge)\b/;

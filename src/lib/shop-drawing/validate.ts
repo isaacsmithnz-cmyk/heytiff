@@ -3,8 +3,44 @@
 import { FORMS, formP } from "./forms";
 import { crosses, MAX_SIDES, sideKinds } from "./rules";
 import type { Piece } from "./types";
+import { crosses as crossesV, FKS, JOINS, INS_LIST } from "./drawn";
 
 export const MAX_PIECES = 60;
+/** A drawn piece's picture of itself in 3D: a PNG, at most this long as a data URL. */
+export const MAX_PIC = 600_000;
+const JOIN_SET = new Set<string>(JOINS);
+const num = (v: unknown, lo: number, hi: number) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+const pt = (q: unknown) => Array.isArray(q) && q.length === 2 && q.every((x) => num(x, -10, 4010));
+/** A piece drawn from its faces (drawn.ts): each face 3 to 120 corners within a sheet, its sides not crossing, what's
+    on each face within it; null when it's fine. */
+function badDrawn(p: Record<string, unknown>, pic: unknown): string | null {
+  if (!isObj(p.v) || !isObj(p.fk) || !isObj(p.dim)) return "its faces.";
+  const views = Object.entries(p.v);
+  if (!views.length) return "no face drawn.";
+  for (const [k, d] of views) {
+    if (!["front", "top", "side"].includes(k) || !isObj(d)) return "a face.";
+    const pts = d.pts;
+    if (!Array.isArray(pts) || pts.length < 3 || pts.length > 120 || !pts.every(pt)) return "a face's corners.";
+    if (crossesV(pts as [number, number][])) return "a face's sides cross.";
+    if (!isObj(d.ends) || !Object.entries(d.ends).every(([i, j]) => /^\d{1,3}$/.test(i) && JOIN_SET.has(j as string))) return "how a face's ends join.";
+    if (!Array.isArray(d.lines) || d.lines.length > 40 || !d.lines.every((l) => Array.isArray(l) && l.length === 2 && l.every(pt))) return "a face's lines.";
+    if (!Array.isArray(d.typed) || d.typed.length > 400 || !d.typed.every((t) => typeof t === "string" && /^(s\d{1,3}_[01]|l\d{1,2})$/.test(t))) return "a face's sizes.";
+    for (const key of ["round", "esz"]) if (!isObj(d[key]) || !Object.entries(d[key] as object).every(([i, r]) => /^\d{1,3}$/.test(i) && num(r, 1, 4000))) return "a face's corners and ends.";
+    for (const key of ["rtyped", "etyped"]) if (!Array.isArray(d[key]) || !(d[key] as unknown[]).every((i) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < 120)) return "a face's corners and ends.";
+  }
+  for (const [k, K] of Object.entries(p.fk)) {
+    if (!FKS.includes(k as (typeof FKS)[number]) || !isObj(K) || !Array.isArray(K.parts) || !Array.isArray(K.spig) || K.parts.length > 40 || K.spig.length > 12) return "what's on a face.";
+    if (!K.parts.every((x) => isObj(x) && pt(x.p) && JOIN_SET.has(x.join as string))) return "how a face joins.";
+    if (!K.spig.every((x) => isObj(x) && pt(x.p) && num(x.d, 20, 2000))) return "a spigot.";
+  }
+  for (const a of ["x", "y", "z"]) if (!(p.dim[a] === null || num(p.dim[a], 1, 4000))) return "its sizes.";
+  if (!Array.isArray(p.typedAx) || !p.typedAx.every((a) => a === "x" || a === "y" || a === "z")) return "its sizes.";
+  for (const a of ["X", "Y", "Z"]) if (!num(p[a], 1, 4000)) return `${a} must be 1 to 4000 mm.`;
+  if (!(Number.isInteger(p.todo) && (p.todo as number) >= 0 && (p.todo as number) <= 999)) return "what's to set.";
+  if (!INS_LIST.includes(p.ins as (typeof INS_LIST)[number])) return "insulation kind.";
+  if (pic !== undefined && !(typeof pic === "string" && pic.startsWith("data:image/png;base64,") && pic.length <= MAX_PIC)) return "its picture.";
+  return null;
+}
 const ENDS = new Set(["TDF", "Raw", "Turnout", "Turn-in", "Slide", "Swage", "Closed"]);
 const END_KEYS = new Set(["bottom", "side", "front", "back", "left", "right", "top"]);
 const FACES = new Set(["back", "front", "top", "left", "right"]);
@@ -27,7 +63,7 @@ export function badPieces(v: unknown): string | null {
     const at = `Piece ${i + 1}: `;
     if (!isObj(raw)) return at + "not a piece.";
     const pc = raw as Record<string, unknown>;
-    if (pc.kind !== "elbow" && pc.kind !== "box" && pc.kind !== "own" && pc.kind !== "form") return at + "unknown kind.";
+    if (pc.kind !== "elbow" && pc.kind !== "box" && pc.kind !== "own" && pc.kind !== "form" && pc.kind !== "drawn") return at + "unknown kind.";
     const def = pc.kind === "form" && typeof pc.shape === "string" ? (FORMS as Record<string, (typeof FORMS)[keyof typeof FORMS] | undefined>)[pc.shape] : undefined;
     if (pc.kind === "form" && !def) return at + "unknown shape.";
     if (!str(pc.name, 80) || !(pc.name as string).trim()) return at + "needs a name.";
@@ -40,7 +76,12 @@ export function badPieces(v: unknown): string | null {
       if (why) return at + why;
       if (pc.plain !== undefined && typeof pc.plain !== "boolean") return at + "its damper.";
     }
-    const keys = pc.kind === "form" ? ["W"] : pc.kind === "own" ? ["D"] : pc.kind === "elbow" ? ["W", "L", "H"] : ["W", "D0", "D1", "H0", "H1"];
+    if (pc.kind === "drawn") {
+      const why = badDrawn(p, pc.pic);
+      if (why) return at + why;
+      if (pc.vanes !== undefined) return at + "only a square bend has vanes.";
+    }
+    const keys = pc.kind === "drawn" ? [] : pc.kind === "form" ? ["W"] : pc.kind === "own" ? ["D"] : pc.kind === "elbow" ? ["W", "L", "H"] : ["W", "D0", "D1", "H0", "H1"];
     for (const k of keys) if (!size(p[k])) return at + `${k} must be 1 to 4000 mm.`;
     /* a piece drawn by hand: 3 to 24 corners within a sheet, every side some length, none crossing another */
     const sides = pc.kind === "own" && Array.isArray(p.pts) ? p.pts.length : 0;
@@ -82,7 +123,7 @@ export function badPieces(v: unknown): string | null {
     }
     if (!isObj(pc.ends)) return at + "no ends.";
     /* an end is one of a piece's own: a side of a piece drawn by hand by its number, else none */
-    const endKey = (k: unknown) => typeof k === "string" && (def ? k in def.ends : pc.kind === "own" ? k === "front" || k === "back" || (SIDE.test(k) && Number(k.slice(1)) < sides) : END_KEYS.has(k));
+    const endKey = (k: unknown) => typeof k === "string" && pc.kind !== "drawn" && (def ? k in def.ends : pc.kind === "own" ? k === "front" || k === "back" || (SIDE.test(k) && Number(k.slice(1)) < sides) : END_KEYS.has(k));
     for (const [k, e] of Object.entries(pc.ends)) if (!endKey(k) || !ENDS.has(e as string)) return at + "an end isn't one of the terms.";
     if (!isObj(pc.turn)) return at + "no turnouts.";
     for (const [k, t] of Object.entries(pc.turn)) if (!endKey(k) || !(typeof t === "number" && t > 0 && t <= 100)) return at + "a turnout must be 1 to 100 mm.";

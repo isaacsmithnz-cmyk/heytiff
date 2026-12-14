@@ -63,6 +63,14 @@ describe("applyOps", () => {
     expect(again.get("2026-11-06")).toEqual({ on: "2026-11-06", jobs: ["3488"], done: [], noted: [], settled: false });
   });
 
+  it("a job wrapped up with no jobs to go by is done on the day, and never settles it", () => {
+    /* bug 183 (Isaac, 10 December 2026: "I confirmed Alex's wrap up, then it asks me again"): the phone's one-job
+       wrap-up, from View on someone else's, marks the job done on a day already owed without the day's job ids */
+    expect(readOps({ ops: [{ do: "wrapped", on: "2026-11-06", job: "J1", jobs: [] }] })).toEqual([{ do: "wrapped", on: "2026-11-06", job: "j1", jobs: [] }]);
+    const a = applyOps(rows(FRI), [{ do: "wrapped", on: "2026-11-06", job: "j1", jobs: [] }]);
+    expect(a.get("2026-11-06")).toEqual({ ...FRI, done: ["j1"] });
+  });
+
   it("marks nothing on a day that isn't owed", () => {
     expect(applyOps(rows(), [{ do: "noted", on: "2026-11-06", job: "j1" }]).size).toBe(0);
     expect(applyOps(rows({ ...FRI, settled: true }), [{ do: "wrapped", on: "2026-11-06", job: "j1", jobs: ["j1"] }]).size).toBe(0);

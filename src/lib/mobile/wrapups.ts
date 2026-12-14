@@ -11,6 +11,8 @@
               keeps what's wrapped up; a day settled before is owed afresh.
      noted    a job's note is in: coming back starts at what was used.
      wrapped  a job wrapped up; the day settles with the last of its jobs.
+              With no jobs (one job's wrap-up, from View on someone else's:
+              bug 183), the job is done and the day isn't settled.
      settle   the day wrapped up, or nothing to wrap up on it.
 
    Pure: the store (wrapups-store.ts) reads the rows and writes back what

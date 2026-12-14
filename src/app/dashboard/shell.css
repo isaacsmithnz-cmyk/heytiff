@@ -8340,27 +8340,35 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 .fg .sc-cline em, .fg .sc-wwho em, .fg .sc-wd em { font-style:normal; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
 .fg .sc-cline .pt-state, .fg .sc-wd .pt-state, .fg .sc-cell .pt-state { font-size:12px; line-height:16px; white-space:nowrap; }
 .fg .sc-cline .pt-dot, .fg .sc-wd .pt-dot, .fg .sc-cell .pt-dot, .fg .sc-bkst .pt-dot { display:none; }
-/* THE DAY IS A CALENDAR (Isaac, 29 November 2026, "Yes, build both"): the
-   heads stay as the hours scroll under them, and the hours stay as a long
-   team scrolls sideways. Every head puts the name on one line and the free
-   time on the next, so they line up across the board ("make sure alignment
-   stays right"); a team's discs sit under those. */
+/* THE DAY IS A DISPATCH BOARD (Isaac, 4 December 2026, "Yes, build it"):
+   a row per person and the hours across. The hours stay as the rows
+   scroll under them, and the names stay as a narrow screen scrolls
+   sideways. Every name has its free time on the next line. */
 .fg .sc-cal { flex:1 1 auto; min-height:0; overflow:auto; }
 .fg .sc-cal > .sc-shutname { padding:0 0 8px; }
 .fg .sc-calin { display:flex; flex-direction:column; min-height:100%; }
-.fg .sc-chead { position:sticky; top:0; z-index:2; flex:none; display:flex; align-items:stretch; background:var(--paper); border-bottom:1px solid var(--line); }
-.fg .sc-cgut { position:sticky; left:0; z-index:2; width:56px; flex:none; box-sizing:border-box; background:var(--paper); }
-/* a head and its column are the same flex item, a hairline's width and no padding, so the board shares its width the same way twice */
-.fg .sc-chd { flex:1 1 0; min-width:0; box-sizing:border-box; border-left:1px solid transparent; }
-.fg .sc-chdin { box-sizing:border-box; min-width:0; padding:8px 2px 8px 8px; display:flex; flex-direction:column; align-items:flex-start; gap:2px; }
-/* a person's line may run a few pixels into the gap before the next column
-   (the list down the right narrows them): "Free from 1:30 pm" is said whole */
+.fg .sc-rhead { position:sticky; top:0; z-index:4; flex:none; display:flex; height:28px; background:var(--paper); border-bottom:1px solid var(--line); }
+.fg .sc-rgut, .fg .sc-rwho { position:sticky; left:0; z-index:3; width:132px; flex:none; box-sizing:border-box; background:var(--paper); }
+.fg .sc-rhours { position:relative; flex:1 1 auto; min-width:0; }
+.fg .sc-rhours span { position:absolute; top:6px; padding-left:4px; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
+.fg .sc-rbody { flex:1 0 auto; display:flex; flex-direction:column; padding-bottom:16px; }
+.fg .sc-rrow { flex:none; display:flex; border-bottom:1px solid var(--line); }
+.fg .sc-chdin { box-sizing:border-box; min-width:0; padding:8px 8px 8px 0; display:flex; flex-direction:column; justify-content:center; align-items:flex-start; gap:2px; }
+/* "Free from 1:30 pm" is said whole */
 .fg .sc-cline { display:flex; min-width:0; min-height:16px; white-space:nowrap; }
-.fg .sc-cbody { flex:1 0 auto; display:flex; align-items:flex-start; padding:8px 0 16px; }
-.fg .sc-chours span { position:absolute; right:8px; transform:translateY(-50%); font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; }
-.fg .sc-ccols { position:relative; flex:1 1 auto; min-width:0; display:flex; }
-.fg .sc-hl { position:absolute; left:0; right:0; border-top:1px solid var(--line); pointer-events:none; }
-.fg .sc-col { position:relative; flex:1 1 0; min-width:0; box-sizing:border-box; border-left:1px solid var(--line); }
+/* a person's track, a hairline at every hour */
+.fg .sc-col { position:relative; flex:1 1 auto; min-width:0; box-sizing:border-box; }
+.fg .sc-vl { position:absolute; top:0; bottom:0; border-left:1px solid var(--line); pointer-events:none; }
+/* the booking's card pressed: under its row, or over it low on the board */
+.fg .sc-pop--below { top:calc(100% + 4px); }
+.fg .sc-pop--above { bottom:calc(100% + 4px); }
+/* a card along a row: the band, then the client and, given room, the type on one line; the right edge pulled to make it longer */
+.fg .sc-bk--across .sc-bkb { flex-direction:row; align-items:baseline; gap:8px; padding:4px 8px 0; }
+.fg .sc-bk--across .sc-bkc { flex:0 1 auto; }
+.fg .sc-bk--across .sc-bkk { flex:0 1 auto; min-width:0; }
+.fg .sc-edge--x { left:auto; top:0; right:0; bottom:0; width:8px; height:auto; cursor:ew-resize; }
+.fg .sc-edge--x::after { left:auto; right:2px; top:50%; bottom:auto; width:4px; height:24px; margin:-12px 0 0; }
+.fg .sc-dayrows .sc-bk.sc-bkoff { flex-direction:row; }
 /* A BOOKING'S COLOUR (Isaac, 23 October 2026, E of "Schedule card colour"):
    the card's own token (orange, yellow and pink their card values, 6
    November 2026); a done card's is grey. New design's job picker draws the
@@ -8449,8 +8457,6 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 /* WHAT A BOOKING DOESN'T SAY, beside it when it's pressed: the one overlay
    shadow (rule 36), the job's number as its page's head draws it */
 .fg .sc-pop { position:absolute; z-index:3; width:320px; box-sizing:border-box; display:flex; flex-direction:column; gap:8px; padding:16px; border-radius:var(--r-card); background:var(--paper); box-shadow:var(--shadow-overlay); cursor:default; }
-.fg .sc-pop--right { left:calc(100% + 8px); }
-.fg .sc-pop--left { right:calc(100% + 8px); }
 .fg .sc-pophead { display:flex; align-items:flex-start; gap:12px; }
 .fg .sc-popn { flex:none; display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-width:64px; min-height:40px; padding:0 12px; border-radius:var(--r-button); background:var(--sc-hue, var(--q)); color:var(--white); font-size:16px; line-height:24px; font-weight:700; font-variant-numeric:tabular-nums; }
 .fg .sc-popname { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }

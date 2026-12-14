@@ -8,6 +8,7 @@ jest.mock("@/app/actions/schedule-panel", () => ({ loadSchedulePanel: jest.fn() 
 jest.mock("@/app/actions/job-stars", () => ({ starJob: jest.fn() }));
 global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ starred: false }) })) as never;
 jest.mock("@/components/making/regular-days-off-form", () => ({ RegularDaysOffForm: () => null }));
+jest.mock("@/components/making/new-job-form", () => ({ NewJobForm: () => null }));
 jest.mock("@/app/actions/schedule-blocks", () => ({ makeScheduleBlock: jest.fn(), placeScheduleBlock: jest.fn(), unplaceScheduleBlock: jest.fn(), removeScheduleBlock: jest.fn() }));
 jest.mock("@/app/actions/schedule-move", () => ({ moveBookings: jest.fn(), undoMoveBookings: jest.fn() }));
 

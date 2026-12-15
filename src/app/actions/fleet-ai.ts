@@ -2,6 +2,7 @@
 
 import { meteredClient } from "@/lib/ai/client";
 import { anyPaper } from "@/lib/ai/any-paper";
+import { splitFuel } from "@/lib/fleet/receipt";
 import Anthropic from "@anthropic-ai/sdk";
 import { can, getDbRole } from "@/lib/permissions-server";
 import type { RenewalKind } from "@/components/fleet/logic";
@@ -68,6 +69,8 @@ export type ReadReceiptResult =
       date: string | null;
       gst: number | null;
       abn: string | null;
+      /** what else the receipt has on it, left off the fuel (bug 187) */
+      notFuel?: { total: number; items: number } | null;
     }
   | { ok: false; reason: string };
 
@@ -80,8 +83,11 @@ const RECEIPT_SCHEMA = {
     date: { anyOf: [{ type: "string" }, { type: "null" }] },
     gst: { anyOf: [{ type: "number" }, { type: "null" }] },
     abn: { anyOf: [{ type: "string" }, { type: "null" }] },
+    total: { anyOf: [{ type: "number" }, { type: "null" }] },
+    other: { anyOf: [{ type: "number" }, { type: "null" }] },
+    other_items: { anyOf: [{ type: "integer" }, { type: "null" }] },
   },
-  required: ["litres", "cost", "station", "date", "gst", "abn"],
+  required: ["litres", "cost", "station", "date", "gst", "abn", "total", "other", "other_items"],
   additionalProperties: false,
 };
 
@@ -135,10 +141,15 @@ export async function readFuelReceipt(
               text:
                 "This is usually a fuel receipt/docket or fuel tax invoice from an Australian servo. Extract:\n" +
                 "- litres: litres of fuel purchased\n" +
-                "- cost: the total cost in dollars, GST inclusive, with cents\n" +
+                "- cost: the FUEL alone in dollars, GST inclusive, with cents: the fuel line(s) less any " +
+                "fuel discount (e.g. \"Fuel Discount 8c/l -3.81\"). Not the shop items.\n" +
+                "- total: the receipt's total paid, everything on it\n" +
+                "- other: the dollars of everything else bought (drinks, food, car wash, gas bottles), " +
+                "0 when the receipt has only fuel\n" +
+                "- other_items: how many lines of everything else, 0 when only fuel\n" +
                 "- station: a short station name (brand + suburb if shown, e.g. \"Shell Coburg\")\n" +
                 "- date: the purchase date as yyyy-mm-dd\n" +
-                "- gst: the GST amount in dollars, ONLY if the docket prints one. Do not " +
+                "- gst: the GST amount in dollars as printed, for the whole receipt, ONLY if the docket prints one. Do not " +
                 "calculate it from the total — if no GST line is shown, return null.\n" +
                 "- abn: the supplier's ABN, digits only, ONLY if one is printed on the docket. " +
                 "It is 11 digits and usually labelled \"ABN\". Do not confuse it with a phone " +
@@ -161,26 +172,26 @@ export async function readFuelReceipt(
       date: string | null;
       gst: number | null;
       abn: string | null;
+      total?: number | null;
+      other?: number | null;
+      other_items?: number | null;
     };
-    const cost = typeof parsed.cost === "number" && parsed.cost > 0 ? parsed.cost : null;
-    /* GST can never exceed the total it came out of, and on a GST-inclusive
-       total it can never exceed one eleventh of it. A figure that fails that
-       is a misread line — the servo's loyalty points, or the litre price —
-       and dropping it is right: null means "check the docket", a wrong number
-       means a wrong BAS. */
-    const gstRead = typeof parsed.gst === "number" && parsed.gst > 0 ? parsed.gst : null;
-    const gst =
-      gstRead !== null && cost !== null && gstRead <= cost / 11 + 0.01
-        ? Math.round(gstRead * 100) / 100
-        : null;
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    /* the fuel alone, and what else was on it, only when it adds up; GST on
+       the fuel never more than an eleventh of it, nor than the receipt
+       prints. A figure that fails is a misread line (the servo's loyalty
+       points, or the litre price), and dropping it is right: null means
+       "check the docket", a wrong number means a wrong BAS. */
+    const split = splitFuel({ fuel: n(parsed.cost), total: n(parsed.total), gst: n(parsed.gst), other: n(parsed.other), otherItems: n(parsed.other_items) });
     return {
       ok: true,
       litres: typeof parsed.litres === "number" && parsed.litres > 0 ? parsed.litres : null,
-      cost,
+      cost: split.cost,
       station: typeof parsed.station === "string" && parsed.station.trim() ? parsed.station.trim().slice(0, 60) : null,
       date: typeof parsed.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date) ? parsed.date : null,
-      gst,
+      gst: split.gst,
       abn: normaliseAbn(parsed.abn),
+      notFuel: split.notFuel,
     };
   } catch (err) {
     return { ok: false, reason: reasonFor(err) };

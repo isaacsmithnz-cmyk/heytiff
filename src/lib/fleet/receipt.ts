@@ -108,3 +108,52 @@ export function fuelTaxColumns(input: FuelTaxInput, today: string): FuelTaxCheck
 
   return { ok: true, columns: { gst, supplier_abn: abn, logged_on: loggedOn } };
 }
+
+/* ── the fuel on a receipt with more on it ──
+
+   A servo's receipt often carries the shop as well as the pump: bug 187,
+   BP Mosman, 14 December 2026, $105.15 paid, of which $92.41 of fuel less an
+   8c a litre discount of $3.81 was the fuel ($88.60) and $16.55 was two
+   Boosts, Smarties and an Up & Go. Log fuel took the whole $105.15 and its
+   $9.56 GST as fuel. The fuel log and its claim are the fuel alone; what
+   else was on it is said, and left off. */
+
+export type FuelSplitInput = {
+  /** the fuel lines, less any fuel discount, as read */
+  fuel: number | null;
+  /** the receipt's total paid, as read */
+  total: number | null;
+  /** the GST the receipt prints, for all of it */
+  gst: number | null;
+  /** what else was bought, and how many lines of it */
+  other: number | null;
+  otherItems: number | null;
+};
+
+export type FuelSplit = {
+  cost: number | null;
+  gst: number | null;
+  /** what was on the receipt that isn't fuel, left off */
+  notFuel: { total: number; items: number } | null;
+};
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** The fuel's cost and GST off a receipt, and what else was on it. The
+    split is taken only when it adds up to the receipt's total within a
+    cent a line; else the read is what it was before (the total), as a
+    wrong split is worse than none. GST on the fuel alone is an eleventh
+    of it, never more than the receipt prints for everything. */
+export function splitFuel(r: FuelSplitInput): FuelSplit {
+  const fuel = r.fuel !== null && r.fuel > 0 ? cents(r.fuel) : null;
+  const total = r.total !== null && r.total > 0 ? cents(r.total) : null;
+  const gstRead = r.gst !== null && r.gst > 0 ? cents(r.gst) : null;
+  const other = r.other !== null && r.other > 0 ? cents(r.other) : 0;
+  const items = r.otherItems !== null && r.otherItems > 0 ? Math.round(r.otherItems) : 0;
+  const whole = total ?? fuel;
+  const asWas = (): FuelSplit => ({ cost: whole, gst: gstRead !== null && whole !== null && gstRead <= whole / 11 + 0.01 ? gstRead : null, notFuel: null });
+  if (fuel === null || other === 0 || total === null) return asWas();
+  if (Math.abs(fuel + other - total) > 0.01 * Math.max(2, items + 1)) return asWas();
+  const gst = gstRead === null ? null : Math.min(gstRead, cents(fuel / 11));
+  return { cost: fuel, gst, notFuel: { total: other, items: Math.max(1, items) } };
+}

@@ -15,10 +15,12 @@ const can = jest.fn(async (_c: string) => allowed);
 const loadJobsList = jest.fn();
 jest.mock("@/lib/permissions-server", () => ({ can: (c: string) => can(c) }));
 jest.mock("@/lib/workboard/jobs-list-query", () => ({ loadJobsList: () => loadJobsList() }));
+const push = jest.fn();
 jest.mock("next/navigation", () => ({
   redirect: (to: string): never => {
     throw new Error(`REDIRECT:${to}`);
   },
+  useRouter: () => ({ push }),
 }));
 
 const TODAY = "2026-10-13";
@@ -101,7 +103,9 @@ describe("the route", () => {
 describe("the screen", () => {
   it("has no count beside its title and no numbers on the views (rule 29)", () => {
     show(dataFor());
-    expect(screen.getByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+    /* Planning's List since 15 December 2026, its Year a press away */
+    expect(screen.getByRole("heading", { name: "Planning" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "List" })).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByText("3 open")).toBeNull();
     expect(tab(/^All/)).toHaveAttribute("aria-selected", "true");
     expect(tab(/^All/)).toHaveTextContent(/^All$/);

@@ -89,7 +89,7 @@ describe("the places (rule 5)", () => {
     expect(places()).toEqual(["Home", "Team"]);
     cleanup();
     draw(userAs("owner"));
-    expect(places().slice(0, 9)).toEqual(["Home", "Conversations", "Jobs", "Schedule", "Stock", "Documents", "Library", "Design", "Team"]);
+    expect(places().slice(0, 9)).toEqual(["Home", "Conversations", "Planning", "Schedule", "Stock", "Documents", "Library", "Design", "Team"]);
   });
 
   it("marks the place you're on", () => {

@@ -69,7 +69,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: "home", label: "Home", icon: "home", href: "/dashboard", hint: "Your day and what's to do", accent: "#050505" },
       { key: "conversations", label: "Conversations", icon: "chat", href: "/dashboard/conversations", hint: "Talk to Tiff and the team", accent: "#050505", capability: "tiff" },
-      { key: "jobs", label: "Jobs", icon: "folder", href: "/dashboard/jobs", hint: "Every job, its quote, visits and money", accent: "#050505", capability: "workboard" },
+      /* Planning in Jobs' place (Isaac, 15 December 2026, B on https://claude.ai/artifact/MiEVqUSPtcWQdndRVUqsLq): the year, and every job as a List */
+      { key: "jobs", label: "Planning", icon: "plan", href: "/dashboard/planning", hint: "The year: projects, maintenance, who's away; every job as a list", accent: "#050505", capability: "workboard" },
       { key: "schedule", label: "Schedule", icon: "calendar", href: "/dashboard/schedule", hint: "Who's on which job, by day and week", accent: "#050505", capability: "workboard" },
       { key: "stock", label: "Stock", icon: "box", href: "/dashboard/stock", hint: "What next week's jobs need: in stock, ordered, to order", accent: "#050505", capability: "workboard" },
       { key: "documents", label: "Documents", icon: "file", href: "/dashboard/documents", hint: "SWMS, certificates, letters and handover sheets", accent: "#050505", capability: "workboard" },
@@ -159,6 +160,10 @@ export const SCREEN_ALIASES: Readonly<Record<string, string>> = {
   profile: "Your card",
   analytics: "Reports",
   admin: "Settings",
+  /* Planning took Jobs' place (15 December 2026): its List is the jobs */
+  jobs: "Planning",
+  joblist: "Planning",
+  year: "Planning",
   notices: "Notices",
   library: "Library",
   manuals: "Library",

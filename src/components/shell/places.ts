@@ -45,7 +45,10 @@ export const PLACES: readonly Place[] = [
   /* a job's own page (step 5) lights Jobs before the list has a page */
   { key: "conversations", label: "Conversations", icon: "chat", href: "/dashboard/conversations", under: ["/dashboard/my-notes"], capability: "tiff" },
   /* the board's own pages (a project, a quote, the maintenance side, a job's card by `?job=`) are the Jobs place's: Jobs has their views */
-  { key: "jobs", label: "Jobs", icon: "folder", href: "/dashboard/jobs", under: ["/dashboard/workboard"], capability: "workboard" },
+  /* Planning took Jobs' place (Isaac, 15 December 2026, B on
+     https://claude.ai/artifact/MiEVqUSPtcWQdndRVUqsLq): its List is the Jobs
+     table, and a job's own page still lights it */
+  { key: "jobs", label: "Planning", icon: "plan", href: "/dashboard/planning", under: ["/dashboard/jobs", "/dashboard/workboard"], capability: "workboard" },
   { key: "schedule", label: "Schedule", icon: "calendar", href: "/dashboard/schedule", under: [], capability: "workboard" },
   /* the ninth place, after Schedule, as its mock drew it (11 November 2026,
      built overnight on "Don't wait for my answers. Just build"); rule 5 has

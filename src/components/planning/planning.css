@@ -1,0 +1,75 @@
+/* ===== PLANNING, THE YEAR (B on https://claude.ai/artifact/MiEVqUSPtcWQdndRVUqsLq).
+   The Schedule's frame (.wrap.sc, its head, its body and its Jobs column for
+   To plan); the year is a grid of a 232 label and twenty-four halves, every
+   row its own grid on the same columns, so a bar or a mark is placed by the
+   halves it spans and the drop cells lie under it on the same row. ===== */
+.fg .pl-year { flex:1 1 auto; min-width:0; min-height:0; overflow-y:auto; padding-bottom:24px; }
+.fg .pl-row { position:relative; display:grid; grid-template-columns:232px repeat(24, minmax(0, 1fr)); align-items:center; min-height:44px; border-bottom:1px solid var(--line); }
+.fg .pl-row > * { grid-row:1; }
+.fg .pl-row--heads { position:sticky; top:0; z-index:var(--z-sticky); min-height:32px; background:var(--white); border-bottom:1px solid var(--edge); }
+.fg .pl-mh { padding:0 8px; font-size:12px; line-height:16px; font-weight:500; color:var(--q); white-space:nowrap; border-left:1px solid var(--line); }
+.fg .pl-mh.pl-now { color:var(--ink); font-weight:700; }
+
+.fg .pl-label { grid-column:1; display:flex; flex-direction:column; justify-content:center; min-width:0; padding:4px 12px 4px 0; font-size:14px; line-height:20px; color:var(--ink); }
+.fg .pl-label b { font-weight:600; }
+.fg .pl-label:not(.pl-job) > span:not(.pt-state) { font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .pl-quiet { font-size:13px; line-height:18px; color:var(--q); }
+
+/* a job's label: its number in its colour's box, then the client over where it's up to */
+.fg .pl-job { flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; text-decoration:none; }
+.fg .pl-job .sc-cn { align-self:stretch; min-height:32px; border-radius:var(--r-control); }
+.fg .pl-job:hover .pl-jobc { color:var(--press); }
+.fg .pl-jobb { display:flex; flex-direction:column; min-width:0; }
+.fg .pl-jobc { min-width:0; font-size:14px; line-height:20px; font-weight:600; color:var(--ink); transition:color var(--t-fast) var(--ease); }
+.fg .pl-jobs { display:flex; align-items:center; gap:4px; min-width:0; font-size:12px; line-height:16px; font-weight:500; color:var(--q); }
+.fg .pl-jobw { min-width:0; }
+
+/* the halves under a row, where a job is put down; the one under the hand dashed in the press blue */
+.fg .pl-cell { align-self:stretch; min-height:44px; border-left:1px solid var(--line); }
+.fg .pl-cell--late { border-left-color:transparent; }
+.fg .pl-cell--over { outline:2px dashed var(--press); outline-offset:-2px; }
+
+/* how booked each month is: a track and the figure */
+.fg .pl-load { display:flex; align-items:center; gap:4px; min-width:0; padding:0 8px; border-left:1px solid var(--line); align-self:stretch; }
+.fg .pl-track { flex:1 1 auto; height:6px; min-width:8px; border-radius:var(--r-pill); background:var(--soft); overflow:hidden; }
+.fg .pl-track em { display:block; height:100%; background:var(--q); }
+.fg .pl-track em.pl-over { background:var(--orange); }
+.fg .pl-fig { flex:none; font-size:12px; line-height:16px; font-weight:500; color:var(--ink); font-variant-numeric:tabular-nums; }
+.fg .pl-fig--over { color:var(--orange-w); }
+
+.fg .pl-sect { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0; padding:24px 0 8px; font-size:16px; line-height:24px; font-weight:600; color:var(--ink); border-bottom:1px solid var(--edge); }
+
+/* a project's planned stretch: a bar in the job's colour, its stage on it */
+.fg .pl-bar { z-index:var(--z-raised); align-self:center; display:flex; align-items:center; min-width:0; height:24px; margin:0 1px; padding:0 8px; border:0; border-radius:var(--r-control); background:var(--sc-hue, var(--q)); color:var(--white); font:inherit; font-size:12px; line-height:16px; font-weight:600; text-align:left; cursor:pointer; }
+.fg .sc-card--yellow .pl-bar, .fg .pl-bar.sc-card--yellow { color:var(--ink); }
+.fg .pl-bar:disabled { cursor:default; }
+.fg .pl-bar:focus-visible, .fg .pl-dot:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+/* planned with no stage yet: an outline in its colour, no fill */
+.fg .pl-bar--plain { background:var(--white); color:var(--ink); border:2px solid var(--sc-hue, var(--q)); }
+/* the days booked in a half: a small block in the job's colour and how many */
+.fg .pl-days { z-index:var(--z-raised); align-self:end; justify-self:center; min-width:16px; margin-bottom:2px; padding:0 4px; border-radius:var(--r-control); background:var(--sc-hue, var(--q)); color:var(--white); font-size:12px; line-height:16px; font-weight:700; text-align:center; font-variant-numeric:tabular-nums; pointer-events:none; }
+.fg .pl-days.sc-card--yellow { color:var(--ink); }
+
+/* maintenance: a row a state, each month's figure under its month, and a job's dot in its half */
+.fg .pl-row--count { min-height:32px; }
+.fg .pl-row--count .pl-cell { min-height:32px; }
+.fg .pl-countn { z-index:var(--z-raised); justify-self:start; padding:0 8px; font-size:13px; line-height:18px; font-weight:600; pointer-events:none; }
+.fg .pl-sectn { margin-left:8px; font-size:13px; line-height:18px; font-weight:500; color:var(--q); }
+.fg .pl-dot { z-index:var(--z-raised); justify-self:center; display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:0; border-radius:50%; background:transparent; cursor:pointer; transition:background-color var(--t-fast) var(--ease); }
+.fg .pl-dot:hover:not(:disabled) { background:var(--hov); }
+.fg .pl-dot:disabled { cursor:default; }
+
+/* away: the working days off in a half */
+.fg .pl-away { justify-self:stretch; align-self:center; margin:0 1px; padding:0 4px; border-radius:var(--r-control); background:var(--soft); color:var(--ink); font-size:12px; line-height:20px; font-weight:600; text-align:center; font-variant-numeric:tabular-nums; }
+
+.fg .pl-row--empty { min-height:44px; }
+.fg .pl-note { margin:0; font-size:14px; line-height:20px; color:var(--q); }
+.fg .pl-note .pt-state { margin-right:8px; }
+
+/* To plan, the Schedule's Jobs column */
+.fg .pl-dockh { flex:none; display:flex; align-items:baseline; justify-content:space-between; gap:8px; min-height:32px; }
+.fg .pl-dockh h3 { margin:0; font-size:16px; line-height:24px; font-weight:600; color:var(--ink); }
+
+/* the form */
+.pt-dialog .pl-form { display:flex; flex-direction:column; gap:16px; }
+.pt-dialog .pl-open { align-self:flex-start; font-size:14px; line-height:20px; color:var(--ink); }

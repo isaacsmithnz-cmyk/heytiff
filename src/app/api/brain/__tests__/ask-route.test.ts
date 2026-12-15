@@ -179,7 +179,7 @@ describe("the wire", () => {
     await POST(
       req({
         question: "what's left here?",
-        page: { screen: "Jobs", target: { kind: "visit", id: "v-1", label: "Meridian Data, CRACs" } },
+        page: { screen: "Planning", target: { kind: "visit", id: "v-1", label: "Meridian Data, CRACs" } },
       })
     );
     expect(viewerForUser).toHaveBeenCalledTimes(1);
@@ -187,7 +187,7 @@ describe("the wire", () => {
     expect(loopInput()).toMatchObject({
       viewer: expect.objectContaining({ orgId: "org-1", userId: "auth0|me" }),
       todayISO: "2026-08-06",
-      page: { screen: "Jobs", target: { kind: "visit", id: "v-1", label: "Meridian Data, CRACs" } },
+      page: { screen: "Planning", target: { kind: "visit", id: "v-1", label: "Meridian Data, CRACs" } },
     });
   });
 

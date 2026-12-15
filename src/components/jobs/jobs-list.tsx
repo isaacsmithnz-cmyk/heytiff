@@ -9,6 +9,7 @@ import { SearchField } from "@/components/parts/search-field";
 import { StateWord } from "@/components/parts/state";
 import { ViewTabs } from "@/components/parts/tabs";
 import { RecordLink } from "@/components/records/record-link";
+import { PlanningTray } from "@/components/planning/planning-tray";
 import { Icon } from "@/components/shell/icon";
 import { jobPageHref } from "@/lib/shell/links";
 import { sm8Gap } from "@/components/workboard/board/sm8-gap";
@@ -215,8 +216,10 @@ export function JobsList({ data, initial }: { data: JobsListData; initial: ListS
       <header className="jl-head">
         <div className="jl-title">
           {/* no count beside the title (rule 29, Isaac, 20 October: "We need
-              to rule it out everywhere"): "969 open" was one */}
-          <h1>Jobs</h1>
+              to rule it out everywhere"): "969 open" was one. Planning's
+              List since 15 December 2026, its Year a press away */}
+          <h1>Planning</h1>
+          <PlanningTray value="list" />
         </div>
         <SearchField className="jl-search" label="Search jobs, clients and sites" value={state.q} onChange={(q) => go({ q })} />
       </header>

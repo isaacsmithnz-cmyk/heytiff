@@ -3,7 +3,7 @@
    Framework free: the same file is copied into the phone app. */
 import { FORMS, autoR, formP } from "./forms";
 import type { FormPiece, FormShape } from "./types";
-import { joinsTxt } from "./drawn";
+import { joinsTxt, sizeTxt } from "./drawn";
 import type { BoxPiece, BoxSizes, Check, ElbowPiece, ElbowSizes, End, EndKey, Face, Follow, Join, OwnPiece, OwnSizes, Piece, Side, SideWay, Spigot, Tag, Vanes } from "./types";
 
 export const LINES: Record<Piece["kind"], Partial<Record<Tag, [string, string]>>> = {
@@ -584,7 +584,7 @@ export function summary(pc: Piece): string {
   /* drawn from its faces: its size each way, then how its open faces join */
   if (pc.kind === "drawn") {
     const j = joinsTxt(pc.p);
-    return `${pc.p.X} wide, ${pc.p.Y} high, ${pc.p.Z} deep${j ? ", " + j : ", closed all round"}`;
+    return `${sizeTxt(pc.p)}${j ? ", " + j : ", closed all round"}`;
   }
   if (pc.kind === "own") {
     const xs = pc.p.pts.map((q) => q[0]), ys = pc.p.pts.map((q) => q[1]);
@@ -910,7 +910,7 @@ export function rows(pc: Piece): Row[] {
   if (pc.kind === "drawn") {
     const p = pc.p;
     const sp = Object.values(p.fk).flatMap((K) => K?.spig ?? []);
-    R.push({ k: "drawn:size", t: "Overall", s: `${p.X} wide, ${p.Y} high, ${p.Z} deep` });
+    R.push({ k: "drawn:size", t: "Overall", s: sizeTxt(p) });
     R.push({ k: "drawn:joins", t: "Open", s: joinsTxt(p) || "Closed all round" });
     sp.forEach((x, i) => R.push({ k: "drawn:spig:" + i, t: "Spigot", s: `Ø${x.d} round` }));
     if (p.todo) R.push({ k: "drawn:todo", t: "Sizes", s: `${p.todo} still to set`, w: "To check" });

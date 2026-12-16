@@ -2,7 +2,7 @@
    the next face carried from the first, and what's kept on the piece. */
 import * as fs from "fs";
 import * as path from "path";
-import { asksOf, carry, closedNow, ext, freshModel, fromSizes, fitAll, insOf, joinsTxt, knownLeg, masksOf, render, setFaceJoin, setLeg, shownLegs, toSizes, todoOf, HOME_CAM, type Model, type V2 } from "../drawn";
+import { asksOf, carry, closedNow, ext, freshModel, fromSizes, fitAll, insOf, joinsTxt, knownLeg, masksOf, render, setDim, setFaceJoin, setLeg, shownLegs, toSizes, todoOf, HOME_CAM, type Model, type V2 } from "../drawn";
 import { iso, flat, svgString, views } from "../draw";
 import { rows, summary, toCheck, change, insTxt } from "../rules";
 import { badPieces } from "../validate";
@@ -108,10 +108,28 @@ describe("what's kept", () => {
     const m = freshModel();
     tapped(m, "front", [[68, 136], [306, 136], [306, 272], [68, 374]]);
     const pc = piece(m);
-    /* across: the top or the slope's across; up: two of the three */
-    expect(pc.p.todo).toBe(3);
-    expect(toCheck(pc)).toBe(3);
+    /* across: the top or the slope's across; up: two of the three; and how deep, which a front doesn't give */
+    expect(pc.p.todo).toBe(4);
+    expect(toCheck(pc)).toBe(4);
     expect(rows(pc).find((r) => r.k === "drawn:todo")?.w).toBe("To check");
+  });
+  it("counts a height no face gives as to set, and says it as a ? (piece 10, drawn from above alone, 16 December)", () => {
+    const m = freshModel();
+    tapped(m, "top", [[68, 136], [306, 102], [306, 238], [68, 272]]);
+    setLeg(m, "top", 0, 0, 200);
+    setLeg(m, "top", 0, 1, 75);
+    setLeg(m, "top", 3, 1, 250);
+    setLeg(m, "top", 1, 1, 250);
+    expect(asksOf(m, "top")).toEqual([]);
+    /* the top's sides are all set; how high it is, nothing gives */
+    expect(todoOf(m)).toBe(1);
+    const pc = piece(m);
+    expect(summary(pc)).toBe("200 wide, ? high, 325 deep, closed all round");
+    expect(rows(pc).find((r) => r.k === "drawn:size")?.s).toBe("200 wide, ? high, 325 deep");
+    expect(toCheck(pc)).toBe(1);
+    setDim(m, "y", 110);
+    expect(todoOf(m)).toBe(0);
+    expect(summary(piece(m))).toBe("200 wide, 110 high, 325 deep, closed all round");
   });
   it("passes the save's checks, and a broken one doesn't", () => {
     const m = sloped();

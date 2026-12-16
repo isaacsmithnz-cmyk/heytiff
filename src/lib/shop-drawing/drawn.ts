@@ -291,10 +291,12 @@ export function asksOf(m: Model, v: View): { i: number; ax: number }[] {
 }
 export const firstFace = (m: Model, v: View) => (Object.keys(m.f) as View[]).every((o) => o === v || !m.f[o].closed);
 /** Everything still to set on the piece: its sizes (each way across a face, one fewer than the sides not known that
-    way, as the last is what the rest leave: a box's depth is one size, though both its sides ask it), a rounded
-    corner's radius, a turnout's size. */
+    way, as the last is what the rest leave: a box's depth is one size, though both its sides ask it), a size no face
+    drawn gives and none set on the 3D (a top alone gives no height), a rounded corner's radius, a turnout's size. */
 export function todoOf(m: Model): number {
   let n = 0;
+  const on = (Object.keys(m.f) as View[]).filter((v) => m.f[v].closed);
+  if (on.length) for (const a of ["x", "y", "z"] as Ax[]) if (!m.typedAx[a] && !on.some((v) => VAX[v].includes(a))) n++;
   for (const v of Object.keys(m.f) as View[]) {
     const f = m.f[v];
     if (!f.closed) continue;
@@ -688,6 +690,13 @@ export type DrawnSizes = {
   /** The insulation as picked from the list. */
   ins: string;
 };
+/** This way's size is given: a face drawn across it, or set on the 3D. Else it's only the stand-in the 3D drew. */
+export const axGiven = (p: DrawnSizes, a: Ax) => p.typedAx.includes(a) || (Object.keys(p.v) as View[]).some((v) => VAX[v].includes(a));
+/** The piece's size each way as said: a size not given is a ?. */
+export function sizeTxt(p: DrawnSizes): string {
+  const g = (a: Ax, mm: number) => (axGiven(p, a) ? String(mm) : "?");
+  return `${g("x", p.X)} wide, ${g("y", p.Y)} high, ${g("z", p.Z)} deep`;
+}
 const r1 = (x: number) => Math.round(x * 10) / 10;
 /** The drawing as it's kept: each drawn face in mm from its top left. */
 export function toSizes(m: Model, ins: string): DrawnSizes {

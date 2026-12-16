@@ -17,7 +17,8 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.dro button { font-family: inherit; }
+/* iOS takes two taps close together as a double-tap and drops the second: 200 typed fast came out 20 (16 December) */
+.dro button { font-family: inherit; touch-action: manipulation; }
 .dro svg { display: block; max-width: 100%; }
 
 .dro-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 44px; }

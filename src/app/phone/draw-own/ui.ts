@@ -19,9 +19,9 @@
 
 import { BLUE, INK, ORANGE_WORD as ORW } from "@/lib/shop-drawing/draw";
 import {
-  area, axSet, bb, carry, closedNow, crosses, dseg, DIM, ext, FACE, facing, faceJoin, firstFace, fitAll, flood, freshModel, fromSizes, geoOf,
+  area, axSet, bb, carry, closedNow, crosses, dseg, DIM, ext, FACE, facing, faceJoin, faceJoins, firstFace, fitAll, flood, freshModel, fromSizes, geoOf,
   GH, guides, GW, HOME_CAM, INS_LIST, JOINS, K6, knownLeg, KV, legMm, lenMm, masksOf, ON, outline, partAt, pip, placeOf, render, setDim,
-  setFaceJoin, setLeg, setLen, SHUT, shownLegs, sideAx, SIZED, STEP, toSizes, TURN_MM, upWord, VAX, walls, nf, nk, asksOf,
+  setFaceJoin, setLeg, setLen, SHUT, shownLegs, sideAx, SIZED, STEP, toSizes, TURN_MM, upWord, VAX, wallsFor, nf, nk, asksOf,
   type Ax, type Cam3, type DJoin, type DrawnSizes, type FK, type Masks, type Model, type Shot, type V2, type View,
 } from "@/lib/shop-drawing/drawn";
 
@@ -88,13 +88,25 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
     if (anyDrawn()) {
       const E = scene.E, D: Record<Ax, number> = { x: E.X, y: E.Y, z: E.Z };
       let sv = `<svg class="dro-d3" viewBox="0 0 ${CW} ${CH}" aria-hidden="true">`, bt = "";
+      /* each size's number clear of the others' numbers and lines: on a long thin piece the 250 sat on the 1160's arrow
+         (16 December 2026); a crowded one moves further out, line and all */
+      const nums: V2[] = [], lines: [V2, V2][] = [];
       for (const q of scene.dims) {
-        const c = st.ask === q.a ? BLUE : axSet(m, q.a) ? INK : ORW, o = 16;
-        const a: V2 = [q.pa[0] + q.n[0] * o, q.pa[1] + q.n[1] * o], b: V2 = [q.pb[0] + q.n[0] * o, q.pb[1] + q.n[1] * o];
+        const c = st.ask === q.a ? BLUE : axSet(m, q.a) ? INK : ORW, lab = axSet(m, q.a) ? String(Math.round(D[q.a] * 2)) : "?", hw = tw(lab) / 2 + 2;
+        const put = (o: number) => {
+          const a: V2 = [q.pa[0] + q.n[0] * o, q.pa[1] + q.n[1] * o], b: V2 = [q.pb[0] + q.n[0] * o, q.pb[1] + q.n[1] * o];
+          return { a, b, t: [(a[0] + b[0]) / 2 + q.n[0] * 14, (a[1] + b[1]) / 2 + q.n[1] * 14] as V2 };
+        };
+        const free = (g: { a: V2; b: V2; t: V2 }) =>
+          nums.every((x) => Math.abs(x[0] - g.t[0]) > hw + 22 || Math.abs(x[1] - g.t[1]) > 20) && lines.every(([p1, p2]) => dseg(g.t, p1, p2).d > 14);
+        let o = 16, g = put(o);
+        while (!free(g) && o < 76) g = put((o += 15));
+        const { a, b, t } = g;
+        nums.push(t);
+        lines.push([a, b]);
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
         sv += `<path d="M${q.pa[0] + q.n[0] * 4} ${q.pa[1] + q.n[1] * 4}L${a[0] + q.n[0] * 4} ${a[1] + q.n[1] * 4}M${q.pb[0] + q.n[0] * 4} ${q.pb[1] + q.n[1] * 4}L${b[0] + q.n[0] * 4} ${b[1] + q.n[1] * 4}" stroke="${c}" stroke-width="1" stroke-dasharray="3 3"/><path d="M${a[0]} ${a[1]}L${b[0]} ${b[1]}" stroke="${c}" stroke-width="1.4"/>${arrow(a[0], a[1], -ux, -uy, c) + arrow(b[0], b[1], ux, uy, c)}`;
-        const t = [(a[0] + b[0]) / 2 + q.n[0] * 14, (a[1] + b[1]) / 2 + q.n[1] * 14];
-        bt += `<button class="dro-dl dro-d3" data-dim="${q.a}" style="left:${(t[0] / CW) * 100}%;top:${(t[1] / CH) * 100}%;color:${c}" aria-label="${DIM[q.a]}">${axSet(m, q.a) ? Math.round(D[q.a] * 2) : "?"}</button>`;
+        bt += `<button class="dro-dl dro-d3" data-dim="${q.a}" style="left:${(t[0] / CW) * 100}%;top:${(t[1] / CH) * 100}%;color:${c}" aria-label="${DIM[q.a]}">${lab}</button>`;
       }
       stg.insertAdjacentHTML("beforeend", sv + "</svg>" + bt);
     }
@@ -110,8 +122,8 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
       e.style.left = l.at[0] + "%";
       e.style.top = l.at[1] + "%";
       e.textContent = FACE[l.k].n;
-      const jn = faceJoin(m, l.k);
-      if (!SHUT(jn) || jn === "End cap") { const w = document.createElement("b"); w.textContent = jn; e.appendChild(w); }
+      const jn = faceJoins(m, l.k);
+      if (jn) { const w = document.createElement("b"); w.textContent = jn; e.appendChild(w); }
       stg.appendChild(e);
     }
   }
@@ -156,7 +168,7 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
     const tx = (x: number, y: number, t: string, c = INK) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="13" font-weight="700" fill="${c}" stroke="#fff" stroke-width="3.5" paint-order="stroke">${esc(t)}</text>`;
     if (f.closed) {
       /* its parts: shaded where open, and the one picked */
-      const w = walls(f), c = document.createElement("canvas");
+      const w = wallsFor(m, key), c = document.createElement("canvas");
       c.width = GW;
       c.height = GH;
       const x = c.getContext("2d")!, im = x.createImageData(GW, GH);
@@ -177,7 +189,13 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
       const sg = area(p) > 0 ? 1 : -1;
       const GE = geoOf(f).map((g) => g && (flip ? { p1: X(g.p1), p2: X(g.p2), arc: g.arc.map(X), mid: X(g.mid), c: X(g.c), r: g.r } : g));
       let ms = "", lab = "";
-      const shown = shownLegs(m, v, (i, ax) => sel?.kind === "dim" && sel.i === i && sel.ax === ax);
+      /* a face after the first says each whole size once, below and left (the axis measurement further down), so a
+         side as long as the whole isn't measured again (16 December 2026: a top drawn from the others showed 220 three
+         times) */
+      const B0 = bb(f.pts), whole = (i: number) => !firstFace(m, v) && axSet(m, VAX[v][i]) && !Object.keys(f.typed).some((t) => t.endsWith("_" + i));
+      const shown = shownLegs(m, v, (i, ax) => sel?.kind === "dim" && sel.i === i && sel.ax === ax).filter(
+        (d) => !(whole(d.ax) && d.known && !f.typed["s" + d.i + "_" + d.ax] && Math.abs(Math.abs(f.pts[(d.i + 1) % f.pts.length][d.ax] - f.pts[d.i][d.ax]) - (d.ax ? B0.y1 - B0.y0 : B0.x1 - B0.x0)) < 0.5),
+      );
       p.forEach((a, i) => {
         const b = p[(i + 1) % p.length], end = f.ends[i], j = SHUT(end) ? null : end, cap = end === "End cap", on = sel?.kind === "side" && sel.i === i;
         const g0 = GE[i], g1 = GE[(i + 1) % p.length], s0 = g0 ? g0.p2 : a, s1 = g1 ? g1.p1 : b;
@@ -286,11 +304,19 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
         ? wordPanel(FACE[st.pick].n, jw(faceJoin(m, st.pick)) + `<button class="dro-main wide" id="dro-drawface">Draw this face</button>`)
         : st.ask === "ins"
           ? wordPanel("Insulation", INS_LIST.map((w) => `<button class="dro-w${w === st.ins ? " cur" : ""}" data-ins="${w}">${w}</button>`).join(""))
-          : st.ask === "note"
-            ? `<div class="dro-panel"><div class="ph"><label class="pl" for="dro-notein">Note</label><button class="dro-x" id="dro-close" aria-label="Close">${X_IC}</button></div><textarea id="dro-notein" rows="3">${esc(st.note)}</textarea><button class="dro-main wide" id="dro-notedone">Done</button></div>`
-            : st.ask
-              ? numPanel(DIM[st.ask])
+          : st.ask
+              ? numPanel(DIM[st.ask as Ax])
               : `<div class="dro-words foot"><button class="dro-w" id="dro-reset" ${any ? "" : "disabled"}>Start again</button></div>`;
+      /* the note is written at the top, the 3D put away, so the phone's keyboard comes up under it, not over it (16
+         December 2026: the keyboard covered the note box) */
+      if (st.ask === "note") {
+        pg.innerHTML =
+          `<div class="dro-top"><span></span><p class="dro-ttl">Note</p><button class="dro-w dn" id="dro-notedone">Done</button></div>` +
+          `<textarea class="dro-note" id="dro-notein" rows="5" aria-label="Note">${esc(st.note)}</textarea>`;
+        const ta = pg.querySelector<HTMLTextAreaElement>("#dro-notein");
+        if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+        return;
+      }
       pg.innerHTML =
         `<div class="dro-top"><button class="dro-w" id="dro-cancel">Cancel</button><p class="dro-ttl">Draw your own</p><button class="dro-w dn" id="dro-save" ${anyDrawn() ? "" : "disabled"}>Save</button></div>` +
         `<div class="dro-stage${st.ask || st.pick ? " small" : ""}"><canvas id="dro-cv" role="img" aria-label="The piece in 3D: tap a face to draw it"></canvas>${chev("l", "M15 5l-7 7 7 7", "Turn it left") + chev("r", "M9 5l7 7-7 7", "Turn it right")}</div>` +
@@ -475,6 +501,11 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
     let pic: string | null = null;
     try {
       const sh = render(m, { ...HOME_CAM, pan: [0, 0] }, masks, 2, CW, CH);
+      /* its edges a point wider, so they still read where the sheet shows the picture small: a thumbnail of an offset
+         or a transition came out a plain grey box (16 December 2026) */
+      const B = sh.base, W = sh.cw, ed = new Uint8Array(W * sh.ch);
+      for (let q = 0; q < W * sh.ch; q++) if (B[q * 4 + 3] && B[q * 4] === 5) ed[q] = 1;
+      for (let q = 0; q < W * sh.ch; q++) if (ed[q]) for (const o of [1, W, W + 1]) if (q + o < W * sh.ch && B[(q + o) * 4 + 3]) B[(q + o) * 4] = B[(q + o) * 4 + 1] = B[(q + o) * 4 + 2] = 5;
       let x0 = sh.cw, y0 = sh.ch, x1 = -1, y1 = -1;
       for (let j = 0; j < sh.ch; j++) for (let i = 0; i < sh.cw; i++) if (sh.base[(j * sh.cw + i) * 4 + 3]) { x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j); }
       if (x1 >= 0) {
@@ -495,8 +526,16 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   }
 
   /* ---------- taps ---------- */
+  /* A button works off the finger going down and up, as the grid does, not off the click iOS sends after: the first
+     tap back on the 3D after a face was taken as a tap that only lands the page, and dropped (16 December 2026). A
+     click is only taken from a keyboard (detail 0). The keys take the finger going down, so quick taps all land. */
   const onClick = (e: MouseEvent) => {
-    const b = (e.target as HTMLElement).closest("button"), id = b?.id, sel = st.sel;
+    if (e.detail) return;
+    act((e.target as HTMLElement).closest("button"));
+  };
+  const act = (b: HTMLButtonElement | null) => {
+    if (b?.disabled) return;
+    const id = b?.id, sel = st.sel;
     if (b?.dataset.k) return keyIn(b.dataset.k);
     if (b?.dataset.turn) return turn(b.dataset.turn === "l" ? -90 : 90);
     if (b?.dataset.dim) {
@@ -596,9 +635,16 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   let gd: { i: number; x0: number; y0: number; r: DOMRect; snap: string; moved: boolean } | null = null;
   let gt: { id: number; x: number; y: number } | null = null;
   let two: { c: V2; d: number; pan: V2; zoom: number } | null = null;
+  const bdn = new Map<number, { b: HTMLButtonElement; x: number; y: number }>();
   const ptrs = new Map<number, V2>();
   const frame = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; shoot(1); paint(); }); };
   const onDown = (e: PointerEvent) => {
+    const bt = (e.target as Element).closest<HTMLButtonElement>("button");
+    if (bt && pg.contains(bt)) {
+      if (bt.dataset.k) { if (!bt.disabled) keyIn(bt.dataset.k); return; }
+      bdn.set(e.pointerId, { b: bt, x: e.clientX, y: e.clientY });
+      return;
+    }
     const cv = (e.target as Element).closest("#dro-cv");
     if (cv && !busy) {
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
@@ -666,6 +712,14 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
     return false;
   };
   const onUp = (e: PointerEvent) => {
+    const bd = bdn.get(e.pointerId);
+    if (bd) {
+      bdn.delete(e.pointerId);
+      /* the page may have been drawn again under the finger: the button is found again where the finger came up */
+      const at = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLButtonElement>("button");
+      if (Math.hypot(e.clientX - bd.x, e.clientY - bd.y) < 10 && at && (at === bd.b || (at.id && at.id === bd.b.id))) act(at);
+      return;
+    }
     if (endPtr(e)) return;
     const t = gt;
     gt = null;
@@ -700,7 +754,7 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   pg.addEventListener("pointerdown", onDown);
   pg.addEventListener("pointermove", onMove);
   pg.addEventListener("pointerup", onUp);
-  pg.addEventListener("pointercancel", (e) => { gt = null; endPtr(e); });
+  pg.addEventListener("pointercancel", (e) => { gt = null; bdn.delete(e.pointerId); endPtr(e); });
   pg.addEventListener("wheel", onWheel, { passive: false });
   document.addEventListener("keydown", onKey);
   draw(true);

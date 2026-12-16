@@ -90,7 +90,8 @@
 .dro-panel .val .d.sel { background: var(--sel); }
 .dro-panel .val .car { width: 2px; height: 24px; background: var(--press); margin-left: 1px; }
 .dro-panel .val .mm { color: var(--q); font-weight: 500; font-size: 14px; margin-left: auto; }
-.dro-panel textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); border-radius: 6px; padding: 8px 12px; resize: none; margin: 4px 0 8px; -webkit-user-select: text; user-select: text; }
+/* the note, written at the top with the 3D put away, so the keyboard comes up under it */
+.dro-note { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; background: var(--paper); color: var(--ink); border: 1px solid var(--ink); border-radius: 6px; padding: 8px 12px; resize: none; margin: 8px 0 0; -webkit-user-select: text; user-select: text; }
 .dro-kb { margin: 0 calc(-1 * max(16px, env(safe-area-inset-right, 0px))) 0 calc(-1 * max(16px, env(safe-area-inset-left, 0px))); background: var(--soft); padding: 8px 8px max(24px, env(safe-area-inset-bottom, 0px)); display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .dro-kb button { height: 44px; border: 1px solid var(--edge); border-radius: 10px; background: var(--paper); font-size: 20px; font-weight: 500; color: var(--ink); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .dro-kb button.fn { background: transparent; border-color: transparent; }

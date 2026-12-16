@@ -5,7 +5,7 @@
 import { edgeOut, formEdges, formOf, fp, val, endShort, faceList, faceWants, isOpen, isTr, kindsOf, linkedD, linkedH, sideOut, sideTag, spGaps, spPos, spSize, checkTags, throat, txt } from "./rules";
 import { COLLAR } from "./forms";
 import type { BoxPiece, DrawnPiece, ElbowPiece, ElbowSizes, FormPiece, OwnPiece, OwnSizes, Piece, Spigot, Tag } from "./types";
-import { area, fromSizes, geoOf, KV, legMm, lenMm, SHUT, shownLegs, sideAx, SIZED, TURN_MM, upWord, VIEW_NAME, type View } from "./drawn";
+import { area, bb, carry, fitAll, fromSizes, geoOf, guides, KV, legMm, lenMm, partMiddles, SHUT, shownLegs, sideAx, SIZED, TURN_MM, upWord, VAX, VIEW_NAME, type Ax, type FK, type View } from "./drawn";
 
 export const INK = "#050505";
 export const GREYQ = "#5F6A79";
@@ -976,6 +976,15 @@ function trViews(pc: BoxPiece): Flat[] {
     radius inside it, and its spigots. Seen as drawn: the front, from above (the back at the top), the right side. */
 function drawnViews(pc: DrawnPiece): Flat[] {
   const m = fromSizes(pc.p);
+  /* on its grid, so each part's middle can be found */
+  fitAll(m);
+  /* A size set only on the 3D is on a view too: the view that shows it, drawn as the box the others give (piece 18, 16
+     December 2026: its 1160 long was on no view, only the front was drawn). */
+  for (const a of pc.p.typedAx as Ax[]) {
+    if ((["front", "top", "side"] as View[]).some((v) => m.f[v].closed && VAX[v].includes(a))) continue;
+    const v = (["side", "front", "top"] as View[]).find((o) => !m.f[o].closed && VAX[o].includes(a));
+    if (v) carry(m, KV[v][0]);
+  }
   const out: Flat[] = [];
   for (const v of ["front", "top", "side"] as View[]) {
     const f = m.f[v];
@@ -1017,15 +1026,24 @@ function drawnViews(pc: DrawnPiece): Flat[] {
       if (!j || (SHUT(j) && j !== "End cap")) return;
       const b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       const nx = (sg * (b[1] - a[1])) / l, ny = (-sg * (b[0] - a[0])) / l;
-      labels.push({ p: [(a[0] + b[0]) / 2 - nx * 4, (a[1] + b[1]) / 2 - ny * 4], text: SIZED(j) ? `${j} ${f.esz[i] ?? TURN_MM}` : j, col: INK, dy: ny > 0.5 ? -8 : ny < -0.5 ? 8 : 0, anchor: nx > 0.5 ? "end" : nx < -0.5 ? "start" : "middle" });
+      /* inside the face beside its side, moved in on the page, not on the side's line (16 December 2026) */
+      labels.push({ p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], text: SIZED(j) ? `${j} ${f.esz[i] ?? TURN_MM}` : j, col: INK, dx: -nx * 8, dy: -ny * 12, anchor: nx > 0.5 ? "end" : nx < -0.5 ? "start" : "middle" });
     });
     G.forEach((g, i) => { if (g) labels.push({ p: [g.c[0] + (g.mid[0] - g.c[0]) * 0.45, g.c[1] + (g.mid[1] - g.c[1]) * 0.45], text: `R${f.round[i]}`, col: f.rtyped[i] ? INK : ORANGE_WORD }); });
     const shapes: Shp[] = [];
-    for (const key of KV[v]) {
+    for (const key of KV[v] as FK[]) {
       const K = m.fk[key];
-      /* what's on the face away from you is drawn from this side: its parts' joins and its spigots, dashed */
-      const back = key[0] === "n";
-      for (const pt of K.parts) if (!SHUT(pt.join) || pt.join === "End cap") labels.push({ p: pt.p as V2, text: back ? `${pt.join} at the back` : pt.join, col: INK });
+      /* what's on the face away from you is drawn from this side: its parts' joins and its spigots, dashed; each join in
+         the middle of its part, where flat() keeps it clear of the others */
+      const back = key[0] === "n", mid = partMiddles(m, key);
+      K.parts.forEach((pt, i) => { if (!SHUT(pt.join) || pt.join === "End cap") labels.push({ p: mid[i], text: back ? `${pt.join} at the back` : pt.join, col: INK }); });
+      /* where the face is two faces, one behind the other, and they join differently, the line between them, dashed, so
+         it's plain which one a join is on */
+      if (new Set(K.parts.map((pt) => pt.join)).size > 1 || (K.parts.some((pt) => !SHUT(pt.join)) && K.parts.length === 1)) {
+        const [gx, gy] = guides(m, key), B = bb(P);
+        for (const x of gx) shapes.push({ pts: [[x, B.y0], [x, B.y1]], t: "", dash: true, open: true, col: GREYQ });
+        for (const y of gy) shapes.push({ pts: [[B.x0, y], [B.x1, y]], t: "", dash: true, open: true, col: GREYQ });
+      }
       for (const sp of K.spig) {
         shapes.push({ pts: oval(sp.p[0], sp.p[1], sp.d, sp.d), t: "", dash: back, col: INK });
         labels.push({ p: sp.p as V2, text: `Ø${sp.d}`, col: INK, fitW: sp.d });
@@ -1070,10 +1088,25 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
     const a = f(fl.a);
     marks.push({ k: "path", d: `M${P2(a)}L${P2([a[0] + fl.dir[0] * 7, a[1] + fl.dir[1] * 7])}`, stroke: INK, width: 3.2 });
   }
+  /* Each number's box on the page, so a size or a word that would print over another steps clear of it: "Rise 30" over
+     the 80 beside it, "End cap" and "Slide at the back" on top of each other (16 December 2026). */
+  const taken: [number, number, number, number][] = [];
+  const hits2 = (x: number, y: number, hw: number, hh: number) => taken.some(([X, Y, W, H]) => Math.abs(X - x) < W + hw && Math.abs(Y - y) < H + hh);
+  const textW = (t: string, size: number) => t.length * size * 0.58;
   for (const dm of spec.dims) {
     const a = f(dm.a), b = f(dm.b), off = dm.off;
-    const A: V2 = dm.on ? a : [a[0] + off[0] * d, a[1] + off[1] * d];
-    const B: V2 = dm.on ? b : [b[0] + off[0] * d, b[1] + off[1] * d];
+    const vert = Math.abs(off[0]) > 0.5;
+    const at = (k: number) => {
+      const A: V2 = dm.on ? a : [a[0] + off[0] * d * k, a[1] + off[1] * d * k];
+      const B: V2 = dm.on ? b : [b[0] + off[0] * d * k, b[1] + off[1] * d * k];
+      const M: V2 = [(A[0] + B[0]) / 2 + off[0] * (fs * 0.75), (A[1] + B[1]) / 2 + off[1] * (fs * 0.75)];
+      return { A, B, M };
+    };
+    const hw = vert ? fs * 0.6 : textW(dm.text, fs) / 2 + 2, hh = vert ? textW(dm.text, fs) / 2 + 2 : fs * 0.6;
+    let k = 1, g = at(1);
+    if (dm.text && !dm.on) for (let n = 0; n < 3 && hits2(g.M[0], g.M[1], hw, hh); n++) g = at((k += 1.6));
+    const { A, B, M } = g;
+    if (dm.text) taken.push([M[0], M[1], hw, hh]);
     /* a size not given yet: its line orange and no number, till it's pressed (Isaac, 1 December 2026: "just have
        orange line") */
     const blank = !dm.text;
@@ -1084,8 +1117,6 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
     const tk: V2 = [(u[0] + off[0]) * 3.2, (u[1] + off[1]) * 3.2];
     if (!dm.on) marks.push({ k: "path", d: `M${P2([a[0] + off[0] * 3, a[1] + off[1] * 3])}L${P2([A[0] + off[0] * 4, A[1] + off[1] * 4])}M${P2([b[0] + off[0] * 3, b[1] + off[1] * 3])}L${P2([B[0] + off[0] * 4, B[1] + off[1] * 4])}`, stroke: FAINT, width: 1 });
     marks.push({ k: "path", d: `M${P2(A)}L${P2(B)}M${P2([A[0] - tk[0], A[1] - tk[1]])}L${P2([A[0] + tk[0], A[1] + tk[1]])}M${P2([B[0] - tk[0], B[1] - tk[1]])}L${P2([B[0] + tk[0], B[1] + tk[1]])}`, stroke: dm.auto ? FAINT : c === INK ? "rgba(5,5,5,.55)" : c, width: !dm.auto && (blank || isSel(dm.t, o)) ? 2 : 1, round: blank });
-    const M: V2 = [(A[0] + B[0]) / 2 + off[0] * (fs * 0.75), (A[1] + B[1]) / 2 + off[1] * (fs * 0.75)];
-    const vert = Math.abs(off[0]) > 0.5;
     if (!blank) marks.push({ k: "text", x: M[0], y: M[1], text: dm.text, size: fs, weight: isSel(dm.t, o) ? 800 : 700, fill: c, anchor: "middle", rotate: vert ? -90 : undefined, halo: true });
     if (o.hit && !dm.auto) hits.push({ k: "hit", d: `M${P2(A)}L${P2(B)}`, tag: dm.t, width: 22 });
   }
@@ -1102,8 +1133,13 @@ export function flat(spec: Flat, w: number, h: number, o: ViewOpts): Scene {
   }
   for (const l of spec.labels) {
     if (l.fitW && l.fitW * s < l.text.length * (fs - 1) * 0.6 + 8) continue;
-    const p = f(l.p);
-    marks.push({ k: "text", x: p[0] + (l.dx ?? 0), y: p[1] + (l.dy ?? 0), text: l.text, size: fs - 1, weight: 600, fill: l.col ?? GREYQ, anchor: l.anchor ?? "middle" });
+    const p = f(l.p), hw = textW(l.text, fs - 1) / 2 + 2, hh = fs * 0.55, an = l.anchor ?? "middle";
+    const x = p[0] + (l.dx ?? 0), cx = an === "start" ? x + hw : an === "end" ? x - hw : x;
+    let y = p[1] + (l.dy ?? 0);
+    /* a word over another goes under it, or over it, a line at a time */
+    for (const dy of [0, 1, -1, 2, -2, 3]) if (!hits2(cx, y + dy * (fs + 2), hw, hh)) { y += dy * (fs + 2); break; }
+    taken.push([cx, y, hw, hh]);
+    marks.push({ k: "text", x, y, text: l.text, size: fs - 1, weight: 600, fill: l.col ?? GREYQ, anchor: an });
   }
   return { w, h, marks: marks.concat(hits), label: spec.name };
 }

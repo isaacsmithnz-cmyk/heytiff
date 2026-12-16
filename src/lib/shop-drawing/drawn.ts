@@ -175,8 +175,55 @@ export function flood(w: Uint8Array, seed: V2, m: Uint8Array): Uint8Array {
   }
   return m;
 }
+/** A face's walls with the lines the other faces carry onto it as well: where the piece steps, what faces one way is
+    two faces, one behind the other, and each is a part of its own (piece 24, 16 December 2026: an L seen from the
+    side, its two back ends both made Raw when only the lower one was). */
+export function wallsFor(m: Model, key: FK): Uint8Array {
+  const v = FACE[key].v, f = m.f[v], w = walls(f);
+  if (!f.closed) return w;
+  const B = bb(f.pts), G = guides(m, key);
+  const mark = (x: number, y: number) => { const X = Math.round(x), Y = Math.round(y); if (X >= 0 && Y >= 0 && X < GW && Y < GH) w[Y * GW + X] = 1; };
+  for (const c of G[0]) for (let y = Math.floor(B.y0) - 1; y <= Math.ceil(B.y1) + 1; y++) { mark(c, y); mark(c + 0.6, y); }
+  for (const c of G[1]) for (let x = Math.floor(B.x0) - 1; x <= Math.ceil(B.x1) + 1; x++) { mark(x, c); mark(x, c + 0.6); }
+  return w;
+}
+/** Each part a face falls into, by its walls and the lines carried onto it: a point well inside each, and its size. */
+export function regions(m: Model, key: FK): { p: V2; n: number }[] {
+  const f = m.f[FACE[key].v];
+  if (!f.closed) return [];
+  const w = wallsFor(m, key), seen = new Uint8Array(GW * GH), B = bb(f.pts), out: { p: V2; n: number }[] = [];
+  for (let y = Math.max(0, Math.ceil(B.y0)); y <= Math.min(GH - 1, Math.floor(B.y1)); y++)
+    for (let x = Math.max(0, Math.ceil(B.x0)); x <= Math.min(GW - 1, Math.floor(B.x1)); x++) {
+      const i = y * GW + x;
+      if (w[i] || seen[i] || !pip(x, y, f.pts)) continue;
+      const mk = flood(w, [x, y], new Uint8Array(GW * GH));
+      let n = 0, sx = 0, sy = 0;
+      for (let q = 0; q < GW * GH; q++) if (mk[q]) { seen[q] = 1; n++; sx += q % GW; sy += (q / GW) | 0; }
+      if (n < 30) continue;
+      out.push({ p: centreIn(mk, [sx / n, sy / n]), n });
+    }
+  return out;
+}
+/** The point of a part nearest its middle, so a word put there sits inside it (an L's middle is outside it). */
+function centreIn(mk: Uint8Array, c: V2): V2 {
+  const X = Math.round(c[0]), Y = Math.round(c[1]);
+  if (X >= 0 && Y >= 0 && X < GW && Y < GH && mk[Y * GW + X]) return [X, Y];
+  let best: V2 = [X, Y], bd = 1e18;
+  for (let q = 0; q < GW * GH; q++) if (mk[q]) { const x = q % GW, y = (q / GW) | 0, d = (x - c[0]) ** 2 + (y - c[1]) ** 2; if (d < bd) { bd = d; best = [x, y]; } }
+  return best;
+}
+/** Where each of a face's parts says how it joins: the middle of the part, not the point it was tapped or seeded. */
+export function partMiddles(m: Model, key: FK): V2[] {
+  const w = wallsFor(m, key);
+  return m.fk[key].parts.map((pt) => {
+    const mk = flood(w, pt.p, new Uint8Array(GW * GH));
+    let n = 0, sx = 0, sy = 0;
+    for (let q = 0; q < GW * GH; q++) if (mk[q]) { n++; sx += q % GW; sy += (q / GW) | 0; }
+    return n ? centreIn(mk, [sx / n, sy / n]) : pt.p;
+  });
+}
 export function partAt(m: Model, key: FK, x: number, y: number): number {
-  const w = walls(m.f[FACE[key].v]);
+  const w = wallsFor(m, key);
   const at = Math.round(y) * GW + Math.round(x);
   return m.fk[key].parts.findIndex((p) => flood(w, p.p, new Uint8Array(GW * GH))[at]);
 }
@@ -187,13 +234,18 @@ export function masksOf(m: Model): Masks {
   for (const key of FKS) {
     const f = m.f[FACE[key].v], op = m.fk[key].parts.filter((p) => !SHUT(p.join));
     if (!f.closed || !op.length) { out[key] = null; continue; }
-    const w = walls(f), mk = new Uint8Array(GW * GH);
+    const w = wallsFor(m, key), mk = new Uint8Array(GW * GH);
     for (const p of op) flood(w, p.p, mk);
     out[key] = mk;
   }
   return out;
 }
 export const faceJoin = (m: Model, key: FK): DJoin => (m.fk[key].parts.length ? m.fk[key].parts[0].join : "Closed");
+/** How a face joins, said: its open joins, or its first part's; "Raw" on one end of an L's back is still said. */
+export function faceJoins(m: Model, key: FK): string {
+  const js = [...new Set(m.fk[key].parts.map((p) => p.join).filter((j) => !SHUT(j) || j === "End cap"))];
+  return js.join(", ");
+}
 
 /* ---------- sizes ---------- */
 /** Every point a view's drawing holds, so a size can move them together. */
@@ -470,14 +522,10 @@ export function setFaceJoin(m: Model, key: FK, j: DJoin) {
   if (!f.closed) carry(m, key);
   if (!f.closed) return;
   refit(m, v);
-  const K = m.fk[key];
-  if (K.parts.length) { K.parts.forEach((p) => (p.join = j)); return; }
-  const B = bb(f.pts);
-  let p: V2 | null = null;
-  for (let y = Math.ceil(B.y0) + 3; y < B.y1 && !p; y += 4)
-    for (let x = Math.ceil(B.x0) + 3; x < B.x1; x += 4)
-      if (pip(x, y, f.pts) && f.pts.every((a, i) => dseg([x, y], a, f.pts[(i + 1) % f.pts.length]).d > 4)) { p = [x, y]; break; }
-  if (p) K.parts.push({ p, join: j });
+  /* every part of it, each by a point in its middle, so the word for it sits there and not in a corner */
+  const R = regions(m, key);
+  if (R.length) m.fk[key].parts = R.map((r) => ({ p: r.p, join: j }));
+  else m.fk[key].parts.forEach((p) => (p.join = j));
 }
 
 /* ---------- the 3D ---------- */
@@ -607,13 +655,17 @@ export function render(m: Model, cam: Cam3, masks: Masks, K: number, CW: number,
       dep[ix] = hit;
       fid[ix] = f6;
     }
+  /* an edge where the face changes, or where one face stands in front of another facing the same way: a jump in depth
+     beyond what the face's own slant gives (a face seen nearly edge on, a transition's underside from level, deepens
+     fast across the picture and came out solid black, 16 December 2026) */
   const sig = new Uint8Array(cw * ch);
   for (let j = 0; j < ch - 1; j++)
     for (let i = 0; i < cw - 1; i++) {
       const ix = j * cw + i;
       for (const o2 of [1, cw]) {
-        const b = ix + o2;
-        if (id[ix] !== id[b] || (id[ix] && Math.abs(dep[ix] - dep[b]) > 3 * G)) { sig[ix] = 1; sig[b] = 1; }
+        const b = ix + o2, a = ix - o2, back = a >= 0 && (o2 === cw || i > 0) && id[a] === id[ix];
+        const slant = back ? dep[ix] - dep[a] : 0;
+        if (id[ix] !== id[b] || (id[ix] && Math.abs(dep[b] - dep[ix] - slant) > 3 * G && Math.abs(dep[b] - dep[ix]) > 3 * G)) { sig[ix] = 1; sig[b] = 1; }
       }
     }
   for (let ix = 0; ix < cw * ch; ix++) if (sig[ix]) { base[ix * 4] = base[ix * 4 + 1] = base[ix * 4 + 2] = 5; base[ix * 4 + 3] = 255; }
@@ -650,12 +702,15 @@ export function render(m: Model, cam: Cam3, masks: Masks, K: number, CW: number,
     drop, a step); a straight repeat of one set isn't shown again, but a slope's drop or rise always is. */
 export function shownLegs(m: Model, v: View, keep?: (i: number, ax: number) => boolean): { i: number; ax: number; known: boolean }[] {
   const f = m.f[v], out: { i: number; ax: number; known: boolean }[] = [];
+  const same = (i: number, j: number, x: number) => Math.abs(Math.abs(leg(f, j, x)) - Math.abs(leg(f, i, x))) < 0.5;
+  /* a size known but not set, the same as one already shown that way, is a repeat: a face drawn from the others showed
+     its 220 on every side (16 December 2026) */
   const shw = (i: number, x: number) =>
     f.typed["s" + i + "_" + x] ||
     !knownLeg(m, v, i, x) ||
     !!keep?.(i, x) ||
     (sideAx(f.pts, i) < 0 && x === 1) ||
-    !f.pts.some((_, j) => j !== i && f.typed["s" + j + "_" + x] && Math.abs(Math.abs(leg(f, j, x)) - Math.abs(leg(f, i, x))) < 0.5);
+    !(f.pts.some((_, j) => j !== i && f.typed["s" + j + "_" + x] && same(i, j, x)) || out.some((o) => o.ax === x && o.known && same(i, o.i, x)));
   f.pts.forEach((_, i) => {
     const ax = sideAx(f.pts, i);
     const xs = ax >= 0 ? [ax] : [1, 0];

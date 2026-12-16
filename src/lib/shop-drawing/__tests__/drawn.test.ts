@@ -2,7 +2,7 @@
    the next face carried from the first, and what's kept on the piece. */
 import * as fs from "fs";
 import * as path from "path";
-import { asksOf, carry, closedNow, ext, freshModel, fromSizes, fitAll, insOf, joinsTxt, knownLeg, masksOf, render, setDim, setFaceJoin, setLeg, shownLegs, toSizes, todoOf, HOME_CAM, type Model, type V2 } from "../drawn";
+import { asksOf, carry, closedNow, ext, faceJoins, freshModel, fromSizes, fitAll, insOf, joinsTxt, knownLeg, masksOf, partAt, regions, render, setDim, setFaceJoin, setLeg, shownLegs, toSizes, todoOf, HOME_CAM, type Model, type V2 } from "../drawn";
 import { iso, flat, svgString, views } from "../draw";
 import { rows, summary, toCheck, change, insTxt } from "../rules";
 import { badPieces } from "../validate";
@@ -186,5 +186,84 @@ describe("the 3D", () => {
     expect([...faces].filter(Boolean).length).toBeGreaterThanOrEqual(3);
     expect(dark).toBeGreaterThan(0);
     expect(sh.lb.map((l) => l.k).sort()).toEqual(["px", "py", "pz"]);
+  });
+});
+
+/* Found drawing his sketches in the simulator, 16 December 2026. */
+/** An L seen from the side: 90 along the top, down 100, a 50 step, down 120, 140 along the bottom, 220 up the front. */
+function stepped(): Model {
+  const m = freshModel();
+  tapped(m, "side", [[68, 102], [170, 102], [170, 204], [238, 204], [238, 340], [68, 340]]);
+  expect(setLeg(m, "side", 0, 0, 90)).toBe("");
+  expect(setLeg(m, "side", 1, 1, 100)).toBe("");
+  expect(setLeg(m, "side", 2, 0, 50)).toBe("");
+  expect(setLeg(m, "side", 5, 1, 220)).toBe("");
+  setDim(m, "x", 220);
+  return m;
+}
+describe("16 December: his sketches", () => {
+  it("takes an L's two back ends as two parts, so one can be Raw on its own (piece 24)", () => {
+    const m = stepped();
+    carry(m, "nz");
+    expect(regions(m, "nz")).toHaveLength(2);
+    setFaceJoin(m, "nz", "Closed");
+    expect(m.fk.nz.parts).toHaveLength(2);
+    /* the lower one, made Raw on its own */
+    const low = m.fk.nz.parts.reduce((a, b) => (b.p[1] > a.p[1] ? b : a));
+    low.join = "Raw";
+    expect(faceJoins(m, "nz")).toBe("Raw");
+    const mk = masksOf(m).nz!;
+    const R = regions(m, "nz"), on = R.map((r) => mk[Math.round(r.p[1]) * 343 + Math.round(r.p[0])]);
+    expect(on.filter(Boolean)).toHaveLength(1);
+    expect(partAt(m, "nz", low.p[0], low.p[1])).toBe(m.fk.nz.parts.indexOf(low));
+  });
+  it("says the whole face's join for each of its parts, and in the middle of each, not a corner (piece 18)", () => {
+    const m = sloped();
+    setFaceJoin(m, "pz", "End cap");
+    setFaceJoin(m, "nz", "Slide");
+    const svg = svgString(flat(views(piece(m))[0], 343, 300, {}));
+    const at = (t: string) => { const r = new RegExp(`<text x="([\\d.]+)" y="([\\d.]+)"[^>]*>${t}<`).exec(svg)!; return [+r[1], +r[2]]; };
+    const a = at("End cap"), b = at("Slide at the back");
+    /* one under the other, clear */
+    expect(Math.abs(a[1] - b[1])).toBeGreaterThan(10);
+    /* well inside, not by the top left corner */
+    expect(a[0]).toBeGreaterThan(120);
+  });
+  it("puts a length set only on the 3D on a view, as the box the others give (piece 18's 1160)", () => {
+    const m = freshModel();
+    tapped(m, "front", [[68, 136], [306, 136], [306, 374], [68, 374]]);
+    setLeg(m, "front", 0, 0, 250);
+    setLeg(m, "front", 3, 1, 230);
+    setDim(m, "z", 1160);
+    const V = views(piece(m));
+    expect(V.map((v) => v.name)).toEqual(["Front", "Right side"]);
+    expect(V[1].dims.map((d) => d.text)).toContain("1160");
+  });
+  it("shows a face drawn from the others with each size once (a top showed 220 three times)", () => {
+    const m = stepped();
+    carry(m, "py");
+    const L = shownLegs(m, "top");
+    expect(L.filter((d) => d.ax === 0)).toHaveLength(1);
+    expect(L.filter((d) => d.ax === 1)).toHaveLength(1);
+  });
+  it("keeps a size's number off the one beside it on the sheet", () => {
+    const m = sloped();
+    const svg = svgString(flat(views(piece(m))[0], 343, 300, {}));
+    const T = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]+)</g)].map((r) => ({ x: +r[1], y: +r[2], t: r[3] }))
+      /* a number with a halo is written twice, in the same place */
+      .filter((a, i, A) => A.findIndex((b) => b.x === a.x && b.y === a.y && b.t === a.t) === i);
+    expect(T.length).toBeGreaterThan(3);
+    for (const a of T) for (const b of T) if (a !== b) expect(Math.abs(a.x - b.x) > 8 || Math.abs(a.y - b.y) > 8).toBe(true);
+  });
+  it("draws a slanted underside seen from level as a face, not solid black (piece 13)", () => {
+    const m = sloped();
+    carry(m, "px");
+    setLeg(m, "side", 0, 0, 500);
+    for (const pitch of [0, -20]) {
+      const s = render(m, { ...HOME_CAM, pitch, pan: [0, 0] }, masksOf(m), 1, 343, 380);
+      let on = 0, blk = 0;
+      for (let i = 0; i < s.cw * s.ch; i++) if (s.base[i * 4 + 3]) { on++; if (s.base[i * 4] === 5) blk++; }
+      expect(blk / on).toBeLessThan(0.25);
+    }
   });
 });

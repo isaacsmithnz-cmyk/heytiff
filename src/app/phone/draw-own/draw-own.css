@@ -32,7 +32,7 @@
 .dro-w { background: none; border: 0; color: var(--press); font-weight: 600; font-size: 16px; padding: 0; min-height: 44px; cursor: pointer; }
 .dro-w:disabled { color: var(--q); cursor: default; }
 .dro-w.cur { color: var(--ink); }
-.dro-w:focus-visible, .dro-main:focus-visible, .dro-tools button:focus-visible, .dro-kb button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.dro-w:focus-visible, .dro-note:focus-visible, .dro-main:focus-visible, .dro-tools button:focus-visible, .dro-kb button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .dro-words { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .dro-panel .dro-words .dro-w { padding: 0 12px; }
 .dro-words.foot { margin-top: auto; padding-bottom: 16px; }

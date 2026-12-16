@@ -21,7 +21,7 @@ import { BLUE, INK, ORANGE_WORD as ORW } from "@/lib/shop-drawing/draw";
 import {
   area, axSet, bb, carry, closedNow, crosses, dseg, DIM, ext, FACE, facing, faceJoin, faceJoins, firstFace, fitAll, flood, freshModel, fromSizes, geoOf,
   GH, guides, GW, HOME_CAM, INS_LIST, JOINS, K6, knownLeg, KV, legMm, lenMm, masksOf, ON, outline, partAt, pip, placeOf, render, setDim,
-  setFaceJoin, setLeg, setLen, SHUT, shownLegs, sideAx, SIZED, STEP, toSizes, TURN_MM, upWord, VAX, wallsFor, nf, nk, asksOf,
+  setFaceJoin, setLeg, setLen, SHUT, shownLegs, sideAx, SIZED, STEP, toSizes, TURN_MM, upWord, VAX, wallsFor, nf, nk, asksOf, regions,
   type Ax, type Cam3, type DJoin, type DrawnSizes, type FK, type Masks, type Model, type Shot, type V2, type View,
 } from "@/lib/shop-drawing/drawn";
 
@@ -289,7 +289,7 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
     if (s.kind === "line") return numPanel("Length", `<button class="dro-w" id="dro-rm">Take the line out</button>`);
     if (s.kind === "spig") return numPanel("Across", `<button class="dro-w" id="dro-rm">Take the spigot off</button>`);
     if (s.kind === "side") return wordPanel("How this end joins", jw(f.ends[s.i] ?? "Closed"));
-    if (s.kind === "part") return wordPanel(f.lines.length ? "This part" : "The whole face", jw(K.parts[s.i].join));
+    if (s.kind === "part") return wordPanel(f.lines.length || regions(m, key).length > 1 ? "This part" : "The whole face", jw(K.parts[s.i].join));
     return "";
   }
   const openNum = (o: Sel, val: string | number) => { st.sel = o; st.entry = String(val); st.fresh = true; };
@@ -299,14 +299,6 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
   /* ---------- the page ---------- */
   function draw(dirty = false) {
     if (st.view === "solid") {
-      const any = (Object.keys(m.f) as View[]).some((v) => m.f[v].pts.length) || Object.values(m.dim).some(Boolean);
-      const foot = st.pick
-        ? wordPanel(FACE[st.pick].n, jw(faceJoin(m, st.pick)) + `<button class="dro-main wide" id="dro-drawface">Draw this face</button>`)
-        : st.ask === "ins"
-          ? wordPanel("Insulation", INS_LIST.map((w) => `<button class="dro-w${w === st.ins ? " cur" : ""}" data-ins="${w}">${w}</button>`).join(""))
-          : st.ask
-              ? numPanel(DIM[st.ask as Ax])
-              : `<div class="dro-words foot"><button class="dro-w" id="dro-reset" ${any ? "" : "disabled"}>Start again</button></div>`;
       /* the note is written at the top, the 3D put away, so the phone's keyboard comes up under it, not over it (16
          December 2026: the keyboard covered the note box) */
       if (st.ask === "note") {
@@ -317,6 +309,14 @@ export function mountDrawOwn(pg: HTMLElement, send: (o: DrawOut) => void) {
         if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
         return;
       }
+      const any = (Object.keys(m.f) as View[]).some((v) => m.f[v].pts.length) || Object.values(m.dim).some(Boolean);
+      const foot = st.pick
+        ? wordPanel(FACE[st.pick].n, jw(faceJoin(m, st.pick)) + `<button class="dro-main wide" id="dro-drawface">Draw this face</button>`)
+        : st.ask === "ins"
+          ? wordPanel("Insulation", INS_LIST.map((w) => `<button class="dro-w${w === st.ins ? " cur" : ""}" data-ins="${w}">${w}</button>`).join(""))
+          : st.ask
+              ? numPanel(DIM[st.ask as Ax])
+              : `<div class="dro-words foot"><button class="dro-w" id="dro-reset" ${any ? "" : "disabled"}>Start again</button></div>`;
       pg.innerHTML =
         `<div class="dro-top"><button class="dro-w" id="dro-cancel">Cancel</button><p class="dro-ttl">Draw your own</p><button class="dro-w dn" id="dro-save" ${anyDrawn() ? "" : "disabled"}>Save</button></div>` +
         `<div class="dro-stage${st.ask || st.pick ? " small" : ""}"><canvas id="dro-cv" role="img" aria-label="The piece in 3D: tap a face to draw it"></canvas>${chev("l", "M15 5l-7 7 7 7", "Turn it left") + chev("r", "M9 5l7 7-7 7", "Turn it right")}</div>` +

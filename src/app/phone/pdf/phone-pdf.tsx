@@ -286,19 +286,27 @@ export function PhonePdf() {
   }, [pages]);
 
   /* as it scrolls: the page in view, said to the app as it changes, and the
-     pages within a screen and a half of it drawn, the rest left blank paper */
+     pages within a screen and a half of it drawn, the rest left blank paper.
+     ZOOMED IN TOO (bug 191, Isaac, 16 December 2026, in a manual: "Keeps
+     glitching"): a zoomed page moves under the fingers without the window
+     scrolling, so the page in view and the pages drawn stayed where the zoom
+     began, and pages panned onto were blank paper. The part on screen is the
+     zoomed window onto the layout, and a move of it is looked at too */
   useEffect(() => {
     if (!pages) return;
     let shown = 0;
     let drawn = "";
+    const vv = window.visualViewport;
     const look = () => {
-      const tall = window.innerHeight;
+      const top = vv?.offsetTop ?? 0;
+      const tall = vv?.height ?? window.innerHeight;
+      const span = document.documentElement.clientHeight || window.innerHeight;
       let at = 1;
       const close: number[] = [];
       for (const [n, el] of sheets.current) {
         const r = el.getBoundingClientRect();
-        if (r.top <= tall * 0.4 && n > at) at = n;
-        if (r.bottom > -1.5 * tall && r.top < 2.5 * tall) close.push(n);
+        if (r.top <= top + tall * 0.4 && n > at) at = n;
+        if (r.bottom > top - 1.5 * span && r.top < top + tall + 1.5 * span) close.push(n);
       }
       turns.seen(at);
       if (at !== shown) say({ pdf: "at", page: (shown = at), pages });
@@ -310,9 +318,13 @@ export function PhonePdf() {
     look();
     window.addEventListener("scroll", look, { passive: true });
     window.addEventListener("resize", look);
+    vv?.addEventListener("scroll", look);
+    vv?.addEventListener("resize", look);
     return () => {
       window.removeEventListener("scroll", look);
       window.removeEventListener("resize", look);
+      vv?.removeEventListener("scroll", look);
+      vv?.removeEventListener("resize", look);
     };
   }, [pages, turns]);
 

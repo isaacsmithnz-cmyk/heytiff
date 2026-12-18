@@ -7,7 +7,7 @@ import { ALL_SCREENS, SCREEN_ALIASES, squash } from "@/components/shell/nav";
 const MOVES: [string, ReturnType<typeof parseMove>][] = [
   ["Take me to the schedule", { kind: "screen", label: "Schedule" }],
   ["Tiff, can you take me to the schedule please", { kind: "screen", label: "Schedule" }],
-  ["Can you bring me to the jobs screen?", { kind: "screen", label: "Jobs" }],
+  ["Can you bring me to the jobs screen?", { kind: "screen", label: "Planning" }],
   ["open my timesheet", { kind: "screen", label: "Timesheet" }],
   ["take me to expense claims", { kind: "screen", label: "Expense claims" }],
   ["take me home", { kind: "screen", label: "Home" }],

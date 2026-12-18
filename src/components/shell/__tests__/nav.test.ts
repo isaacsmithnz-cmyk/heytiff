@@ -114,13 +114,13 @@ describe("capability gating", () => {
 describe("screenLabelFor — the screen Tiff is told the person is on", () => {
   it("names the screen by its most exact link", () => {
     expect(screenLabelFor("/dashboard")).toBe("Home");
-    expect(screenLabelFor("/dashboard/jobs/abc")).toBe("Jobs");
+    expect(screenLabelFor("/dashboard/jobs/abc")).toBe("Planning");
     expect(screenLabelFor("/dashboard/tiff/library")).toBe("Library");
     expect(screenLabelFor("/dashboard/my-timesheet")).toBe("Timesheet");
   });
 
   it("names a page a place has taken in by that place", () => {
-    expect(screenLabelFor("/dashboard/jobs/projects/p-1")).toBe("Jobs");
+    expect(screenLabelFor("/dashboard/jobs/projects/p-1")).toBe("Planning");
     expect(screenLabelFor("/dashboard/toolbox/heat-load")).toBe("Library");
   });
 

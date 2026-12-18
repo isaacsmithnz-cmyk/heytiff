@@ -7330,7 +7330,7 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
    these rules only lay them out. Desktop at 1440 is the target. */
 .fg .jl { display:flex; flex-direction:column; gap:16px; min-width:0; box-sizing:border-box; padding:24px 32px 48px; font-family:var(--font); color:var(--ink); }
 .fg .jl-head { display:flex; align-items:center; justify-content:space-between; gap:24px; }
-.fg .jl-title { display:flex; align-items:baseline; gap:12px; min-width:0; }
+.fg .jl-title { display:flex; align-items:center; gap:12px; min-width:0; }
 .fg .jl-title h1 { margin:0; font-size:24px; line-height:32px; font-weight:600; color:var(--ink); }
 .fg .jl-search { flex:0 1 440px; }
 .fg .jl-bar { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }

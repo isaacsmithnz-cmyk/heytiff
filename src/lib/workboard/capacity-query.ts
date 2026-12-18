@@ -49,12 +49,14 @@ export const EMPTY_CAPACITY: CapacityPayload = {
 
 export async function loadCapacityWindow(
   orgId: string,
-  startISO: string
+  startISO: string,
+  /** how many days from the start: the month's 28 unless asked (Planning's year) */
+  dayCount: number = CAPACITY_WINDOW_DAYS
 ): Promise<CapacityPayload> {
-  /* [start, start+28d) — daysFrom's own arithmetic, so the fetch's bounds and
-     the scorer's day list can never cover different windows */
+  /* [start, start+n days) — daysFrom's own arithmetic, so the fetch's bounds
+     and the scorer's day list can never cover different windows */
   const floor = `${startISO} 00:00:00`;
-  const ceil = `${daysFrom(startISO, CAPACITY_WINDOW_DAYS + 1)[CAPACITY_WINDOW_DAYS]} 00:00:00`;
+  const ceil = `${daysFrom(startISO, dayCount + 1)[dayCount]} 00:00:00`;
 
   const [{ data: actRows }, { data: staffRows }, { data: allocRows }, who] = await Promise.all([
     /* ONLY DISPATCHED BOOKINGS, the rail's single most important filter. The

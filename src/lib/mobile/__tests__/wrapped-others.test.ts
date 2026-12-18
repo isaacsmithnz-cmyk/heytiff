@@ -1,6 +1,4 @@
-/* "Isaac wrapped up 3324 / Pretend Point. Anything to add?": the suburb off ServiceM8's address, as 3324's reads. */
-jest.mock("server-only", () => ({}));
-jest.mock("@/lib/supabase-server", () => ({ supabaseAdmin: {} }));
+/* "3324 / Pretend Point": the suburb off ServiceM8's address, as 3324's reads. */
 import { suburbOf } from "../wrapped-others";
 
 test("the suburb off the address's last line", () => {

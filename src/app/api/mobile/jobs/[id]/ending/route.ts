@@ -5,7 +5,6 @@ import { sm8PressFromMobile } from "@/lib/integrations/sm8-press";
 import { ok, requireMobile } from "@/lib/mobile/auth";
 import { dayFor, jobHeld } from "@/lib/mobile/used";
 import { readEnding, sayEnding } from "@/lib/mobile/visit-ending";
-import { tellOthersWrapped } from "@/lib/mobile/wrapped-others";
 import { quoterToTell, tellQuoter } from "@/lib/mobile/quote-who";
 import { dropQuoteJob, openQuoteJob, reviveQuoteJob, sayQuoteWords } from "@/lib/mobile/quote-job";
 import { endingOf, quoteMove } from "@/lib/mobile/visit-ending-plan";
@@ -52,8 +51,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const said = await sayEnding(ctx, job, day, line, ending);
     /* the note with the ending on to ServiceM8, as the wrap-up's own Save sends one: after the answer */
     if (said.written && input?.sendOn === true) after(() => sendNoteOnToSm8(() => sm8PressFromMobile(ctx), ctx.orgId, said.written!, job));
-    /* the job's first wrap-up of the day: everyone else on it is asked if they've anything to add */
-    if (said.first) after(() => tellOthersWrapped(ctx.orgId, job, day, said.by.staff, said.by.name).then(() => undefined));
     /* Quote needed first: whoever was picked to quote it hears so, once (lib/mobile/quote-who) */
     const quoter = quoterToTell(said.before, ending);
     if (quoter) after(() => tellQuoter(ctx.orgId, job, quoter, ending.detail.quoteWords, said.by.staff, said.by.name).then(() => undefined));

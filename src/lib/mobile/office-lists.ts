@@ -127,7 +127,9 @@ export async function moveOn(orgId: string, userId: string, staffId: string | nu
     .maybeSingle();
   const r = data as { id: string; answer: string; detail: Record<string, unknown> | null; history: unknown[] | null } | null;
   if (!r) return false;
-  if (move === "partsIn" && (r.answer !== "coming_back" || r.detail?.waiting !== "parts")) return false;
+  /* waiting on parts, or anything with something to order heard at the wrap-up (wrapup-day-plan) */
+  const toOrder = Array.isArray(r.detail?.toOrder) && (r.detail.toOrder as unknown[]).length > 0;
+  if (move === "partsIn" && !toOrder && (r.answer !== "coming_back" || r.detail?.waiting !== "parts")) return false;
   if (move === "checked" && r.answer !== "finished") return false;
   if (move === "claimed" && !(await isWarranty(orgId, r.id))) return false;
   const today = await todayOf(orgId, now);

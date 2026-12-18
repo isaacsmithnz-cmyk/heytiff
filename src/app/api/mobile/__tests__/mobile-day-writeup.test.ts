@@ -55,7 +55,7 @@ jest.mock("@/lib/mobile/day", () => ({
 const create = jest.fn();
 jest.mock("@anthropic-ai/sdk", () => ({ __esModule: true, default: class { beta = { messages: { create } }; } }));
 
-import { askedThere, filedAt, headOfNote, jobsOfDay, lineOf, promptOf, wordsOfNote, writeUpDay } from "@/lib/mobile/day-writeup";
+import { askedThere, filedAt, headOfNote, jobsOfDay, lineOf, wordsOfNote, writeUpDay } from "@/lib/mobile/day-writeup";
 
 const ctx = { userId: "auth0|isaac", orgId: "org-1" } as never;
 const at = (iso: string) => Date.parse(iso);
@@ -106,8 +106,7 @@ test("only what was asked while there counts, with Tiff's answer", () => {
   expect(askedThere(tables.tiff_threads as { messages: unknown }[], [{ from: "2026-10-29T03:00:00.000Z", until: "2026-10-29T04:00:00.000Z" }])).toEqual([]);
 });
 
-test("the day written up: each job's own notes, photos and questions; a job with nothing said is just its time", async () => {
-  create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ entries: ["Pipes run from the balcony to the lounge and bedroom heads. The PUMY-SP140's feet are 600 mm apart. Lounge head up and wired; bedroom head to finish tomorrow."] }) }] });
+test("the day read: each job's own notes, photos and questions, with no draft of what was done", async () => {
   const { entries } = await writeUpDay(ctx, null);
   expect(entries).toEqual([
     {
@@ -118,8 +117,8 @@ test("the day written up: each job's own notes, photos and questions; a job with
       name: "Isaac",
       photos: 4,
       asked: 1,
-      text: expect.stringContaining("600 mm apart"),
-      /* the wrap-up's: your own notes and photos today, and everyone else's notes on the job */
+      /* no AI draft any more (18 December 2026): the old wrap-up's box starts empty */
+      text: "",
       spans: [{ from: "2026-10-28T20:15:00.000Z", until: "2026-10-29T04:00:00.000Z" }],
       address: "9/6 Dolor Avenue, Exampleton NSW 2061",
       mine: [{ at: "2026-10-29T01:00:00.000Z", text: expect.stringContaining("Lounge head up") }],
@@ -130,29 +129,7 @@ test("the day written up: each job's own notes, photos and questions; a job with
     },
     { jobUuid: "j-3372", number: "3372", where: "12 Pittwater Rd", line: "Isaac, 3:00 to 3:15", name: "Isaac", photos: 0, asked: 0, text: "", spans: [{ from: "2026-10-29T04:00:00.000Z", until: "2026-10-29T04:15:00.000Z" }], address: null, mine: [], photoIds: [], others: [], filed: null, filedText: null },
   ]);
-  /* only the job with something said is sent, with today's own note and nobody else's */
-  const sent = create.mock.calls[0]![0].messages[0].content as string;
-  expect(sent).toContain("Job 1: 1352, 9/6 Dolor Avenue");
-  expect(sent).toContain("Lounge head up and wired");
-  expect(sent).not.toContain("yesterday's note");
-  expect(sent).not.toContain("Dave's own note");
-  expect(sent).not.toContain("3372");
-  expect(sent).not.toContain("Fwd: a quote");
-});
-
-test("when the writing fails, each entry is still its time", async () => {
-  create.mockRejectedValue(new Error("overloaded"));
-  const err = jest.spyOn(console, "error").mockImplementation(() => {});
-  const { entries } = await writeUpDay(ctx, null);
-  expect(entries.map((e) => e.text)).toEqual(["", ""]);
-  expect(entries[0]!.line).toContain("7:15 to 3:00");
-  err.mockRestore();
-});
-
-test("the material reads job by job", () => {
-  expect(promptOf([{ jobUuid: "j", number: "1352", where: "Dolor Ave", spans: [], notes: ["a note"], photos: 0, asked: [], mine: [], photoIds: [], others: [], address: null, own: [] }])).toBe(
-    "Job 1: 1352, Dolor Ave\nNotes:\n- a note\nQuestions:\n(no questions)",
-  );
+  expect(create).not.toHaveBeenCalled();
 });
 
 /* 11 November 2026: 3324's note went to ServiceM8 at 3:40 pm and again, as Tiff's tidy of it, at 6:30 the next morning */
@@ -166,12 +143,10 @@ test("a wrap-up note already in is found by its who and when, Tiff's full stop o
   expect(filedAt("Isaac, 8:45 to 2:45", mine("Head's up, bedroom tomorrow"))).toBeNull();
 });
 
-test("a job whose note is in says so and isn't written up again", async () => {
+test("a job whose note is in says so", async () => {
   tables.workboard_notes!.push({ org_id: "org-1", author_id: "card-isaac", target_kind: "job", target_id: "j-3372", transcript: "Isaac, 3:00 to 3:15\n\nChecked the drain.", created_at: "2026-10-29T04:20:00.000Z" });
-  create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ entries: ["Lounge head up and wired."] }) }] });
   const { entries } = await writeUpDay(ctx, null);
   expect(entries.map((e) => [e.number, e.filed, e.filedText])).toEqual([["1352", null, null], ["3372", "2026-10-29T04:20:00.000Z", "Checked the drain."]]);
-  expect(create.mock.calls[0]![0].messages[0].content).not.toContain("Checked the drain");
 });
 
 test("a wrap-up note's who and when, and its words, come off the note itself", () => {

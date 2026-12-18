@@ -251,3 +251,53 @@ export async function jobHeld(orgId: string, uuid: string): Promise<boolean> {
   const { data } = await supabaseAdmin.from("sm8_jobs").select("uuid").eq("org_id", orgId).in("uuid", [uuid, uuid.toLowerCase()]).limit(1);
   return !!data?.length;
 }
+
+/* THE WRAP-UP'S USED, PUT ON THE DAY'S LIST AT ITS SEND (wrapup-day): each thing ticked goes on as a line, any day
+   however far back (an owed day has no two-week limit). Something already on it is left as it is: yours stands, and
+   someone else's at another figure keeps theirs with yours beside it, not settled, for the office to read
+   ("Two people's amounts, nothing says which is right": now it says both). Safe to send twice. */
+export async function putUsedFromWrapup(
+  ctx: MobileCtx,
+  job: string,
+  day: string,
+  lines: readonly { name: string; qty: number; unit: string | null; supplierKey: string | null; code: string | null; words: string }[]
+): Promise<number> {
+  if (!lines.length) return 0;
+  const staff = await staffProfileIdFor(ctx.orgId, ctx.userId).catch(() => null);
+  const at = new Date().toISOString();
+  let put = 0;
+  for (const l of lines) {
+    const key = keyOf(l);
+    let row = (await liveRows(ctx.orgId, job, day)).find((r) => keyOfRow(r) === key) ?? null;
+    if (!row) {
+      const step: Step = { at, by: ctx.userId, staff, kind: "said", qty: l.qty };
+      const { error } = await supabaseAdmin.from("job_materials_used").insert({
+        org_id: ctx.orgId,
+        sm8_job_uuid: job,
+        day,
+        supplier_key: l.code ? l.supplierKey : null,
+        code: l.supplierKey ? l.code : null,
+        name: l.name.trim().slice(0, 200),
+        qty: l.qty,
+        unit: l.unit,
+        choices: null,
+        added_by: ctx.userId,
+        added_by_staff: staff,
+        words: l.words.slice(0, 2000),
+        history: [step],
+      });
+      if (!error) {
+        put += 1;
+        continue;
+      }
+      if (error.code !== "23505") throw new Error(error.message);
+      row = (await liveRows(ctx.orgId, job, day)).find((r) => keyOfRow(r) === key) ?? null;
+      if (!row) throw new Error("Couldn't put that on the list.");
+    }
+    /* on already: yours, or theirs at the same figure, stands; theirs at another has yours beside it */
+    if (row.added_by === ctx.userId || Number(row.qty) === l.qty) continue;
+    const patch = settle(row, l.qty, "open", { by: ctx.userId, staff, at });
+    await supabaseAdmin.from("job_materials_used").update({ ...patch, updated_at: at }).eq("org_id", ctx.orgId).eq("id", row.id).eq("updated_at", row.updated_at);
+  }
+  return put;
+}

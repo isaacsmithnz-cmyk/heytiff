@@ -82,11 +82,25 @@ function quoteRow(q: JobFacts, since: string, words: string | undefined, make: (
 export function placeEnding(r: EndingRow, job: JobFacts | undefined, bookedAfter: boolean, today: string, quoteJob?: JobFacts): OfficeRow[] {
   if (!job || !job.active) return [];
   const claim = r.ending.charge.kind === "none" && r.ending.charge.reason === "warranty" && !r.ending.detail.claimed ? r : null;
-  const rows = placeAnswer(r, job, bookedAfter, today, quoteJob);
+  const answered = placeAnswer(r, job, bookedAfter, today, quoteJob);
+  const rows = [...answered, ...toOrderRow(r, job, answered, today)];
   if (!claim) return rows;
   const days = between(r.day, today);
   const words = r.ending.charge.kind === "none" ? r.ending.charge.words : undefined;
   return [...rows, { list: "claims", jobUuid: r.jobUuid, day: r.day, title: [job.number, job.suburb].filter(Boolean).join(", ") || "A job", sub: [words || "Warranty", whoWhen(r)].join(", "), days, tone: tone(days) }];
+}
+
+/* WHAT'S TO ORDER, WHATEVER THE ENDING (the wrap-up, 18 December 2026, board S8: "The office: Finished, 1 used, 2 to
+   order"): the things heard in someone's notes to order, kept whole, are on Parts on order until Parts are in, as a
+   visit waiting on parts is. Waiting on parts says them already. */
+function toOrderRow(r: EndingRow, job: JobFacts, placed: readonly OfficeRow[], today: string): OfficeRow[] {
+  const orders = r.ending.detail.toOrder ?? [];
+  if (!orders.length || r.ending.detail.partsIn || placed.some((p) => p.list === "parts")) return [];
+  if (r.ending.answer === "coming_back" && r.ending.detail.waiting === "parts") return [];
+  if (job.status === "Completed" || job.status === "Unsuccessful") return [];
+  const days = between(r.day, today);
+  const sub = [orders.map((o) => o.words).join("; "), whoWhen(r)].join(", ");
+  return [{ list: "parts", jobUuid: r.jobUuid, day: r.day, title: [job.number, job.suburb].filter(Boolean).join(", ") || "A job", sub, days, tone: tone(days) }];
 }
 
 function placeAnswer(r: EndingRow, job: JobFacts, bookedAfter: boolean, today: string, quoteJob?: JobFacts): OfficeRow[] {

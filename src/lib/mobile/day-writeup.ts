@@ -1,11 +1,9 @@
-import { meteredClient } from "@/lib/ai/client";
 import "server-only";
 
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { bookingZone } from "@/lib/integrations/sm8-booking-zone";
 import { wallInstant } from "@/lib/integrations/sm8-booking-plan";
 import { staffProfileIdFor } from "@/lib/fleet/query";
-import { SONNET_FALLBACK } from "@/lib/tiff/sonnet-fallback";
 import { wallMinute } from "./clock";
 import { readDay, type DaySummary } from "./day";
 import type { MobileCtx } from "./auth";
@@ -22,9 +20,14 @@ import type { MobileCtx } from "./auth";
    The phone shows each entry under where the day went, to change or untick;
    kept, it goes on the job's diary by the job sheet's own pen, and to
    ServiceM8 only when ticked, as the job's notes go now. Drafting is all
-   this does: nothing is written here. */
+   this does: nothing is written here.
 
-const MODEL = "claude-sonnet-5-5";
+   KEPT FOR THE PHONES NOT YET ON THE NEW WRAP-UP (18 December 2026): the
+   wrap-up is one screen now (lib/mobile/wrapup-day, /api/mobile/day/wrapup),
+   and Tiff no longer drafts "what was done": `text` is always empty. Its
+   helpers (headOf, jobsOfDay, filedNote) are the new one's too. The route
+   goes once every phone runs the new screen. */
+
 const NOTE_CAP = 1200;
 const ASK_CAP = 300;
 const ANSWER_CAP = 700;
@@ -243,84 +246,6 @@ async function gather(ctx: MobileCtx, summary: DaySummary, dayFrom: string, midn
   });
 }
 
-const SYSTEM = [
-  "You write a tradesperson's end-of-day diary entry for each job they were on,",
-  "for the office to read. Each job comes with what the person left on it that",
-  "day: the notes they put on the job, and the questions they asked (with the",
-  "answer they were given) while they were there.",
-  "",
-  "For each job write one paragraph in plain site language: what was done,",
-  "what was found, what's left to do, as short as the notes allow. Write it",
-  "as the job's own record, not about the person: 'Lounge head up and wired;",
-  "bedroom head to finish tomorrow.'",
-  "",
-  "Rules:",
-  "- only what the notes and questions say. Never add a step, a part, a cause,",
-  "  a reading or a plan that isn't in them. If the notes are thin, the entry",
-  "  is short",
-  "- an answer to a question goes in only as the fact that was found, in a",
-  "  clause, when it bears on the work ('the outdoor unit's feet are 600 mm",
-  "  apart'). A question with no useful answer is left out",
-  "- copy every figure, model code, measurement and name exactly as given;",
-  "  never add two figures together or convert units",
-  "- no time, no photo count, no greeting, no sign-off, no mention of Tiff,",
-  "  the Library or the app: the entry's first line already says those",
-  "- a job with nothing worth saying gets an empty string. That is a correct",
-  "  answer",
-  "",
-  "Return one entry per job, in the order the jobs were given, with exactly",
-  "as many entries as there were jobs.",
-].join("\n");
-
-const SCHEMA = {
-  type: "object",
-  properties: { entries: { type: "array", items: { type: "string" } } },
-  required: ["entries"],
-  additionalProperties: false,
-} as const;
-
-/** The material, as the model reads it: each job, its notes and its questions. Pure. */
-export function promptOf(jobs: readonly JobDay[]): string {
-  return jobs
-    .map((j, i) => {
-      const head = `Job ${i + 1}: ${[j.number, j.where].filter(Boolean).join(", ") || "a job"}`;
-      const notes = j.notes.length ? j.notes.map((n) => `- ${n}`).join("\n") : "(no notes)";
-      const asked = j.asked.length ? j.asked.map((a) => `- Asked: ${a.question}\n  Answer: ${a.answer || "(none)"}`).join("\n") : "(no questions)";
-      return `${head}\nNotes:\n${notes}\nQuestions:\n${asked}`;
-    })
-    .join("\n\n");
-}
-
-/** One paragraph per job that has something said on it; the rest stay empty. Never throws. Exported for a live check of the wording. */
-export async function written(jobs: readonly JobDay[]): Promise<string[]> {
-  const said = jobs.map((j, i) => ({ j, i })).filter(({ j }) => j.notes.length || j.asked.length);
-  const out = jobs.map(() => "");
-  if (!said.length || !process.env.ANTHROPIC_API_KEY) return out;
-  try {
-    const response = await meteredClient("day-writeup", { cheapFirst: true }).beta.messages.create({
-      model: MODEL,
-      max_tokens: 4000,
-      ...SONNET_FALLBACK,
-      output_config: { effort: "low", format: { type: "json_schema", schema: SCHEMA } },
-      system: SYSTEM,
-      messages: [{ role: "user", content: promptOf(said.map(({ j }) => j)) }],
-    });
-    if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return out;
-    const block = [...response.content].reverse().find((b) => b.type === "text");
-    if (!block || block.type !== "text") return out;
-    const entries = (JSON.parse(block.text) as { entries?: unknown }).entries;
-    if (!Array.isArray(entries)) return out;
-    said.forEach(({ i }, at) => {
-      const t = entries[at];
-      out[i] = typeof t === "string" ? t.trim() : "";
-    });
-    return out;
-  } catch (err) {
-    console.error(`[mobile] couldn't write the day up: ${err instanceof Error ? err.message : String(err)}`);
-    return out;
-  }
-}
-
 /** The day's entries, one per job on the Clock off sheet, to the finish the
     person is thinking of (`until`), ready to change and keep. */
 export async function writeUpDay(
@@ -338,8 +263,6 @@ export async function writeUpDay(
   const midnight = new Date(wallInstant(`${state.day.workDate} 00:00:00`, zone, "earliest") ?? Date.parse(state.day.onAt)).toISOString();
   const jobs = await gather(ctx, state.summary, state.day.onAt, midnight < state.day.onAt ? midnight : state.day.onAt);
   const filed = jobs.map((j) => filedNote(headOf(name, j.spans, zone), j.own));
-  /* a job whose note is in isn't written up again */
-  const texts = await written(jobs.map((j, i) => (filed[i] ? { ...j, notes: [], asked: [] } : j)));
   return {
     entries: jobs.map((j, i) => ({
       jobUuid: j.jobUuid,
@@ -349,7 +272,10 @@ export async function writeUpDay(
       name,
       photos: j.photos,
       asked: j.asked.length,
-      text: texts[i] ?? "",
+      /* NO DRAFT ANY MORE (Isaac, 18 December 2026: the wrap-up is one screen filled from what Tiff heard,
+         lib/mobile/wrapup-day): what was done is the person's own notes. A phone still on the old wrap-up starts
+         its box empty */
+      text: "",
       spans: j.spans,
       address: j.address,
       mine: j.mine,

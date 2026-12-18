@@ -24,7 +24,12 @@ export type Detail = {
   reason?: Reason;
   /** Quote needed first, the quote already gone: when, as the note says it ("8:55 am"; bug 185) */
   quoteSent?: string;
+  /** what's to order, heard in each person's notes and kept whole at their wrap-up (wrapup-day-plan): the office's
+      Parts on order list reads it */
+  toOrder?: ToOrderKept[];
 };
+/** One person's thing, or whole list, to order: `words` as they wrote it. */
+export type ToOrderKept = { staff: string | null; by: string | null; what: string; words: string; items: string[] };
 export type Charge = { kind: "job" } | { kind: "none"; reason: Free; words?: string };
 export type Ending = { answer: Answer; detail: Detail; charge: Charge };
 
@@ -104,7 +109,7 @@ export function keptFromBefore(before: unknown, next: Ending): Record<string, st
   /* told ServiceM8 no quote was needed: kept while it still isn't */
   if (b.quoteDropped === "noted" && !(next.answer === "finished" && next.detail.quoteToo)) kept.quoteDropped = "noted";
   if (next.answer === "finished" && day(b.checked)) kept.checked = day(b.checked)!;
-  if (next.answer === "coming_back" && next.detail.waiting === "parts" && day(b.partsIn)) kept.partsIn = day(b.partsIn)!;
+  if (((next.answer === "coming_back" && next.detail.waiting === "parts") || next.detail.toOrder?.length) && day(b.partsIn)) kept.partsIn = day(b.partsIn)!;
   if (next.charge.kind === "none" && next.charge.reason === "warranty" && day(b.claimed)) kept.claimed = day(b.claimed)!;
   return kept;
 }

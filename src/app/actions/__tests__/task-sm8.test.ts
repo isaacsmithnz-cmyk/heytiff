@@ -256,9 +256,10 @@ describe("on a deployment that sends files only (production today)", () => {
     doneCalls.send = doneCalls.takeBack = 0;
     expect(await tick()).toEqual({ ok: true });
     // the tick never even asks for a Done where notes aren't sent: its read,
-    // its write and the history line every tick leaves (task-events)
+    // its write, the history line every tick leaves (task-events), and the
+    // look for an ask from a HeyTiff note it answers (lib/workboard/note-asks)
     expect(doneCalls.send).toBe(0);
-    expect(fake.log.map((s) => `${s.table}:${s.op}`)).toEqual(["tasks:select", "tasks:update", "task_events:insert"]);
+    expect(fake.log.map((s) => `${s.table}:${s.op}`)).toEqual(["tasks:select", "tasks:update", "task_events:insert", "note_asks:select"]);
     expect(task().status).toBe("done");
     expect(notes()).toHaveLength(0);
     expect(writes()).toHaveLength(0);
@@ -275,7 +276,8 @@ describe("on a deployment that sends files only (production today)", () => {
     // a Reopen with the flag is the one read and one write too
     doneCalls.send = doneCalls.takeBack = 0;
     expect(await reopen()).toEqual({ ok: true });
-    expect(fake.log.map((s) => `${s.table}:${s.op}`)).toEqual(["tasks:select", "tasks:update", "task_events:insert"]);
+    // and an ask its tick answered asked again (lib/workboard/note-asks)
+    expect(fake.log.map((s) => `${s.table}:${s.op}`)).toEqual(["tasks:select", "tasks:update", "task_events:insert", "note_asks:update"]);
     expect(doneCalls.takeBack).toBe(0);
     expect(postSm8Note).not.toHaveBeenCalled();
   });

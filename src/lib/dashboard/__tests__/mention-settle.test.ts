@@ -2,9 +2,11 @@
  * @jest-environment node
  */
 
-/* ONE TASK PER ASK — the settle (H18). A ServiceM8 note that asks somebody
-   something becomes ONE task for them, with no review, after a sync. What
-   can go wrong, each held by a test seen failing without its guard:
+/* ONE TASK PER ASK — the settle (H18). Since 18 December 2026 an ask made in
+   ServiceM8 makes no task (the notes and wrap-up mock, row 9): what is left
+   is the strip's answers recorded, and the tasks asks made before hearing
+   your replies. What could go wrong, each held by a test seen failing
+   without its guard (the ask's own reading went with it):
      - two tasks for one ask (a second run, a stale claim, a row that
        wouldn't take its task id, another run that won the row mid-read, a
        task the job card's strip already made);
@@ -72,7 +74,8 @@ function query(table: string) {
     const fail = failing[key];
     if (fail) return { data: null, error: fail };
     const rows = (db[table] ??= []);
-    if (op === "select") return { data: rows.filter((r) => filters.every((f) => f(r))), error: null };
+    /* copies, as a database answers: a row read is not the row */
+    if (op === "select") return { data: rows.filter((r) => filters.every((f) => f(r))).map((r) => ({ ...r })), error: null };
     if (op === "insert") {
       const row: Row = { id: `${table}-${++nextId}`, ...(payload ?? {}) };
       if (
@@ -164,8 +167,7 @@ jest.mock("../task-events", () => ({
   missingTable: (code: unknown) => code === "PGRST205" || code === "42P01",
 }));
 
-import { CLAIM_MS, MAX_ATTEMPTS, SETTLE_MAX, settleMentionAsks, type SettleOutcome } from "../mention-settle";
-import { isDelegated } from "../tasks";
+import { MAX_ATTEMPTS, SETTLE_MAX, settleMentionAsks, type SettleOutcome } from "../mention-settle";
 
 const ORG = "org-1";
 const note = (uuid: string, author: string, at: string, text: string, jobUuid = "j-2041"): MentionNote => ({
@@ -258,165 +260,42 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-describe("one task per ask", () => {
-  it("makes the ask one task on the list of the person asked, and records it", async () => {
-    askAnswer = () => ({ ok: true, read: { kind: "do", title: "Call Mary about 2041 Testcraft", dueDate: "2026-09-22" } });
-    const out = await settle();
+/** What a run before 18 December 2026 made of an ask: its row read, its task open on the person's list. */
+const madeBefore = (n: MentionNote, task: string, title: string, staff = "s-isaac") => {
+  db.mention_asks.push(readRow(n.uuid, task, { sm8_job_uuid: n.jobUuid, staff_id: staff }));
+  db.tasks.push(openTask(task, title, { assigned_to: staff, created_by: staff }));
+};
 
-    expect(out).toMatchObject({ reads: 1, tasks: 1, failed: 0 });
-    expect(tasksTable()).toEqual([
-      expect.objectContaining({
-        org_id: ORG,
-        title: "Call Mary about 2041 Testcraft",
-        assigned_to: "s-isaac",
-        due_date: "2026-09-22",
-        status: "open",
-      }),
-    ]);
-    const taskId = tasksTable()[0].id;
-    expect(asksTable()).toEqual([
-      expect.objectContaining({
-        org_id: ORG,
-        sm8_note_uuid: "n-mary",
-        sm8_job_uuid: "j-2041",
-        staff_id: "s-isaac",
-        asker_sm8_uuid: LYLE.uuid,
-        status: "read",
-        kind: "do",
-        task_id: taskId,
-        claimed_at: null,
-      }),
-    ]);
-    expect(logTaskEvent).toHaveBeenCalledWith(ORG, taskId, null, { kind: "created", to: "s-isaac" });
-    // read as written, the person it asks by their first name, for them
-    expect(readAsk).toHaveBeenCalledWith(
-      expect.objectContaining({
-        text: "Isaac Please call Mary to discuss",
-        person: "Isaac Smith",
-        first: "Isaac",
-        asker: "Lyle Irving",
-        job: "2041 Testcraft",
-      }),
-    );
-  });
-
-  /* The real read of 2026-09-26: Alex's note on 2778 Mockcliff asked
-     Lyle for one thing and Isaac for another. Given the diary's quote, the
-     addressing out, the reader couldn't tell whose each was and filed both
-     as one task for Isaac. The reader here does the same with anything
-     that doesn't say who each part is to. */
-  it("reads a note to Lyle and to you as written, everybody by name, so Lyle's part never goes on your list", async () => {
-    notes = [
-      note(
-        "n-qc",
-        MICHAEL.uuid,
-        "2026-09-19 14:01:58",
-        "@lyleirving when you send invoice can you please send through warranty stuff\n\n" +
-          "@isaacsmith can you send house by rivers contact to David as he needs a good builder",
-      ),
-    ];
-    const his = "Send House by Rivers contact to David for 2041 Testcraft";
-    askAnswer = (a) => ({
-      ok: true,
-      read: {
-        kind: "do",
-        title:
-          a.text.includes("Lyle when you send invoice") && a.text.includes("Isaac can you send house by rivers")
-            ? his
-            : "Send warranty documents with the invoice and House by Rivers contact to David for 2041 Testcraft",
-        dueDate: null,
-      },
-    });
-    await settle();
-    expect(readAsk).toHaveBeenCalledWith(
-      expect.objectContaining({
-        text:
-          "Lyle when you send invoice can you please send through warranty stuff\n\n" +
-          "Isaac can you send house by rivers contact to David as he needs a good builder",
-      }),
-    );
-    expect(tasksTable().map((t) => t.title)).toEqual([his]);
-  });
-
-  it("gives the reader the conversation before it as written too, everybody by name", async () => {
-    notes = [
-      ASK_MARY,
-      mine("n-mine", "2026-09-22 15:10:00", "calling her this afternoon, @michaeldixon has her number"),
-      note("n-chase", LYLE.uuid, "2026-09-23 08:00:00", "@isaacsmith did you get hold of her?"),
-    ];
-    await settle();
-    expect(readAsk.mock.calls[1][0]).toMatchObject({
-      text: "Isaac did you get hold of her?",
-      before: [
-        { who: "Lyle Irving", text: "Isaac Please call Mary to discuss" },
-        { who: "Isaac Smith", text: "Lyle calling her this afternoon, Michael has her number" },
-      ],
-    });
-  });
-
-  /* The same read: "@IsaacSmith" alone on 2872 Excepteur Point, quoted as
-     nothing, still cost a read. The reader here would make a task of it. */
-  it("records a note that is only its addressing as asking nothing, without a read, and never reads it", async () => {
-    notes = [note("n-bare", LYLE.uuid, "2026-09-22 09:00:00", "@IsaacSmith")];
-    askAnswer = () => ({ ok: true, read: { kind: "do", title: "Follow up with Lyle about 2041 Testcraft", dueDate: null } });
+/* The notes and wrap-up mock, row 9: "Asks made in ServiceM8 stop becoming HeyTiff to-dos" (Isaac, "Yes, build
+   it", 18 December 2026). */
+describe("an ask made in ServiceM8", () => {
+  it("is never read and makes no task, nor any row, however many there are", async () => {
+    notes = [ASK_MARY, ASK_FANS, ASK_HOLLY, note("n-ladder", LYLE.uuid, "2026-09-22 09:00:00", "@michaeldixon bring the ladder")];
     const out = await settle();
     expect(readAsk).not.toHaveBeenCalled();
-    expect(out).toMatchObject({ reads: 0, tasks: 0, adopted: 0 });
-    expect(askRow("n-bare")).toMatchObject({ status: "read", kind: "none", attempts: 0, claimed_at: null });
-    expect(askRow("n-bare").task_id ?? null).toBeNull();
+    expect(out).toMatchObject({ reads: 0, tasks: 0, failed: 0 });
     expect(tasksTable()).toEqual([]);
+    expect(asksTable()).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  it("leaves a claim an earlier run left, unread, and makes nothing of it", async () => {
+    db.mention_asks = [readRow("n-mary", null, { status: "reading", kind: null, claimed_at: null, attempts: 1 })];
     await settle();
     expect(readAsk).not.toHaveBeenCalled();
-    expect(asksTable()).toHaveLength(1);
-  });
-
-  /* Nobody gave it to Isaac: it is his own. A task made "by nobody" is
-     delegated work (tasks.ts isDelegated), and Home's list shows the
-     team's delegated work to anyone with `team` — an admin would see
-     Isaac's automatic tasks there. */
-  it("makes it the person's own task, never delegated work a manager's team list shows", async () => {
-    await settle();
-    const [t] = tasksTable();
-    expect(t.created_by).toBe("s-isaac");
-    expect(isDelegated({ assigneeId: t.assigned_to as string, createdBy: t.created_by as string | null })).toBe(false);
-  });
-
-  it("makes none on a second run", async () => {
-    await settle();
-    readAsk.mockClear();
-    const again = await settle();
-    expect(again).toMatchObject({ reads: 0, tasks: 0 });
-    expect(readAsk).not.toHaveBeenCalled();
-    expect(tasksTable()).toHaveLength(1);
-  });
-
-  it("makes no task of an ask that asks nothing, and doesn't read it again", async () => {
-    askAnswer = () => ({ ok: true, read: { kind: "none", title: "", dueDate: null } });
-    const out = await settle();
-    expect(out).toMatchObject({ reads: 1, tasks: 0 });
     expect(tasksTable()).toEqual([]);
-    expect(asksTable()[0]).toMatchObject({ status: "read", kind: "none" });
-    expect(asksTable()[0].task_id ?? null).toBeNull();
-    readAsk.mockClear();
-    await settle();
-    expect(readAsk).not.toHaveBeenCalled();
+    expect(askRow("n-mary")).toMatchObject({ status: "reading", attempts: 1 });
   });
 
-  it("tells the reader what a chase's conversation already made, so a chase isn't a second task", async () => {
-    notes = [ASK_MARY, note("n-chase", LYLE.uuid, "2026-09-23 08:00:00", "@isaacsmith did you get hold of her?")];
-    askAnswer = (a) =>
-      a.tasks.length
-        ? { ok: true, read: { kind: "none", title: "", dueDate: null } }
-        : { ok: true, read: { kind: "do", title: "Call Mary about 2041 Testcraft", dueDate: null } };
-    const out = await settle();
-    expect(readAsk.mock.calls.map(([a]) => a.tasks)).toEqual([[], ["Call Mary about 2041 Testcraft"]]);
-    expect(out).toMatchObject({ reads: 2, tasks: 1 });
+  it("leaves the tasks asks made before as they are", async () => {
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
+    notes = [ASK_MARY];
+    await settle();
+    expect(tasksTable()).toEqual([openTask("t-mary", "Call Mary about 2041 Testcraft")]);
+    expect(writes).toEqual([]);
   });
 });
 
-/* The job card's strip offers an unanswered mention as a task, and a
-   person may press it before a settle gets there. That is the ask's one
-   task. */
 describe("an ask the job card's strip already answered", () => {
   it("is recorded with the strip's task, never read and never made a second task", async () => {
     db.tasks = [openTask("t-strip", "Ring Mary re quote", { created_by: "s-isaac" })];
@@ -454,14 +333,19 @@ describe("an ask the job card's strip already answered", () => {
 });
 
 describe("who it reads for", () => {
-  /* The new Home is everyone's (2026-09-26): the HOME_DESK switch that kept
-     the crew's old Tasks face free of tasks it had no words for went with
-     it, so Michael (staff) is read for as Isaac (the owner) is. */
-  it("reads for everyone linked who can see the board, whatever their role", async () => {
-    notes = [ASK_MARY, note("n-ladder", LYLE.uuid, "2026-09-22 09:00:00", "@michaeldixon bring the ladder")];
+  /* The new Home is everyone's (2026-09-26): Michael (staff) is read for as Isaac (the owner) is. */
+  it("reads the replies of everyone linked who can see the board, whatever their role", async () => {
+    const LADDER = note("n-ladder", LYLE.uuid, "2026-09-22 09:00:00", "@michaeldixon bring the ladder");
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
+    madeBefore(LADDER, "t-ladder", "Bring the ladder", "s-michael");
+    notes = [ASK_MARY, LADDER, mine("r-mary", "2026-09-22 15:10:00", "done"), note("r-ladder", MICHAEL.uuid, "2026-09-22 10:00:00", "@lyleirving got it, in the van")];
+    replyAnswer = () => readingAs("done");
     await settle();
     expect(listMyMentions.mock.calls.map((c) => c[1]).sort()).toEqual([ISAAC.uuid, MICHAEL.uuid].sort());
-    expect(tasksTable().map((t) => t.assigned_to).sort()).toEqual(["s-isaac", "s-michael"]);
+    expect(tasksTable().map((t) => [t.id, t.status, t.done_by])).toEqual([
+      ["t-mary", "done", "s-isaac"],
+      ["t-ladder", "done", "s-michael"],
+    ]);
   });
 
   /* Michael owns a workspace of his own. Here he is crew without the board,
@@ -469,10 +353,8 @@ describe("who it reads for", () => {
   it("asks a person's role in this workspace, never one they hold in another", async () => {
     db.memberships[1].permissions = { workboard: false };
     db.memberships.push({ user_id: "auth|michael", org_id: "org-2", role: "owner", permissions: null });
-    notes = [note("n-ladder", LYLE.uuid, "2026-09-22 09:00:00", "@michaeldixon bring the ladder")];
     await settle();
     expect(listMyMentions.mock.calls.map((c) => c[1])).toEqual([ISAAC.uuid]);
-    expect(tasksTable()).toEqual([]);
   });
 
   /* A link naming a staff card of another workspace (whose login is the
@@ -483,20 +365,15 @@ describe("who it reads for", () => {
       [ISAAC.uuid, "s-isaac"],
       [MICHAEL.uuid, "s-elsewhere"],
     ]);
-    notes = [note("n-ladder", LYLE.uuid, "2026-09-22 09:00:00", "@michaeldixon bring the ladder")];
     await settle();
     expect(listMyMentions.mock.calls.map((c) => c[1])).toEqual([ISAAC.uuid]);
-    expect(tasksTable()).toEqual([]);
   });
 
   it("reads for nobody who can't see the board, or whom integration_links doesn't name", async () => {
     db.memberships[1].permissions = { workboard: false };
     links = new Map([[ISAAC.uuid, "s-isaac"]]);
-    notes = [note("n-ladder", LYLE.uuid, "2026-09-22 09:00:00", "@michaeldixon bring the ladder")];
-    db.memberships[0].permissions = null;
     await settle();
     expect(listMyMentions.mock.calls.map((c) => c[1])).toEqual([ISAAC.uuid]);
-    expect(tasksTable()).toEqual([]);
 
     links = new Map([
       [ISAAC.uuid, "s-isaac"],
@@ -508,8 +385,10 @@ describe("who it reads for", () => {
     expect(listMyMentions.mock.calls.map((c) => c[1])).toEqual([ISAAC.uuid]);
   });
 
-  it("claims nothing on a deployment with no key, so no ask's attempts are spent", async () => {
+  it("reads nothing on a deployment with no key", async () => {
     keyed = false;
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
+    notes = [ASK_MARY, mine("r-mary", "2026-09-22 15:10:00", "done")];
     const out = await settle();
     expect(out.skipped).toBe("no-key");
     expect(writes).toEqual([]);
@@ -517,17 +396,14 @@ describe("who it reads for", () => {
 });
 
 describe("which asks", () => {
-  it("takes asks back 30 days and no further", async () => {
-    notes = [ASK_MARY, note("n-old", LYLE.uuid, "2026-08-25 23:59:00", "@isaacsmith can you quote this"), note("n-edge", LYLE.uuid, "2026-08-26 07:00:00", "@isaacsmith quote this one", "j-3294")];
-    await settle();
-    expect(asksTable().map((r) => r.sm8_note_uuid).sort()).toEqual(["n-edge", "n-mary"]);
-  });
-
-  it("makes nothing for a job its business deleted", async () => {
-    notes = [ASK_MARY, ASK_HOLLY];
+  it("hears nothing on a job its business deleted", async () => {
+    madeBefore(ASK_HOLLY, "t-holly", "Advise Holly");
+    notes = [ASK_HOLLY, mine("r-holly", "2026-09-10 09:00:00", "done", "j-2749")];
     db.sm8_jobs = db.sm8_jobs.map((j) => (j.uuid === "j-2749" ? { ...j, active: 0 } : j));
+    replyAnswer = () => readingAs("done");
     await settle();
-    expect(asksTable().map((r) => r.sm8_note_uuid)).toEqual(["n-mary"]);
+    expect(readReply).not.toHaveBeenCalled();
+    expect(db.tasks[0].status).toBe("open");
   });
 
   it("makes nothing when it can't read which jobs are live", async () => {
@@ -546,331 +422,85 @@ describe("which asks", () => {
 });
 
 describe("bounded", () => {
-  it(`stops at ${SETTLE_MAX} reads a run, newest first, and the next run takes the rest`, async () => {
-    notes = Array.from({ length: 7 }, (_, i) =>
-      note(`n${i}`, LYLE.uuid, `2026-09-${String(10 + i).padStart(2, "0")} 09:00:00`, "@isaacsmith quote this", `j-${i}`),
-    );
-    db.sm8_jobs = notes.map((n) => ({ uuid: n.jobUuid, org_id: ORG, active: 1 }));
-    const first = await settle();
-    expect(first.reads).toBe(SETTLE_MAX);
-    expect(asksTable().map((r) => r.sm8_note_uuid)).toEqual(["n6", "n5", "n4", "n3", "n2"]);
-    const second = await settle();
-    expect(second.reads).toBe(2);
-    expect(tasksTable()).toHaveLength(7);
-  });
-
-  /* Five new asks, each already answered: asks and replies share the cap. */
-  it(`holds ${SETTLE_MAX} reads a run with replies counted in`, async () => {
-    notes = Array.from({ length: 5 }, (_, i) => [
+  it(`stops at ${SETTLE_MAX} reads a run, and the next run takes the rest`, async () => {
+    notes = Array.from({ length: 7 }, (_, i) => [
       note(`n${i}`, LYLE.uuid, `2026-09-${String(10 + i).padStart(2, "0")} 09:00:00`, "@isaacsmith quote this", `j-${i}`),
       mine(`r${i}`, `2026-09-${String(10 + i).padStart(2, "0")} 10:00:00`, "on it", `j-${i}`),
     ]).flat();
     db.sm8_jobs = notes.map((n) => ({ uuid: n.jobUuid, org_id: ORG, active: 1 }));
-    const out = await settle();
-    expect(out.reads).toBe(SETTLE_MAX);
-    expect(readAsk.mock.calls.length + readReply.mock.calls.length).toBe(SETTLE_MAX);
+    for (let i = 0; i < 7; i++) madeBefore(notes[i * 2], `t${i}`, `Quote ${i}`);
+    expect((await settle()).reads).toBe(SETTLE_MAX);
+    expect((await settle()).reads).toBe(2);
+    expect(readReply).toHaveBeenCalledTimes(7);
   });
 
-  it("starts a read only while its whole timeout still fits the budget", async () => {
-    notes = [ASK_MARY, ASK_FANS, ASK_HOLLY];
+  it("starts a reply's read only while its timeout still fits the budget", async () => {
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
+    madeBefore(ASK_FANS, "t-fans", "Tell Lyle how many fans");
+    madeBefore(ASK_HOLLY, "t-holly", "Advise Holly");
+    notes = [
+      ASK_MARY,
+      mine("r-mary", "2026-09-22 15:10:00", "calling her this afternoon"),
+      ASK_FANS,
+      mine("r-fans", "2026-09-16 09:00:00", "three", "j-3294"),
+      ASK_HOLLY,
+      mine("r-holly", "2026-09-10 09:00:00", "on it", "j-2749"),
+    ];
     readTakes = 30_000;
     // 0 + 45 fits 100; 30 + 45 fits; 60 + 45 doesn't
     const out = await settle({ budgetMs: 100_000 });
     expect(out.reads).toBe(2);
     expect(await settle({ budgetMs: 44_999 })).toMatchObject({ reads: 0, skipped: "no-time" });
   });
-
-  it("starts a reply's read only while its timeout still fits too", async () => {
-    notes = [ASK_MARY, mine("r-mary", "2026-09-22 15:10:00", "calling her this afternoon"), ASK_FANS, mine("r-fans", "2026-09-16 09:00:00", "three", "j-3294")];
-    readTakes = 10_000;
-    // 0, 10 and 20 (+45) fit 70; 30 + 45 doesn't
-    const out = await settle({ budgetMs: 70_000 });
-    expect(out.reads).toBe(3);
-    expect(readReply).toHaveBeenCalledTimes(1);
-  });
 });
 
-describe("the lease", () => {
-  it("leaves an ask another run is reading, and takes one whose claim has lapsed", async () => {
-    db.mention_asks = [
-      {
-        id: "a-live",
-        org_id: ORG,
-        sm8_note_uuid: "n-mary",
-        sm8_job_uuid: "j-2041",
-        staff_id: "s-isaac",
-        status: "reading",
-        attempts: 0,
-        claimed_at: new Date(clock - CLAIM_MS + 60_000).toISOString(),
-      },
-    ];
-    expect((await settle()).reads).toBe(0);
+/* A read that runs out of time may be its replies' doing or the reader's. The run's next read tells which: one that
+   comes back says the reader is fine, so the slow one is counted; one that runs out of time too says it's the reader
+   or what the two share, so both are counted and the run stops; an outage says it's the reader, and neither is. */
+describe("a reply's read that runs out of time", () => {
+  it(`is counted when a read after it came back, or none did, and set aside after ${MAX_ATTEMPTS} runs`, async () => {
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
+    notes = [ASK_MARY, mine("n-mine", "2026-09-22 15:10:00", "calling her this afternoon")];
+    replyAnswer = () => TOO_LONG;
+    expect(await settle()).toMatchObject({ reads: 1, outage: false });
+    expect(askRow("n-mary")).toMatchObject({ reply_attempts: 1 });
+    expect(askRow("n-mary").last_reply_note ?? null).toBeNull();
 
-    db.mention_asks[0].claimed_at = new Date(clock - CLAIM_MS).toISOString();
-    const out = await settle();
-    expect(out).toMatchObject({ reads: 1, tasks: 1 });
-    expect(asksTable()).toHaveLength(1);
-    expect(asksTable()[0]).toMatchObject({ id: "a-live", status: "read", task_id: tasksTable()[0].id });
-  });
-
-  /* Two runs find the same lapsed claim; the other one takes it first. */
-  it("reads nothing when another run takes a lapsed claim between the read of it and the swap", async () => {
-    const lapsed = new Date(clock - CLAIM_MS).toISOString();
-    db.mention_asks = [readRow("n-mary", null, { id: "a-lapsed", status: "reading", kind: null, claimed_at: lapsed })];
-    before["mention_asks:update"] = () => {
-      db.mention_asks[0].claimed_at = new Date(clock).toISOString();
-    };
-    const out = await settle();
-    expect(readAsk).not.toHaveBeenCalled();
-    expect(out).toMatchObject({ reads: 0, tasks: 0 });
-    expect(tasksTable()).toEqual([]);
-  });
-
-  /* The other run finished first: it read the ask, made its task and
-     marked the row while this one was reading. This one's task goes back
-     out, and the row keeps the other's. */
-  it("takes its task back out when another run marked the row first, so one task is left", async () => {
-    askAnswer = () => {
-      Object.assign(asksTable()[0], { status: "read", kind: "do", task_id: "t-other" });
-      tasksTable().push(openTask("t-other", "Call Mary about 2041 Testcraft"));
-      return { ok: true, read: { kind: "do", title: "Call Mary about 2041 Testcraft", dueDate: null } };
-    };
-    const out = await settle();
-    expect(out.tasks).toBe(0);
-    expect(tasksTable().map((t) => t.id)).toEqual(["t-other"]);
-    expect(writes.filter((w) => w.table === "tasks").map((w) => w.op)).toEqual(["insert", "delete"]);
-    expect(asksTable()[0]).toMatchObject({ status: "read", task_id: "t-other" });
-  });
-
-  it("lets a failed read go, to be tried again, and sets it aside after the third", async () => {
-    askAnswer = () => ({ ok: false, error: "an answer that isn't JSON", why: "failed" });
-    await settle();
-    expect(asksTable()[0]).toMatchObject({ status: "reading", attempts: 1, claimed_at: null, error: "an answer that isn't JSON" });
     await settle();
     await settle();
-    expect(asksTable()[0]).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS });
-    readAsk.mockClear();
+    expect(askRow("n-mary")).toMatchObject({ last_reply_note: "n-mine", reply_attempts: 0 });
+    readReply.mockClear();
     await settle();
-    expect(readAsk).not.toHaveBeenCalled();
-    expect(tasksTable()).toEqual([]);
+    expect(readReply).not.toHaveBeenCalled();
   });
 
-  it("lets an ask go, counted, when its reading as asking nothing can't be saved", async () => {
-    askAnswer = () => ({ ok: true, read: { kind: "none", title: "", dueDate: null } });
-    failOnce = { "mention_asks:update": { message: "boom" } };
+  /* One conversation, two open tasks, and the one reply read once for each — the same content twice in a row: both
+     are counted and the run stops, so a pair like that is set aside after MAX_ATTEMPTS runs. */
+  it(`sets aside replies that always run out of time, read for two tasks in a row, after ${MAX_ATTEMPTS} runs`, async () => {
+    const QUOTE = note("n-quote", LYLE.uuid, "2026-09-21 13:50:00", "@isaacsmith send her the quote too");
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
+    madeBefore(QUOTE, "t-quote", "Send Mary the quote for 2041 Testcraft");
+    notes = [ASK_MARY, QUOTE, mine("r-called", "2026-09-22 10:00:00", "called her, sorted")];
+    replyAnswer = () => TOO_LONG;
+    for (let i = 1; i <= MAX_ATTEMPTS; i++) expect(await settle()).toMatchObject({ reads: 2, outage: true });
+    for (const n of ["n-mary", "n-quote"]) expect(askRow(n)).toMatchObject({ last_reply_note: "r-called", reply_attempts: 0 });
+    readReply.mockClear();
     await settle();
-    expect(asksTable()[0]).toMatchObject({ status: "reading", attempts: 1, claimed_at: null });
-  });
-
-  it("takes the task back out when the row won't take its id, so no later run makes a second", async () => {
-    failing = { "mention_asks:update": { message: "boom" } };
-    const out = await settle();
-    expect(out).toMatchObject({ tasks: 0, failed: 1 });
-    expect(tasksTable()).toEqual([]);
-    expect(writes.filter((w) => w.table === "tasks").map((w) => w.op)).toEqual(["insert", "delete"]);
-  });
-});
-
-/* A refusal is final; an outage is nobody's fault. */
-describe("failures that aren't the ask's", () => {
-  it("reads a refused ask as asking nothing, once, and never again", async () => {
-    askAnswer = () => ({ ok: false, error: "refused", why: "refused" });
-    await settle();
-    expect(asksTable()[0]).toMatchObject({ status: "read", kind: "none", attempts: 0, error: "refused" });
-    readAsk.mockClear();
-    await settle();
-    expect(readAsk).not.toHaveBeenCalled();
-    expect(tasksTable()).toEqual([]);
-  });
-
-  /* A rate limit, the reader down or its key rotated: an ask is never set
-     aside for it, and the run spends no more reads into it. */
-  it("lets an ask go uncounted in an outage, and stops the run there", async () => {
-    notes = [ASK_MARY, ASK_FANS];
-    askAnswer = () => ({ ok: false, error: "rate limited", why: "outage" });
-    for (let i = 0; i < MAX_ATTEMPTS + 1; i++) {
-      readAsk.mockClear();
-      const out = await settle();
-      expect(out).toMatchObject({ reads: 1, outage: true });
-      expect(readAsk).toHaveBeenCalledTimes(1);
-    }
-    expect(askRow("n-mary")).toMatchObject({ status: "reading", attempts: 0, claimed_at: null, error: "rate limited" });
-
-    askAnswer = () => ({ ok: true, read: { kind: "do", title: "Call Mary about 2041 Testcraft", dueDate: null } });
-    await settle();
-    expect(askRow("n-mary")).toMatchObject({ status: "read", kind: "do" });
-  });
-});
-
-/* A read that runs out of time may be its note's doing or the reader's. The
-   run's next read tells which: one that comes back says the reader is fine,
-   so the slow one is counted; one that runs out of time too says it's the
-   reader or what the two share, so both are counted and the run stops; an
-   outage says it's the reader, and neither is. */
-describe("a read that runs out of time", () => {
-  const titled = (a: AskArgs) => ({ ok: true as const, read: { kind: "do", title: `Sort out: ${a.text}`, dueDate: null } });
-
-  /* The review's case: before, a note that always took too long was an
-     outage, let go uncounted, and stopped every run, so no ask behind it
-     was ever read. */
-  it(`is counted against its note and the run goes on, so one that always takes too long holds up no ask behind it and is set aside after ${MAX_ATTEMPTS} runs`, async () => {
-    notes = [ASK_MARY, ASK_FANS, ASK_HOLLY];
-    askAnswer = (a) => (a.text.includes("Mary") ? TOO_LONG : titled(a));
-    const first = await settle();
-    expect(first).toMatchObject({ reads: 3, tasks: 2, outage: false });
-    expect(askRow("n-mary")).toMatchObject({ status: "reading", attempts: 1, claimed_at: null, error: "the reader took too long" });
-    expect([askRow("n-fans").status, askRow("n-holly").status]).toEqual(["read", "read"]);
-
-    for (let i = 1; i < MAX_ATTEMPTS; i++) await settle();
-    expect(askRow("n-mary")).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS });
-    readAsk.mockClear();
-    await settle();
-    expect(readAsk).not.toHaveBeenCalled();
-    expect(tasksTable()).toHaveLength(2);
-  });
-
-  it("is counted when a read after it came back, though a later one runs out of time too", async () => {
-    notes = [ASK_MARY, ASK_FANS, ASK_HOLLY];
-    askAnswer = (a) => (a.text.includes("fans") ? titled(a) : TOO_LONG);
-    const out = await settle();
-    expect(out).toMatchObject({ reads: 3, tasks: 1, outage: false });
-    expect([askRow("n-mary").attempts, askRow("n-holly").attempts]).toEqual([1, 1]);
-  });
-
-  it("is counted when it was the run's last read: nothing after it said it was the reader", async () => {
-    askAnswer = () => TOO_LONG;
-    await settle();
-    expect(askRow("n-mary")).toMatchObject({ status: "reading", attempts: 1, claimed_at: null });
-    await settle();
-    await settle();
-    expect(askRow("n-mary")).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS });
-    readAsk.mockClear();
-    await settle();
-    expect(readAsk).not.toHaveBeenCalled();
-  });
-
-  /* Two in a row: the reader is slow, or what the two share is. Let go
-     uncounted, a pair like that stopped every run for ever; counted, it is
-     set aside after MAX_ATTEMPTS runs and the asks behind it are read. */
-  it("counts both when the next read runs out of time too, and stops the run there, so the same pair can't hold up every run for ever", async () => {
-    notes = [ASK_MARY, ASK_FANS, ASK_HOLLY];
-    askAnswer = () => TOO_LONG;
-    for (let i = 1; i <= MAX_ATTEMPTS; i++) {
-      readAsk.mockClear();
-      expect(await settle()).toMatchObject({ reads: 2, outage: true });
-      expect(readAsk).toHaveBeenCalledTimes(2);
-      for (const n of ["n-mary", "n-fans"]) expect(askRow(n)).toMatchObject({ attempts: i, claimed_at: null });
-    }
-    for (const n of ["n-mary", "n-fans"]) expect(askRow(n)).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS });
-
-    askAnswer = titled;
-    expect(await settle()).toMatchObject({ reads: 1, tasks: 1, outage: false });
-    expect(askRow("n-holly")).toMatchObject({ status: "read", kind: "do" });
-  });
-
-  /* A rate limit or the reader down after it: that's the reader. */
-  it("counts neither when the next read meets an outage, and the run stops there", async () => {
-    notes = [ASK_MARY, ASK_FANS, ASK_HOLLY];
-    askAnswer = (a) => (a.text.includes("Mary") ? TOO_LONG : { ok: false, error: "the reader is down (529)", why: "outage" });
-    for (let i = 0; i < MAX_ATTEMPTS + 1; i++) expect(await settle()).toMatchObject({ reads: 2, outage: true });
-    for (const n of ["n-mary", "n-fans"]) {
-      expect(askRow(n)).toMatchObject({ status: "reading", attempts: 0, claimed_at: null });
-    }
-
-    askAnswer = titled;
-    expect(await settle()).toMatchObject({ reads: 3, tasks: 3, outage: false });
-  });
-
-  describe("for your replies", () => {
-    const FANS_READ = () => {
-      db.mention_asks = [readRow("n-fans", "t-fans", { sm8_job_uuid: "j-3294" })];
-      db.tasks = [openTask("t-fans", "Tell Lyle how many fans for 3294 Mockzelle")];
-    };
-    const THREE = mine("r-fans", "2026-09-16 09:00:00", "three", "j-3294");
-
-    it(`is judged the same way: counted when a read after it came back, or none did, and set aside after ${MAX_ATTEMPTS} runs`, async () => {
-      notes = [ASK_MARY, mine("n-mine", "2026-09-22 15:10:00", "calling her this afternoon"), ASK_FANS];
-      askAnswer = titled;
-      replyAnswer = () => TOO_LONG;
-      expect(await settle()).toMatchObject({ reads: 3, tasks: 2, outage: false });
-      expect(askRow("n-mary")).toMatchObject({ reply_attempts: 1 });
-      expect(askRow("n-mary").last_reply_note ?? null).toBeNull();
-
-      await settle();
-      await settle();
-      expect(askRow("n-mary")).toMatchObject({ last_reply_note: "n-mine", reply_attempts: 0 });
-      readReply.mockClear();
-      await settle();
-      expect(readReply).not.toHaveBeenCalled();
-    });
-
-    it("tells an ask that ran out of time before it that the reader is fine", async () => {
-      FANS_READ();
-      notes = [ASK_MARY, ASK_FANS, THREE, ASK_HOLLY];
-      askAnswer = () => TOO_LONG;
-      replyAnswer = () => readingAs("none");
-      const out = await settle();
-      expect(readReply).toHaveBeenCalledTimes(1);
-      expect(out).toMatchObject({ reads: 3, outage: false });
-      expect([askRow("n-mary").attempts, askRow("n-holly").attempts]).toEqual([1, 1]);
-    });
-
-    it("counts both when it runs out of time after an ask did, and the run stops", async () => {
-      FANS_READ();
-      notes = [ASK_MARY, ASK_FANS, THREE, ASK_HOLLY];
-      askAnswer = () => TOO_LONG;
-      replyAnswer = () => TOO_LONG;
-      const out = await settle();
-      expect(out).toMatchObject({ reads: 2, outage: true });
-      expect(readAsk).toHaveBeenCalledTimes(1);
-      expect(askRow("n-mary")).toMatchObject({ status: "reading", attempts: 1, claimed_at: null });
-      expect(askRow("n-fans")).toMatchObject({ reply_attempts: 1 });
-      expect(askRow("n-fans").last_reply_note ?? null).toBeNull();
-    });
-
-    /* The second review's case: one conversation, two open tasks, and the
-       one reply read once for each — the same content twice in a row.
-       Released uncounted, every run spent both reads on it and stopped,
-       and the asks behind it (fans, Holly) were never read. */
-    it(`sets aside replies that always run out of time, read for two tasks in a row, after ${MAX_ATTEMPTS} runs, and then reads the asks behind them`, async () => {
-      db.mention_asks = [readRow("n-mary", "t-mary"), readRow("n-quote", "t-quote")];
-      db.tasks = [
-        openTask("t-mary", "Call Mary about 2041 Testcraft"),
-        openTask("t-quote", "Send Mary the quote for 2041 Testcraft"),
-      ];
-      notes = [
-        ASK_MARY,
-        note("n-quote", LYLE.uuid, "2026-09-21 13:50:00", "@isaacsmith send her the quote too"),
-        mine("r-called", "2026-09-22 10:00:00", "called her, sorted"),
-        ASK_FANS,
-        ASK_HOLLY,
-      ];
-      askAnswer = titled;
-      replyAnswer = () => TOO_LONG;
-      for (let i = 1; i <= MAX_ATTEMPTS; i++) {
-        readAsk.mockClear();
-        expect(await settle()).toMatchObject({ reads: 2, outage: true });
-        expect(readAsk).not.toHaveBeenCalled();
-      }
-      for (const n of ["n-mary", "n-quote"]) expect(askRow(n)).toMatchObject({ last_reply_note: "r-called", reply_attempts: 0 });
-
-      readReply.mockClear();
-      expect(await settle()).toMatchObject({ reads: 2, tasks: 2, outage: false });
-      expect(readReply).not.toHaveBeenCalled();
-      expect([askRow("n-fans").status, askRow("n-holly").status]).toEqual(["read", "read"]);
-      expect([taskOf("n-mary").status, taskOf("n-quote").status]).toEqual(["open", "open"]);
-    });
+    expect(readReply).not.toHaveBeenCalled();
+    expect([taskOf("n-mary").status, taskOf("n-quote").status]).toEqual(["open", "open"]);
   });
 });
 
 describe("your replies", () => {
   const MINE = mine("n-mine", "2026-09-22 15:10:00", "calling her this afternoon");
+  const MARY = () => madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
 
   it("move the task to the day they name, keep the words and the day they were said, and are read once", async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     replyAnswer = () => readingAs("when", "2026-09-22", "this afternoon");
     const out = await settle();
-    expect(out).toMatchObject({ reads: 2, tasks: 1, moved: 1 });
+    expect(out).toMatchObject({ reads: 1, tasks: 0, moved: 1 });
     expect(tasksTable()).toHaveLength(1);
     expect(tasksTable()[0]).toMatchObject({ due_date: "2026-09-22", status: "open" });
     expect(asksTable()[0]).toMatchObject({
@@ -879,7 +509,7 @@ describe("your replies", () => {
       due_said_for: "2026-09-22",
       last_reply_note: "n-mine",
     });
-    expect(logTaskEvent).toHaveBeenCalledWith(ORG, tasksTable()[0].id, "s-isaac", { kind: "due", from: null, to: "2026-09-22" });
+    expect(logTaskEvent).toHaveBeenCalledWith(ORG, "t-mary", "s-isaac", { kind: "due", from: null, to: "2026-09-22" });
 
     readReply.mockClear();
     await settle();
@@ -887,19 +517,21 @@ describe("your replies", () => {
   });
 
   it("tick it off when they say it's done, as the person who replied, and never make a second task", async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     replyAnswer = () => readingAs("done");
     const out = await settle();
-    expect(out).toMatchObject({ tasks: 1, done: 1 });
+    expect(out).toMatchObject({ tasks: 0, done: 1 });
     expect(tasksTable()).toHaveLength(1);
     expect(tasksTable()[0]).toMatchObject({ status: "done", done_by: "s-isaac" });
-    expect(writes.filter((w) => w.table === "tasks" && w.op === "insert")).toHaveLength(1);
-    expect(logTaskEvent).toHaveBeenCalledWith(ORG, tasksTable()[0].id, "s-isaac", { kind: "done" });
+    expect(writes.filter((w) => w.table === "tasks" && w.op === "insert")).toEqual([]);
+    expect(logTaskEvent).toHaveBeenCalledWith(ORG, "t-mary", "s-isaac", { kind: "done" });
   });
 
   /* "called her, sorted" then "thanks mate", before the next settle. Read
      one at a time, "thanks mate" would hide the "done". */
   it("are read together, every one since, oldest first, so a later one can't hide an earlier", async () => {
+    MARY();
     notes = [ASK_MARY, mine("n-done", "2026-09-22 15:10:00", "called her, sorted"), mine("n-thanks", "2026-09-23 08:00:00", "thanks mate")];
     replyAnswer = (a) => (a.replies.some((r) => r.text.includes("sorted")) ? readingAs("done") : readingAs("none"));
     await settle();
@@ -910,6 +542,7 @@ describe("your replies", () => {
   });
 
   it("are read from the last one read for the task, and not at all for a task already done", async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     await settle();
     notes = [ASK_MARY, MINE, mine("n-later", "2026-09-23 10:00:00", "done, she's booked")];
@@ -927,15 +560,10 @@ describe("your replies", () => {
   /* Lyle asked two things on the job: a call, then a quote. "Called her"
      is about the call, and must tick off the call, not the newer quote. */
   it("are read for each open task, told of the other, and move only the one they are about", async () => {
-    notes = [
-      ASK_MARY,
-      note("n-quote", LYLE.uuid, "2026-09-22 08:00:00", "@isaacsmith can you also quote the ducting"),
-      mine("n-called", "2026-09-22 15:10:00", "called her"),
-    ];
-    askAnswer = (a) =>
-      a.text.includes("ducting")
-        ? { ok: true, read: { kind: "do", title: "Quote the ducting for 2041 Testcraft", dueDate: null } }
-        : { ok: true, read: { kind: "do", title: "Call Mary about 2041 Testcraft", dueDate: null } };
+    const QUOTE = note("n-quote", LYLE.uuid, "2026-09-22 08:00:00", "@isaacsmith can you also quote the ducting");
+    MARY();
+    madeBefore(QUOTE, "t-quote", "Quote the ducting for 2041 Testcraft");
+    notes = [ASK_MARY, QUOTE, mine("n-called", "2026-09-22 15:10:00", "called her")];
     replyAnswer = (a) => (a.task.startsWith("Call Mary") ? readingAs("done") : readingAs("none"));
     await settle();
     expect(readReply.mock.calls.map(([a]) => [a.task, a.others])).toEqual([
@@ -949,15 +577,9 @@ describe("your replies", () => {
   /* Your "done" answered Lyle's thanks, before he asked for the ducting:
      it can't be about the task his later ask made. */
   it("never count a reply written before the ask", async () => {
-    notes = [
-      note("n-thanks", LYLE.uuid, "2026-09-20 08:00:00", "@isaacsmith thanks for today"),
-      mine("n-done", "2026-09-20 09:00:00", "done, called her"),
-      note("n-quote", LYLE.uuid, "2026-09-22 08:00:00", "@isaacsmith can you quote the ducting"),
-    ];
-    askAnswer = (a) =>
-      a.text.includes("ducting")
-        ? { ok: true, read: { kind: "do", title: "Quote the ducting for 2041 Testcraft", dueDate: null } }
-        : { ok: true, read: { kind: "none", title: "", dueDate: null } };
+    const QUOTE = note("n-quote", LYLE.uuid, "2026-09-22 08:00:00", "@isaacsmith can you quote the ducting");
+    madeBefore(QUOTE, "t-quote", "Quote the ducting for 2041 Testcraft");
+    notes = [note("n-thanks", LYLE.uuid, "2026-09-20 08:00:00", "@isaacsmith thanks for today"), mine("n-done", "2026-09-20 09:00:00", "done, called her"), QUOTE];
     replyAnswer = () => readingAs("done");
     await settle();
     expect(readReply).not.toHaveBeenCalled();
@@ -976,9 +598,8 @@ describe("your replies", () => {
     expect(db.tasks[0].status).toBe("open");
   });
 
-  /* Lyle asked 31 days ago, before the window of new asks; the task is
-     still open, and today you tell him it's done. */
-  it("still reach the task of an ask older than the 30 days, with no newer ask about", async () => {
+  /* Lyle asked 31 days ago; the task is still open, and today you tell him it's done. */
+  it("still reach the task of an ask older than the 30 days", async () => {
     notes = [note("n-old", LYLE.uuid, "2026-08-25 09:00:00", "@isaacsmith quote this"), mine("n-done", "2026-09-24 09:00:00", "done")];
     db.mention_asks = [readRow("n-old", "t-old")];
     db.tasks = [openTask("t-old", "Quote 2041 Testcraft")];
@@ -989,6 +610,7 @@ describe("your replies", () => {
   });
 
   it("are read again next time when the task's write fails", async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     replyAnswer = () => readingAs("done");
     failOnce = { "tasks:update": { message: "boom" } };
@@ -1002,6 +624,7 @@ describe("your replies", () => {
   });
 
   it("change nothing on a task someone ticked off in the meantime", async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     replyAnswer = () => readingAs("when", "2026-09-26", "tomorrow");
     before["tasks:update"] = () => {
@@ -1030,6 +653,7 @@ describe("your replies", () => {
   });
 
   it("set a refused read aside at once, and read nothing again until you write more", async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     replyAnswer = () => ({ ok: false, error: "refused", why: "refused" });
     await settle();
@@ -1040,6 +664,7 @@ describe("your replies", () => {
   });
 
   it(`are read at most ${MAX_ATTEMPTS} times when their read keeps failing, then set aside`, async () => {
+    MARY();
     notes = [ASK_MARY, MINE];
     replyAnswer = () => ({ ok: false, error: "an answer that isn't JSON", why: "failed" });
     for (let i = 0; i < MAX_ATTEMPTS + 2; i++) await settle();
@@ -1056,18 +681,20 @@ describe("your replies", () => {
   });
 
   it("are never counted against in an outage, and the run stops there", async () => {
-    notes = [ASK_MARY, MINE, ASK_FANS];
+    MARY();
+    madeBefore(ASK_FANS, "t-fans", "Tell Lyle how many fans");
+    notes = [ASK_MARY, MINE, ASK_FANS, mine("r-fans", "2026-09-16 09:00:00", "three", "j-3294")];
     replyAnswer = () => ({ ok: false, error: "the reader is down (529)", why: "outage" });
     const out = await settle();
     expect(out.outage).toBe(true);
+    expect(readReply).toHaveBeenCalledTimes(1);
     expect([askRow("n-mary").last_reply_note ?? null, askRow("n-mary").reply_attempts ?? 0]).toEqual([null, 0]);
-    // the fans ask, next in line, waits for the next run
-    expect(readAsk.mock.calls.map(([a]) => a.text)).toEqual(["Isaac Please call Mary to discuss"]);
   });
 });
 
 describe("ServiceM8", () => {
-  it("is never written to: no sm8_writes row, and only the ask, the task and its history change", async () => {
+  it("is never written to: no sm8_writes row, and only the ask and the task change", async () => {
+    madeBefore(ASK_MARY, "t-mary", "Call Mary about 2041 Testcraft");
     notes = [ASK_MARY, mine("n-mine", "2026-09-22 15:10:00", "done")];
     replyAnswer = () => readingAs("done");
     await settle();

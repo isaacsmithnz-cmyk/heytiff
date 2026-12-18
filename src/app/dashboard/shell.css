@@ -7826,6 +7826,8 @@ html[data-wb-display] .fg .wb2-mcdow { flex:none; }
 /* who made it and who ticked it, under the form; a read that failed */
 .mk-quiet { margin:0; font-size:13px; line-height:18px; color:var(--q); }
 .mk-error { margin:0; font-size:13px; line-height:18px; color:var(--red-w); }
+/* a task's whole words, kept as its detail when they were longer than a title: never cut (row 3, trip 9) */
+.mk-detail { margin:0; font-size:14px; line-height:20px; color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; }
 /* Delete on the left of the form's foot, Mark done and Save on the right */
 .mk-gap { flex:1 1 auto; }
 /* the job it is for (rule 51): filled in, with its clear */

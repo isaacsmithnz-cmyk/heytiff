@@ -65,6 +65,20 @@ jest.mock("@/lib/integrations/sm8-note-send-on", () => ({
   },
 }));
 
+/* an ask on the note (lib/workboard/note-asks has its own suite): what the route hands it */
+let askAnswer: { ok: true } | { ok: false; error: string } = { ok: true };
+jest.mock("@/lib/fleet/query", () => ({ staffProfileIdFor: async (_org: string, user: string) => (user === "auth0|lyle" ? "s-lyle" : null) }));
+jest.mock("@/lib/workboard/note-asks", () => ({
+  askOnNote: async (a: { orgId: string; noteId: string; jobUuid: string; asker: string; to: string; words: string }) => {
+    asked.push(`ask ${a.orgId} ${a.noteId} ${a.jobUuid} ${a.asker} -> ${a.to} "${a.words}"`);
+    return askAnswer;
+  },
+  answerOnNote: async (a: { orgId: string; askNoteId: string; answerNoteId: string; jobUuid: string; by: string; words: string }) => {
+    asked.push(`answer ${a.askNoteId} with ${a.answerNoteId} on ${a.jobUuid} by ${a.by} "${a.words}"`);
+    return true;
+  },
+}));
+
 import { POST } from "../jobs/[id]/notes/route";
 import { MOBILE_AUDIENCE } from "@/lib/mobile/token";
 
@@ -182,5 +196,44 @@ describe("a wrap-up note gone back to and changed", () => {
   test("a plain note asks nothing of it", async () => {
     await post("job-3342", { body: "Pipe run is 14 m", id: PEN }, "auth0|lyle");
     expect(asked.some((a) => a.startsWith("replace"))).toBe(false);
+  });
+});
+
+/* The notes and wrap-up mock, boards S12 and S13: an ask is a note with a person. */
+describe("a note that asks someone", () => {
+  afterEach(() => {
+    askAnswer = { ok: true };
+  });
+
+  test("is written and sent on as any note, then put on their list, from you, on the job", async () => {
+    scheduled.length = 0;
+    const res = await post("claim-7", { body: "Can you quote the second unit?", id: PEN, sendOn: true, askTo: "s-jordan" }, "auth0|lyle");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: PEN, text: "Can you quote the second unit?", at: "2026-10-26 09:12:00", author: "Lyle Irving" });
+    expect(asked).toEqual([
+      "resolve org-diamond claim-7",
+      `write org-diamond auth0|lyle job-3342 "Can you quote the second unit?" ${PEN}`,
+      `ask org-diamond ${PEN} job-3342 s-lyle -> s-jordan "Can you quote the second unit?"`,
+    ]);
+    await Promise.all(scheduled.map((fn) => fn()));
+    expect(asked.at(-1)).toBe(`send on org-diamond ${PEN} job-3342`);
+  });
+
+  test("still saves the note when the ask can't be made, and says why", async () => {
+    askAnswer = { ok: false, error: "Asking isn't on yet. The note is saved." };
+    const res = await post("job-3342", { body: "Can you quote it?", id: PEN, askTo: "s-jordan" }, "auth0|lyle");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: PEN, askError: "Asking isn't on yet. The note is saved." });
+  });
+
+  test("answered: the words are a note, and they answer the ask", async () => {
+    const res = await post("job-3342", { body: "Quote's going out tonight.", id: PEN, sendOn: true, answers: "n-ask" }, "auth0|lyle");
+    expect(res.status).toBe(200);
+    expect(asked.at(-1)).toBe(`answer n-ask with ${PEN} on job-3342 by s-lyle "Quote's going out tonight."`);
+  });
+
+  test("a plain note asks no one and answers nothing", async () => {
+    await post("job-3342", { body: "Pipe run is 14 m", id: PEN }, "auth0|lyle");
+    expect(asked.some((a) => a.startsWith("ask ") || a.startsWith("answer "))).toBe(false);
   });
 });

@@ -9,6 +9,8 @@ import { sm8NotesAllowed } from "@/lib/integrations/sm8-kinds";
 import { readSm8WriteState } from "@/lib/integrations/sm8-writes";
 import { offersSend } from "@/lib/integrations/sm8-write-plan";
 import { NOTE_WORDS } from "@/lib/integrations/sm8-note-plan";
+import { staffProfileIdFor } from "@/lib/fleet/query";
+import { answerOnNote, askOnNote } from "@/lib/workboard/note-asks";
 
 /* WRITING A NOTE ON A JOB from the phone: the job sheet's pen, on the
    phone's token (lib/workboard/job-note-write, which actions/job-notes
@@ -32,7 +34,16 @@ import { NOTE_WORDS } from "@/lib/integrations/sm8-note-plan";
    which must mention you, and go to ServiceM8 as the job sheet's Reply goes
    (lib/integrations/sm8-note-entry replyToNote), behind the same gates
    (Isaac, 16 November 2026, bug 2: "Unable to reply to comments on this
-   job"). The job route's `replyable` says which notes offer it. */
+   job"). The job route's `replyable` says which notes offer it.
+
+   `askTo`, a staff card: the note ASKS that person (the notes and wrap-up
+   mock, board S12 "Ask who?"): it is saved and goes to ServiceM8 as any
+   note does, and the ask lands on their list (lib/workboard/note-asks).
+   The note stands if the ask can't be made; `askError` says why.
+
+   `answers`, one of our notes that asked you: these words answer it
+   (board S13). They are a note like any other, and the ask is answered:
+   its task ticked off, and the asker told. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireMobile(request, "workboard");
   if (ctx instanceof Response) return ctx;
@@ -46,6 +57,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     replaces?: unknown;
     replyTo?: unknown;
     spoken?: unknown;
+    askTo?: unknown;
+    answers?: unknown;
   } | null;
   const body = typeof input?.body === "string" ? input.body : "";
   if (!id) return no(400, "Which job?");
@@ -85,6 +98,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
        6 November 2026: "it should be instant if it's just writing it
        straight away"). */
     if (input?.sendOn === true) after(() => sendNoteOnToSm8(() => sm8PressFromMobile(ctx), ctx.orgId, note.id, parentRemoteId));
+    const askTo = typeof input?.askTo === "string" ? input.askTo.trim() : "";
+    const answers = typeof input?.answers === "string" ? input.answers.trim() : "";
+    if (askTo || answers) {
+      const me = await staffProfileIdFor(ctx.orgId, ctx.userId).catch(() => null);
+      if (askTo) {
+        const asked = me
+          ? await askOnNote({ orgId: ctx.orgId, noteId: note.id, jobUuid: parentRemoteId, asker: me, to: askTo, words: note.text })
+          : { ok: false as const, error: "You need a staff card in HeyTiff to ask someone. The note is saved." };
+        return ok(asked.ok ? note : { ...note, askError: asked.error });
+      }
+      if (me) await answerOnNote({ orgId: ctx.orgId, askNoteId: answers, answerNoteId: note.id, jobUuid: parentRemoteId, by: me, words: note.text });
+    }
     return ok(note);
   } catch (err) {
     return no(400, err instanceof Error ? err.message : "Couldn't save that note.");

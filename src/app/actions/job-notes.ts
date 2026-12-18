@@ -1,5 +1,6 @@
 "use server";
 
+import { taskWords } from "@/lib/dashboard/task-words";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -188,7 +189,9 @@ export async function taskFromJobNote(input: NoteTaskInput): Promise<NoteTaskRes
   const { orgId, userId } = await requireOrg("workboard");
   const job = input.jobUuid?.trim() ?? "";
   const noteUuid = input.noteUuid?.trim() ?? "";
-  const title = input.title?.trim().slice(0, 200) ?? "";
+  /* never cut: a name too long for a title keeps a short one, the whole as its detail (lib/dashboard/task-words) */
+  const words = taskWords(input.title ?? "");
+  const title = words.title;
   if (!job || !noteUuid) return { ok: false, error: "That note is no longer here." };
   if (!title) return { ok: false, error: "Give the task a name before it saves." };
   if (!input.assigneeId) {
@@ -247,6 +250,7 @@ export async function taskFromJobNote(input: NoteTaskInput): Promise<NoteTaskRes
     .insert({
       org_id: orgId,
       title,
+      ...(words.detail ? { detail: words.detail } : {}),
       assigned_to: input.assigneeId,
       created_by: staffId,
       due_date: due,

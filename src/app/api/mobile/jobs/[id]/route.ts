@@ -10,6 +10,8 @@ import { comingVisits, missedVisits } from "@/lib/mobile/visits";
 import { changeAllowed } from "@/lib/mobile/schedule-gate";
 import { ok, requireMobile } from "@/lib/mobile/auth";
 import { isStarred } from "@/lib/jobs/job-stars";
+import { staffProfileIdFor } from "@/lib/fleet/query";
+import { asksOnNotes } from "@/lib/workboard/note-asks";
 
 /* ONE JOB for the phone's job page: what the job sheet's card reads
    (actions/workboard's readMirrorJob) and its written record's notes
@@ -32,7 +34,9 @@ import { isStarred } from "@/lib/jobs/job-stars";
    where this person may change those visits from the phone, the Schedule's
    own gate (lib/mobile/schedule-gate). And on a job not yet done, the
    bookings that are over with no one there (`missed`), to move: it's still
-   the job's booking (Isaac, 4 November 2026, on 3488). */
+   the job's booking (Isaac, 4 November 2026, on 3488). Each of our notes
+   that asks someone carries its `ask`, and one that answered an ask its
+   `answers` (lib/workboard/note-asks). */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireMobile(request, "workboard");
   if (ctx instanceof Response) return ctx;
@@ -54,7 +58,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const job = target.parentRemoteId;
   const today = todayInZone(timezone);
   const claimsRead = familyMediaSources(ctx.orgId, job);
-  const [detail, notes, ourNotes, coming, missedAll, starred] = await Promise.all([
+  const [detail, notes, ourRead, coming, missedAll, starred, asks] = await Promise.all([
     readMirrorJobDetail(ctx.orgId, job, today, {
       includeMoney: ctx.caps.has("workboard_money"),
       includeDesigns: ctx.caps.has("studio"),
@@ -66,7 +70,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     timezone ? missedVisits(ctx.orgId, job, Date.now(), timezone).catch(() => []) : Promise.resolve([]),
     /* your star on it, for the head's Star (Isaac, 24 November 2026) */
     isStarred({ orgId: ctx.orgId, userId: ctx.userId }, job).catch(() => false),
+    /* the asks on its notes, read for you: who was asked, seen, answered (lib/workboard/note-asks) */
+    staffProfileIdFor(ctx.orgId, ctx.userId)
+      .catch(() => null)
+      .then((me) => asksOnNotes(ctx.orgId, job, me))
+      .catch(() => new Map()),
   ]);
+  const ourNotes = asks.size ? ourRead.map((n) => ({ ...n, ...asks.get(n.id) })) : ourRead;
   if (!detail) return Response.json({ error: "That job isn't here." }, { status: 404, headers: { "cache-control": "no-store" } });
 
   const open = !detail.status || /^(quote|work order)$/i.test(detail.status.trim());

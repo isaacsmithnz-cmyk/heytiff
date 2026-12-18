@@ -5,6 +5,8 @@ import { getSm8Timezone } from "@/lib/workboard/query";
 import { zonedParts } from "@/lib/dashboard/day-rail";
 import { hhmm, remindAtFrom } from "@/lib/dashboard/reminders";
 import { logTaskEvent } from "@/lib/dashboard/task-events";
+import { taskWords } from "./task-words";
+import { answeredByTick, reopenedTask } from "@/lib/workboard/note-asks";
 
 /* A TASK'S OWN CHANGES, ONE SET OF RULES for every screen that makes them:
    the web's (actions/dashboard, behind its session) and the phone's
@@ -13,7 +15,8 @@ import { logTaskEvent } from "@/lib/dashboard/task-events";
    and these decide everything else, in the words a person reads.
 
      ADD       a task for yourself needs nothing: your own to-do.
-     COMPLETE  your own task, a job's task for anyone, or `team`.
+     COMPLETE  your own task, a job's task for anyone, or `team`. A task an
+               ask from a note made answers the ask (lib/workboard/note-asks).
      REOPEN    the same as completing it.
      MOVE      the assignee, the creator, or `team`.
      DELETE    whoever CREATED it, or `team`.
@@ -43,7 +46,9 @@ const now = () => new Date().toISOString();
     job, Isaac, 24 November 2026). */
 export async function addOwnTask(a: TaskActor, title: string, dueDate: string | null = null, job: string | null = null): Promise<AddTaskResult> {
   if (!a.staffId) return { ok: false, error: "Not signed in." };
-  const clean = typeof title === "string" ? title.trim().slice(0, 200).trim() : "";
+  /* never cut: words too long for a title keep a short one, the whole as the detail (./task-words) */
+  const words = taskWords(typeof title === "string" ? title : "");
+  const clean = words.title;
   if (!clean) return { ok: false, error: "Give the task a title." };
   if (dueDate !== null && !isISODate(dueDate)) return { ok: false, error: "Check the due date." };
   const jobId = typeof job === "string" ? job.trim().slice(0, 80) : "";
@@ -57,7 +62,7 @@ export async function addOwnTask(a: TaskActor, title: string, dueDate: string | 
     .insert({
       org_id: a.orgId,
       title: clean,
-      detail: null,
+      detail: words.detail,
       assigned_to: a.staffId,
       created_by: a.staffId,
       due_date: dueDate,
@@ -98,6 +103,8 @@ export async function tickTask(a: TaskActor, taskId: string): Promise<DashResult
   if (error) return { ok: false, error: "Couldn't complete that task." };
   if ((won ?? []).length === 0) return { ok: false, error: "That task is already done." };
   await logTaskEvent(a.orgId, taskId, a.staffId, { kind: "done" });
+  /* an ask from a note, ticked off, is answered: the asker hears it (lib/workboard/note-asks) */
+  await answeredByTick(a.orgId, taskId, a.staffId);
   /* A task given to several people is one job: the others' copies close with it. */
   if (data.group_id) {
     const { data: rest } = await supabaseAdmin
@@ -138,6 +145,8 @@ export async function untickTask(a: TaskActor, taskId: string): Promise<DashResu
   if (error) return { ok: false, error: "Couldn't reopen that task." };
   if ((won ?? []).length === 0) return { ok: false, error: "That task is already open." };
   await logTaskEvent(a.orgId, taskId, a.staffId, { kind: "reopened" });
+  /* an ask its tick answered is asked again */
+  await reopenedTask(a.orgId, taskId);
   if (data.group_id) {
     const { data: rest } = await supabaseAdmin
       .from("tasks")

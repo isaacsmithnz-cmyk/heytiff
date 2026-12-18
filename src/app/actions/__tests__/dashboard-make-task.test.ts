@@ -95,9 +95,24 @@ describe("makeTasks", () => {
     for (const r of inserts) expect(r).toMatchObject({ sm8_job_uuid: "job-3209", due_date: "2026-10-21", assigned_to: "s-lyle" });
   });
 
-  it("makes no more than twenty in one go", async () => {
-    await makeTasks({ text: Array.from({ length: 30 }, (_, i) => `Task ${i}`).join("\n") });
+  /* the notes and wrap-up mock, row 3, trip 9: past twenty the rest were dropped without a word */
+  it("makes no more than twenty in one go, and says so rather than dropping the rest", async () => {
+    expect(await makeTasks({ text: Array.from({ length: 30 }, (_, i) => `Task ${i}`).join("\n") })).toEqual({
+      ok: false,
+      error: "That's 30 lines, and one save makes at most 20 tasks. Put the list in one task, or save it in parts.",
+    });
+    expect(inserts).toHaveLength(0);
+    await makeTasks({ text: Array.from({ length: 20 }, (_, i) => `Task ${i}`).join("\n") });
     expect(inserts).toHaveLength(20);
+  });
+
+  it("keeps every word of a long line, under a short title, and a card's list whole as one task", async () => {
+    const order = `Order for 3612: ${"2 drain traps, 4 branches 16/12/12, 20 cable ties, ".repeat(5).trim()}`;
+    await makeTasks({ text: order });
+    expect(last()).toMatchObject({ title: "Order for 3612", detail: order });
+    const list = "Parts for 3612:\n2 drain traps\n4 branches\n20 cable ties";
+    await makeTasks({ text: list, whole: true });
+    expect(last()).toMatchObject({ title: "Parts for 3612", detail: list });
   });
 
   it("says why it won't save without words", async () => {

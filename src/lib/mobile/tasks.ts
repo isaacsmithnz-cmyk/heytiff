@@ -9,6 +9,7 @@ import { sortTasks } from "@/lib/dashboard/tasks";
 import type { TaskActor } from "@/lib/dashboard/task-actions";
 import type { RemindKind } from "@/lib/dashboard/reminders";
 import type { MobileCtx } from "./auth";
+import { askNotesOfTasks } from "@/lib/workboard/note-asks";
 
 /* YOUR TASKS, FOR THE PHONE'S TO DO (Isaac, 27 October 2026: "I'm also
    missing to do on the app. That should probably go on today?"): the same
@@ -69,14 +70,17 @@ export async function phoneTasks(orgId: string, staffId: string): Promise<PhoneT
 async function tasksJobs(orgId: string, ids: readonly string[]): Promise<Map<string, NonNullable<PhoneTask["job"]>>> {
   const out = new Map<string, NonNullable<PhoneTask["job"]>>();
   if (ids.length === 0) return out;
-  const [{ data: own }, { data: asks }] = await Promise.all([
+  const [{ data: own }, { data: asks }, noteAsks] = await Promise.all([
     supabaseAdmin.from("tasks").select("id, sm8_job_uuid").eq("org_id", orgId).in("id", ids),
     supabaseAdmin.from("mention_asks").select("task_id, sm8_job_uuid, sm8_note_uuid").eq("org_id", orgId).in("task_id", ids),
+    /* an ask from a HeyTiff note opens the job at that note (lib/workboard/note-asks) */
+    askNotesOfTasks(orgId, ids).catch(() => new Map<string, { jobUuid: string; noteId: string }>()),
   ]);
   const of = new Map<string, { uuid: string; note: string | null }>();
   for (const a of (asks ?? []) as { task_id: string; sm8_job_uuid: string | null; sm8_note_uuid: string | null }[]) {
     if (a.sm8_job_uuid) of.set(a.task_id, { uuid: a.sm8_job_uuid, note: a.sm8_note_uuid ?? null });
   }
+  for (const [task, a] of noteAsks) of.set(task, { uuid: a.jobUuid, note: a.noteId });
   for (const t of (own ?? []) as { id: string; sm8_job_uuid: string | null }[]) {
     if (t.sm8_job_uuid && of.get(t.id)?.uuid !== t.sm8_job_uuid) of.set(t.id, { uuid: t.sm8_job_uuid, note: null });
   }

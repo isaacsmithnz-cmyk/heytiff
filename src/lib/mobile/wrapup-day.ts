@@ -367,7 +367,8 @@ export async function sendWrapDay(ctx: MobileCtx, send: WrapSend, now: number = 
     const { data: had, error: readErr } = await supabaseAdmin.from("wrapup_sends").select("done_at, note_id").eq("org_id", ctx.orgId).eq("user_id", ctx.userId).eq("sm8_job_uuid", k).eq("day", day).maybeSingle();
     if (readErr) throw new Error("Couldn’t send the wrap-up. Try again.");
     const done = had as { done_at: string | null; note_id: string | null } | null;
-    ops.push({ do: "wrapped", on: day, job: k, jobs: jobs.map((j) => j.jobUuid.toLowerCase()) });
+    /* one job on its own is done without settling the day (no jobs: wrapups.ts never settles on it) */
+    ops.push({ do: "wrapped", on: day, job: k, jobs: send.whole ? jobs.map((j) => j.jobUuid.toLowerCase()) : [] });
     if (done?.done_at) {
       out.push({ jobUuid: job, noteId: done.note_id, already: true });
       continue;
@@ -386,6 +387,6 @@ export async function sendWrapDay(ctx: MobileCtx, send: WrapSend, now: number = 
     out.push({ jobUuid: job, noteId: note.id, already: false });
   }
   /* the whole day, sent: settled, with every job on it done */
-  const owed = await applyWrapOps(ctx.orgId, ctx.userId, [...ops, { do: "settle", on: day }]);
+  const owed = await applyWrapOps(ctx.orgId, ctx.userId, send.whole ? [...ops, { do: "settle", on: day }] : ops);
   return { on: day, jobs: out, owed };
 }

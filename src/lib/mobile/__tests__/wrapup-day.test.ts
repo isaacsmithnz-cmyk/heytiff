@@ -152,6 +152,7 @@ test("every job he was on, HeyTiff's and ServiceM8's, with his own notes as writ
 test("sent: how it ended, what was used, what's to order and the one line; sent again, done once; the day settled", async () => {
   const send = {
     on: "2026-12-16",
+    whole: true,
     jobs: [
       {
         jobUuid: A,
@@ -184,4 +185,9 @@ test("sent: how it ended, what was used, what's to order and the one line; sent 
   expect(writeJobNote).toHaveBeenCalledTimes(2);
   expect(putUsed).toHaveBeenCalledTimes(2);
   expect(tables.visit_endings).toHaveLength(2);
+});
+
+test("one job on its own is done without settling the day", async () => {
+  await sendWrapDay(ctx, { on: "2026-12-16", whole: false, jobs: [{ jobUuid: B, ending: { answer: "finished" }, used: [], toOrder: [], words: "" }] }, Date.parse("2026-12-18T00:00:00Z"));
+  expect(ops.mock.calls[0]![2]).toEqual([{ do: "wrapped", on: "2026-12-16", job: B, jobs: [] }]);
 });

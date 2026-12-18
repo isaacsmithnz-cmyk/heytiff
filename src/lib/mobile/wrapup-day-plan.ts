@@ -18,7 +18,8 @@ export type WrapEnding = { answer: Answer; waiting?: Waiting; reason?: Reason };
 export type SendUsed = { name: string; qty: number; unit: string | null; supplierKey: string | null; code: string | null; words: string };
 export type SendOrder = { what: string; words: string; items: string[] };
 export type SendJob = { jobUuid: string; ending: WrapEnding | null; used: SendUsed[]; toOrder: SendOrder[]; words: string };
-export type WrapSend = { on: string; jobs: SendJob[] };
+/** `whole`: the whole day, which settles it; false for one job wrapped up on its own (the job page's), which doesn't */
+export type WrapSend = { on: string; jobs: SendJob[]; whole: boolean };
 
 const str = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined => ((list as readonly unknown[]).includes(v) ? (v as T) : undefined);
@@ -69,7 +70,7 @@ export function sendOf(raw: unknown): WrapSend | null {
     }
     jobs.push({ jobUuid, ending: wrapEndingOf(j.ending), used, toOrder, words: str(j.words, 4000) });
   }
-  return { on, jobs };
+  return { on, jobs, whole: r.whole !== false };
 }
 
 /** The ending as visit_endings keeps it: its detail, with what's to order beside whoever else's is there that day

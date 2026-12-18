@@ -38,6 +38,7 @@ test("the send as the phone makes it, kept to what it may say", () => {
         words: "Gate code is 1234",
       },
     ],
+    whole: true,
   });
 });
 
@@ -49,7 +50,8 @@ test("no ending chosen is none; a send that isn't one is refused whole", () => {
   expect(sendOf({ on: "2026-12-16", jobs: [{ jobUuid: JOB, used: [{ name: "Pipe", qty: "lots" }] }] })).toBeNull();
   expect(sendOf({ on: "2026-12-16", jobs: [{ jobUuid: JOB, toOrder: [{ what: "x", words: "" }] }] })).toBeNull();
   /* a day weeks gone by is as good as yesterday: no limit */
-  expect(sendOf({ on: "2026-10-01", jobs: [] })).toEqual({ on: "2026-10-01", jobs: [] });
+  expect(sendOf({ on: "2026-10-01", jobs: [] })).toEqual({ on: "2026-10-01", jobs: [], whole: true });
+  expect(sendOf({ on: "2026-10-01", jobs: [], whole: false })!.whole).toBe(false);
 });
 
 test("the ending's words: the four, and why, never the parts", () => {

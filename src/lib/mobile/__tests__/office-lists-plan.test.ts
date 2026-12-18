@@ -91,3 +91,19 @@ it("only a job's latest answer counts, and the lists come oldest first", () => {
     ["To book", ["b", "a"]],
   ]);
 });
+
+/* the wrap-up, 18 December 2026: what's heard to order goes on Parts on order whatever the ending, kept whole */
+describe("To order, from the wrap-up", () => {
+  const order = [{ staff: "s1", by: "Sam", what: "2 parts", words: "2 x drain traps; 20 cable ties", items: ["Drain traps", "Cable ties"] }];
+  it("a finished job with something to order is to invoice and on Parts on order, until Parts are in", () => {
+    expect(placeEnding(said("finished", { toOrder: order }), job(), false, TODAY).map((r) => [r.list, r.sub])).toEqual([
+      ["ready", "Finished, as quoted, $9,856, Isaac, 10 Nov"],
+      ["parts", "2 x drain traps; 20 cable ties, Isaac, 10 Nov"],
+    ]);
+    expect(placeEnding(said("finished", { toOrder: order, partsIn: "2026-11-11" }), job(), false, TODAY).map((r) => r.list)).toEqual(["ready"]);
+  });
+  it("waiting on parts says them once, as its own row", () => {
+    const rows = placeEnding(said("coming_back", { waiting: "parts", needed: "2 x drain traps; 20 cable ties", toOrder: order }), job(), false, TODAY);
+    expect(rows.map((r) => [r.list, r.sub])).toEqual([["parts", "2 x drain traps; 20 cable ties, Isaac, 10 Nov"]]);
+  });
+});

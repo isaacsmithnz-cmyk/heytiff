@@ -42,15 +42,12 @@ const READ = { said: null, booked: null, charge: "As quoted, $9,856" };
 jest.mock("@/lib/mobile/visit-ending", () => ({
   readEnding: async (orgId: string, job: string, day: string) => (asked.push(`read ${orgId} ${job} ${day}`), READ),
   sayEnding: async (_ctx: unknown, job: string, day: string, line: string, ending: { answer: string }) => (
-    asked.push(`say ${job} ${day} "${line}" ${ending.answer}`), { read: READ, written: "note-1", first: true, by: { staff: "card-isaac", name: "Isaac" } }
+    asked.push(`say ${job} ${day} "${line}" ${ending.answer}`), { read: READ, written: "note-1", by: { staff: "card-isaac", name: "Isaac" } }
   ),
 }));
 const scheduled: (() => unknown)[] = [];
 jest.mock("next/server", () => ({ ...jest.requireActual("next/server"), after: (fn: () => unknown) => void scheduled.push(fn) }));
 jest.mock("@/lib/integrations/sm8-press", () => ({ sm8PressFromMobile: async () => null }));
-jest.mock("@/lib/mobile/wrapped-others", () => ({
-  tellOthersWrapped: async (orgId: string, job: string, day: string, staff: string, name: string) => (asked.push(`tell others ${orgId} ${job} ${day} ${staff} ${name}`), 1),
-}));
 jest.mock("@/lib/mobile/quote-job", () => ({
   openQuoteJob: async (_press: unknown, orgId: string, job: string, day: string, words: string) => (asked.push(`quote job ${orgId} ${job} ${day} ${words}`), { ok: true, jobUuid: "Q1" }),
 }));
@@ -108,12 +105,12 @@ test("an answer is said with its visit's line, and on to ServiceM8 only when ask
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual(READ);
   for (const fn of scheduled.splice(0)) await fn();
-  expect(asked).toEqual([`say job-3324 2026-11-10 "${LINE}" finished`, "send on org-das note-1 job-3324", "tell others org-das job-3324 2026-11-10 card-isaac Isaac"]);
+  expect(asked).toEqual([`say job-3324 2026-11-10 "${LINE}" finished`, "send on org-das note-1 job-3324"]);
   asked.length = 0;
   await post("job-3324", { day: "2026-11-10", line: LINE, ending: { answer: "finished" } }, "auth0|isaac");
   for (const fn of scheduled.splice(0)) await fn();
-  /* no ServiceM8 asked for: only the others are told */
-  expect(asked).toEqual([`say job-3324 2026-11-10 "${LINE}" finished`, "tell others org-das job-3324 2026-11-10 card-isaac Isaac"]);
+  /* no ServiceM8 asked for, and nobody else on the job is pushed (the notes and wrap-up rebuild, 18 December 2026) */
+  expect(asked).toEqual([`say job-3324 2026-11-10 "${LINE}" finished`]);
 });
 
 test("an answer missing what it needs, or with no visit's line, says nothing", async () => {

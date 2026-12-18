@@ -111,14 +111,13 @@ export async function sayEnding(
   day: string,
   line: string,
   ending: Ending
-): Promise<{ read: EndingRead; written: string | null; first: boolean; by: { staff: string | null; name: string | null }; before: { answer: string; detail: unknown } | null }> {
+): Promise<{ read: EndingRead; written: string | null; by: { staff: string | null; name: string | null }; before: { answer: string; detail: unknown } | null }> {
   const staffId = await staffProfileIdFor(ctx.orgId, ctx.userId).catch(() => null);
   const now = new Date().toISOString();
   const { data: was } = await supabaseAdmin.from("visit_endings").select("id, answer, detail, charge, said_by, said_by_staff, updated_at, history").eq("org_id", ctx.orgId).eq("sm8_job_uuid", job).eq("day", day).maybeSingle();
   const w = was as { id: string; answer: string; detail: unknown; charge: unknown; said_by: string; said_by_staff: string | null; updated_at: string; history: unknown[] } | null;
   /* the office's moves and the quote job, kept through an edit (keptFromBefore) */
   const row = { answer: ending.answer, detail: { ...ending.detail, ...keptFromBefore(w?.detail, ending) }, charge: ending.charge, said_by: ctx.userId, said_by_staff: staffId, updated_at: now };
-  const first = !w;
   if (w) {
     const history = [...(Array.isArray(w.history) ? w.history : []), { at: w.updated_at, by: w.said_by, staff: w.said_by_staff, answer: w.answer, detail: w.detail, charge: w.charge }];
     const { error } = await supabaseAdmin.from("visit_endings").update({ ...row, history }).eq("org_id", ctx.orgId).eq("id", w.id);
@@ -138,5 +137,5 @@ export async function sayEnding(
     if (note) await replaceWrapupNote(ctx, job, body, day);
     written = (await writeJobNote({ orgId: ctx.orgId, userId: ctx.userId, jobUuid: job, body })).id;
   }
-  return { read: await readEnding(ctx.orgId, job, day), written, first, by: { staff: staffId, name: await nameOf(ctx.orgId, staffId) }, before: w ? { answer: w.answer, detail: w.detail } : null };
+  return { read: await readEnding(ctx.orgId, job, day), written, by: { staff: staffId, name: await nameOf(ctx.orgId, staffId) }, before: w ? { answer: w.answer, detail: w.detail } : null };
 }

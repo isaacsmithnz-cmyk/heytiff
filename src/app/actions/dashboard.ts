@@ -19,7 +19,8 @@ import { getSm8Timezone } from "@/lib/workboard/query";
 import { zonedParts } from "@/lib/dashboard/day-rail";
 import { remindAtFrom } from "@/lib/dashboard/reminders";
 import { logTaskEvent } from "@/lib/dashboard/task-events";
-import { taskLinesOf } from "@/lib/dashboard/task-lines";
+import { tasksOfLines, tooManyLines } from "@/lib/dashboard/task-lines";
+import { taskWords, TITLE_MAX } from "@/lib/dashboard/task-words";
 import { namedJobNumber } from "@/lib/dashboard/task-job-number";
 import { sm8NotesAllowed } from "@/lib/integrations/sm8-kinds";
 import { readTaskDoneLines, type TaskDoneLine } from "@/lib/dashboard/task-done-query";
@@ -186,11 +187,19 @@ export async function makeTasks(input: {
   /** for the job and nobody in particular (Isaac, 24 October 2026: "It can
       just say anyone"): open on the job's card for whoever is there */
   anyone?: boolean;
+  /** ONE task of all the words, a list kept whole (Tiff's card: the notes
+      and wrap-up mock, board S4): a short title, the whole as its detail */
+  whole?: boolean;
 }): Promise<MakeTasksResult> {
   const ctx = await context();
   if (!ctx?.staffId) return { ok: false, error: "Not signed in." };
-  const titles = taskLinesOf(input.text);
+  /* nothing cut and nothing dropped: a long line keeps a short title with the whole as its detail, and more lines
+     than a save makes are said, not lost (lib/dashboard/task-lines) */
+  const words = typeof input.text === "string" ? input.text.trim() : "";
+  const titles = input.whole ? (words ? [taskWords(words)] : []) : tasksOfLines(words);
   if (titles.length === 0) return { ok: false, error: "Say what needs doing." };
+  const tooMany = input.whole ? null : tooManyLines(words);
+  if (tooMany) return { ok: false, error: tooMany };
   const dueDate = input.dueDate && isISODate(input.dueDate) ? input.dueDate : null;
   if (input.dueDate && !dueDate) return { ok: false, error: "Check the day." };
   const job = typeof input.jobUuid === "string" && input.jobUuid.trim() ? input.jobUuid.trim().slice(0, 80) : null;
@@ -208,10 +217,10 @@ export async function makeTasks(input: {
 
   const time = dueDate ? clock24(input.dueTime) : null;
   const remindAt = dueDate && time ? remindAtFrom(dueDate, time, await getSm8Timezone(ctx.orgId)) : null;
-  const rows: Record<string, unknown>[] = titles.map((title) => ({
+  const rows: Record<string, unknown>[] = titles.map(({ title, detail }) => ({
     org_id: ctx.orgId,
     title,
-    detail: null,
+    detail,
     assigned_to: assignee,
     created_by: ctx.staffId,
     due_date: dueDate,
@@ -468,6 +477,8 @@ export async function reopenIssue(issueId: string): Promise<DashResult> {
 export type TaskForEdit = {
   id: string;
   title: string;
+  /** the whole of its words where they were longer than a title (lib/dashboard/task-words): shown, never cut */
+  detail: string | null;
   job: { uuid: string; label: string } | null;
   /** the job its words name, offered when it has none */
   suggestedJob: { uuid: string; label: string } | null;
@@ -505,7 +516,7 @@ export async function readTaskForEdit(taskId: string): Promise<{ ok: true; task:
   if (!ctx) return { ok: false, error: "Not signed in." };
   const { data } = await supabaseAdmin
     .from("tasks")
-    .select("id, title, sm8_job_uuid, assigned_to, created_by, created_at, due_date, remind_at, status, done_at, done_by")
+    .select("id, title, detail, sm8_job_uuid, assigned_to, created_by, created_at, due_date, remind_at, status, done_at, done_by")
     .eq("org_id", ctx.orgId)
     .eq("id", taskId)
     .maybeSingle();
@@ -549,6 +560,7 @@ export async function readTaskForEdit(taskId: string): Promise<{ ok: true; task:
     task: {
       id: String(data.id),
       title: String(data.title ?? ""),
+      detail: typeof data.detail === "string" && data.detail.trim() ? data.detail : null,
       job: jobUuid ? { uuid: jobUuid, label: label ?? "A job" } : null,
       suggestedJob,
       assigneeId: (data.assigned_to as string | null) ?? null,
@@ -573,11 +585,11 @@ export async function updateTask(
 ): Promise<DashResult> {
   const ctx = await context();
   if (!ctx?.staffId) return { ok: false, error: "Not signed in." };
-  const title = input.title.trim().slice(0, 500);
-  if (!title) return { ok: false, error: "Say what needs doing." };
+  const said = input.title.trim();
+  if (!said) return { ok: false, error: "Say what needs doing." };
   const { data } = await supabaseAdmin
     .from("tasks")
-    .select("assigned_to, created_by, status")
+    .select("assigned_to, created_by, status, detail")
     .eq("org_id", ctx.orgId)
     .eq("id", taskId)
     .maybeSingle();
@@ -605,10 +617,14 @@ export async function updateTask(
   const time = dueDate ? clock24(input.dueTime) : null;
   const remindAt = dueDate && time ? remindAtFrom(dueDate, time, await getSm8Timezone(ctx.orgId)) : null;
   const given = to !== data.assigned_to;
+  /* words longer than a title keep a short one, the whole going into the detail: never cut (lib/dashboard/task-words) */
+  const long = said.length > TITLE_MAX || said.includes("\n");
+  const kept = long ? taskWords(said, (data.detail as string | null) ?? null) : null;
   const { error } = await supabaseAdmin
     .from("tasks")
     .update({
-      title,
+      title: kept ? kept.title : said,
+      ...(kept ? { detail: kept.detail } : {}),
       sm8_job_uuid: job,
       assigned_to: to,
       due_date: dueDate,

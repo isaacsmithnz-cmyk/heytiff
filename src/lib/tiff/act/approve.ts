@@ -201,6 +201,8 @@ export async function approveCard(c: Card, who: Who, press: Sm8Press | null, key
       for (const p of people.length ? people : [{ id: "", name: "" }]) {
         const res = await makeTasks({
           text: c.text,
+          /* one card, one task: a list she heard stays one list, whole (the notes and wrap-up mock, board S4) */
+          whole: true,
           jobUuid: c.job?.uuid ?? null,
           dueDate: c.day ?? null,
           dueTime: c.day && c.start ? ampm(c.start) : null,

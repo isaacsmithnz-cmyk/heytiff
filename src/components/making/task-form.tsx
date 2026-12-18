@@ -314,6 +314,11 @@ export function TaskForm({
             }}
           />
         </Field>
+        {task?.detail ? (
+          <Field label="All of it">
+            <p className="mk-detail">{task.detail}</p>
+          </Field>
+        ) : null}
         <JobField
           job={forJob}
           onChange={(j) => {

@@ -1,5 +1,6 @@
 "use server";
 
+import { taskWords } from "@/lib/dashboard/task-words";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { projectHref } from "@/lib/shell/links";
@@ -1004,7 +1005,11 @@ async function applyConfirmed(
      The org check is ONE query for all assignees rather than one each: this
      runs at the end of a flow the person is waiting on, and a four-task note
      was eight sequential round trips to a remote database. */
-  const namedTasks = (confirmed.tasks ?? []).filter((t) => trim(t.title, 200));
+  /* every word kept: a title too long for one keeps a short one, the whole going into the detail, and the detail is
+     never cut (lib/dashboard/task-words; row 3's trip 9, "A long list is cut at 200 letters and the rest is gone") */
+  const namedTasks = (confirmed.tasks ?? [])
+    .map((t) => ({ ...t, ...taskWords(typeof t.title === "string" ? t.title : "", typeof t.detail === "string" ? t.detail : null) }))
+    .filter((t) => t.title);
   if (namedTasks.some((t) => !t.assigneeId)) {
     return {
       ok: false,
@@ -1043,7 +1048,7 @@ async function applyConfirmed(
        words. Rows that agree on title, detail, day and time share a group, and
        completing any of them completes all (see completeTask). */
     const sameJob = (t: (typeof dated)[number]) =>
-      JSON.stringify([trim(t.title, 200), trim(t.detail, 1000), t.dueDate ?? null, t.remindTime ?? null, t.remindKind ?? null]);
+      JSON.stringify([t.title, t.detail ?? null, t.dueDate ?? null, t.remindTime ?? null, t.remindKind ?? null]);
     const heads = new Map<string, number>();
     for (const t of dated) heads.set(sameJob(t), (heads.get(sameJob(t)) ?? 0) + 1);
     const groups = new Map<string, string>();
@@ -1061,8 +1066,8 @@ async function applyConfirmed(
       const remindAt = remindAtFrom(t.dueDate, t.remindTime, tz);
       return {
         org_id: ctx.orgId,
-        title: trim(t.title, 200),
-        detail: trim(t.detail, 1000) || null,
+        title: t.title,
+        detail: t.detail || null,
         assigned_to: t.assigneeId,
         created_by: ctx.staffId,
         due_date: typeof t.dueDate === "string" && ISO_DATE.test(t.dueDate) ? t.dueDate : null,
@@ -1282,7 +1287,8 @@ async function applyConfirmed(
 
   /* bring-items — onto the agreement's bring list where there is one, so the
      next visit's prep sheet already has them */
-  const bring = (confirmed.bringItems ?? []).map((b) => trim(b, 200)).filter(Boolean);
+  /* each item whole: never cut */
+  const bring = (confirmed.bringItems ?? []).map((b) => (typeof b === "string" ? b.trim() : "")).filter(Boolean);
   let bringSaved = false;
   if (bring.length && target.id) {
     let saved = false;

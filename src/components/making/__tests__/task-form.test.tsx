@@ -190,6 +190,7 @@ describe("an existing task's form", () => {
   const task: TaskForEdit = {
     id: "t9",
     title: "Proceed with 3450 Fakesford as do and charge",
+    detail: null,
     job: null,
     suggestedJob: { uuid: "j-3450", label: "3450 Fakesford" },
     sm8: { lines: [], sender: null },
@@ -219,6 +220,17 @@ describe("an existing task's form", () => {
     expect(screen.getByText("Anyone")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add time" })).toBeInTheDocument();
     expect(screen.getByText(/Made by Luke Ingold/)).toBeInTheDocument();
+  });
+
+  /* the notes and wrap-up mock, row 3, trip 9: a long list was cut at 200 letters and the rest was gone */
+  it("shows every word of a long one, kept as its detail under its short title", async () => {
+    const list = "Order for 3612: 2 drain traps, 2 return air plenums, 4 branches 16/12/12, 2 bags of 12 inch duct";
+    await open({ title: "Order for 3612", detail: list });
+    expect(screen.getByLabelText("What needs doing")).toHaveValue("Order for 3612");
+    expect(screen.getByText(list)).toBeInTheDocument();
+    cleanup();
+    await open();
+    expect(screen.queryByText("All of it")).toBeNull();
   });
 
   it("saves the job and Anyone, and ticks it done", async () => {

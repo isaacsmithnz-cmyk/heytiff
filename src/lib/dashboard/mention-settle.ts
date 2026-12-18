@@ -5,15 +5,24 @@ import type { Role } from "@/lib/roles-shared";
 import { sm8StaffLinkMap } from "@/lib/integrations/links";
 import { plusDays, todayInZone } from "@/lib/workboard/dates";
 import { sm8Roster, type Sm8Person } from "@/lib/workboard/job-notes-query";
-import { canReadAsks, readAsk, readReply, READ_TIMEOUT_MS, type AskKind } from "@/lib/workboard/mention-brain";
+import { canReadAsks, readReply, READ_TIMEOUT_MS, type AskKind } from "@/lib/workboard/mention-brain";
 import { sm8VendorOf } from "@/lib/workboard/query";
 import type { DiaryConversation, DiaryMessage } from "./diary-feed";
 import { asksIn, taskAfterReply } from "./mention-asks";
 import { listMyMentions } from "./mentions-query";
 import { logTaskEvent, missingTable } from "./task-events";
-import { pushToStaff } from "@/lib/mobile/push";
 
 /* ONE TASK PER ASK — the settle. Server only.
+
+   NO NEW ASK BECOMES A TASK ANY MORE (the notes and wrap-up mock, row 9;
+   Isaac, "Yes, build it", 18 December 2026): an @name in ServiceM8 had
+   landed as a to-do nobody ticked, 119 open on one person, and an ask is
+   now part of a HeyTiff note, with the person picked
+   (lib/workboard/note-asks). What is left here: the strip's answers are
+   still recorded (no task is made by that), and the tasks asks made
+   before still hear your replies. Reading an ask, claiming it and making
+   its task are gone; what follows tells how they worked, for the rows
+   they left.
 
    Somebody @mentions you in a ServiceM8 job note, and it becomes ONE task
    for you, with no review: Tiff reads it when it arrives (Isaac, 2026-09-25,
@@ -117,7 +126,7 @@ export const MAX_ATTEMPTS = 3;
 export type SettleOutcome = {
   /** Model reads made: asks and replies. */
   reads: number;
-  /** Tasks made. */
+  /** Tasks made: none since 18 December 2026 (see the top). */
   tasks: number;
   /** Asks the job card's strip had already answered, recorded unread. */
   adopted: number;
@@ -320,35 +329,6 @@ export async function settleMentionAsks(
 
   const iso = () => new Date(now()).toISOString();
 
-  /* Let an ask go after a read or a write that failed: tried again by a
-     later run, until the last attempt. Only a row still being read: one
-     another run has read and marked since is theirs, and opening it again
-     would have its ask read twice. */
-  const letGo = async (id: string, attempts: number, error: string) => {
-    out.failed += 1;
-    const tried = attempts + 1;
-    const { error: e } = await supabaseAdmin
-      .from("mention_asks")
-      .update({ status: tried >= MAX_ATTEMPTS ? "failed" : "reading", attempts: tried, claimed_at: null, error: error.slice(0, 200) })
-      .eq("org_id", orgId)
-      .eq("id", id)
-      .eq("status", "reading");
-    if (e) console.error(`[asks] couldn't let an ask go for org ${orgId}:`, e);
-  };
-
-  /* Let an ask go uncounted: the reader was out, which was not the ask's
-     doing. */
-  const release = async (id: string, error: string) => {
-    out.failed += 1;
-    const { error: e } = await supabaseAdmin
-      .from("mention_asks")
-      .update({ claimed_at: null, error: error.slice(0, 200) })
-      .eq("org_id", orgId)
-      .eq("id", id)
-      .eq("status", "reading");
-    if (e) console.error(`[asks] couldn't let an ask go for org ${orgId}:`, e);
-  };
-
   /* A read that ran out of time, held until the run shows whose doing it
      was (see the top): `settleSlow(true)` counts it against its note — the
      next read came back or ran out of time too, or the run ended — and
@@ -359,37 +339,6 @@ export async function settleMentionAsks(
     const held = slow;
     slow = null;
     if (held) await held(counted);
-  };
-
-  /* Claim one ask: the insert is the lease; taking one back is a swap on
-     the claim it had, so only one run wins it. */
-  const claim = async (r: Reader, c: DiaryConversation, m: DiaryMessage, row: AskRow | undefined) => {
-    if (!row) {
-      const { data, error } = await supabaseAdmin
-        .from("mention_asks")
-        .insert({
-          org_id: orgId,
-          sm8_note_uuid: m.id,
-          sm8_job_uuid: c.jobUuid,
-          staff_id: r.staffId,
-          asker_sm8_uuid: c.asker.uuid,
-          status: "reading",
-          claimed_at: iso(),
-          attempts: 0,
-        })
-        .select("id")
-        .single();
-      return error || !data ? null : { id: (data as { id: string }).id, attempts: 0 };
-    }
-    let swap = supabaseAdmin
-      .from("mention_asks")
-      .update({ claimed_at: iso() })
-      .eq("org_id", orgId)
-      .eq("id", row.id)
-      .eq("status", "reading");
-    swap = row.claimed_at === null ? swap.is("claimed_at", null) : swap.eq("claimed_at", row.claimed_at);
-    const { data, error } = await swap.select("id");
-    return !error && (data ?? []).length === 1 ? { id: row.id, attempts: row.attempts } : null;
   };
 
   /* Record an ask as read without a model read: what the strip already
@@ -445,171 +394,6 @@ export async function settleMentionAsks(
   const adopt = async (r: Reader, c: DiaryConversation, m: DiaryMessage, row: AskRow | undefined, act: StripAnswer) => {
     const made = act.action === "task";
     if (await recordUnread(r, c, m, row, made ? "do" : "none", made ? act.task_id : null)) out.adopted += 1;
-  };
-
-  /* ONE NOTE TO TWO PEOPLE IS ONE JOB. Each tagged person's note is read on
-     their own, so "@Luke @Isaac order the pump" made two tasks that never
-     knew of each other: Isaac's tick left Luke's open. A task whose words
-     match another made from the same note joins its group (making one if the
-     first has none), so a tick on either closes both — see completeTask. */
-  const shareWithSiblings = async (note: string, taskId: string, title: string) => {
-    try {
-      const { data: asks } = await supabaseAdmin
-        .from("mention_asks")
-        .select("task_id")
-        .eq("org_id", orgId)
-        .eq("sm8_note_uuid", note)
-        .not("task_id", "is", null)
-        .neq("task_id", taskId);
-      const ids = ((asks ?? []) as { task_id: string }[]).map((a) => a.task_id);
-      if (ids.length === 0) return;
-      const { data: found } = await supabaseAdmin
-        .from("tasks")
-        .select("id, title, group_id")
-        .eq("org_id", orgId)
-        .in("id", ids);
-      const said = title.trim().toLowerCase();
-      const twins = ((found ?? []) as { id: string; title: string; group_id: string | null }[]).filter(
-        (t) => t.title.trim().toLowerCase() === said,
-      );
-      if (twins.length === 0) return;
-      const group = twins.find((t) => t.group_id)?.group_id ?? crypto.randomUUID();
-      await supabaseAdmin
-        .from("tasks")
-        .update({ group_id: group })
-        .eq("org_id", orgId)
-        .in("id", [taskId, ...twins.map((t) => t.id)]);
-    } catch (err) {
-      console.error(`[asks] couldn't link task ${taskId} to its twin:`, err);
-    }
-  };
-
-  const settleAsk = async (r: Reader, c: DiaryConversation, m: DiaryMessage): Promise<"outage" | void> => {
-    const key = keyOf(r.staffId, m.id);
-    const held = await claim(r, c, m, rows.get(key));
-    if (!held) return;
-    out.reads += 1;
-
-    const at = c.messages.findIndex((x) => x.id === m.id);
-    const made = asksIn(c)
-      .map((x) => rows.get(keyOf(r.staffId, x.id))?.task_id)
-      .map((id) => (id ? tasks.get(id)?.title : undefined))
-      .filter((t): t is string => !!t);
-    /* the note as written, everybody by name: who each part is to (the
-       diary's quote has the addressing out, so two people's asks read as
-       one) */
-    const res = await readAsk({
-      text: m.named,
-      asker: c.asker.name,
-      person: r.person.name,
-      first: r.person.first,
-      job: c.jobLabel,
-      at: m.at,
-      before: c.messages.slice(0, Math.max(0, at)).map((x) => ({
-        who: x.from === "them" ? c.asker.name : r.person.name,
-        text: x.named,
-      })),
-      tasks: made,
-    });
-    /* an outage is the reader's doing: it counts against neither, and
-       stops the run */
-    if (!res.ok && res.why === "outage") {
-      await settleSlow(false);
-      await release(held.id, res.error);
-      return "outage";
-    }
-    /* a second read in a row that ran out of time: the reader is slow, or
-       the content the two share is, so both are counted (nothing is then
-       read for ever) and the run stops */
-    if (!res.ok && res.why === "slow" && slow) {
-      await settleSlow(true);
-      await letGo(held.id, held.attempts, res.error);
-      return "outage";
-    }
-    /* out of time, and nothing yet says whose doing: the claim is kept
-       until the run can tell */
-    if (!res.ok && res.why === "slow") {
-      const error = res.error;
-      slow = (counted) => (counted ? letGo(held.id, held.attempts, error) : release(held.id, error));
-      return;
-    }
-    /* the reader answered, so a read before it that ran out of time was
-       its note's doing */
-    await settleSlow(true);
-    if (!res.ok && res.why === "failed") return letGo(held.id, held.attempts, res.error);
-
-    const readAt = iso();
-    /* a note that asks nothing, or one the reader declined (final: it is
-       read no further) */
-    if (!res.ok || res.read.kind === "none") {
-      const { error } = await supabaseAdmin
-        .from("mention_asks")
-        .update({ status: "read", kind: "none", read_at: readAt, claimed_at: null, error: res.ok ? null : res.error })
-        .eq("org_id", orgId)
-        .eq("id", held.id);
-      if (error) return letGo(held.id, held.attempts, "couldn't save the reading");
-      rows.set(key, { ...(rows.get(key) ?? blank(held.id, r.staffId, m.id)), status: "read", kind: "none" });
-      return;
-    }
-
-    const { data: task, error: taskErr } = await supabaseAdmin
-      .from("tasks")
-      .insert({
-        org_id: orgId,
-        title: res.read.title,
-        detail: null,
-        assigned_to: r.staffId,
-        /* nobody gave it to them: it is their own (see the top), made by
-           Tiff from Lyle's note */
-        created_by: r.staffId,
-        due_date: res.read.dueDate,
-        status: "open",
-        /* the job the note is on, so the task opens it (Isaac, 17 November 2026, bug 7) */
-        sm8_job_uuid: c.jobUuid,
-      })
-      .select("id")
-      .single();
-    if (taskErr || !task) return letGo(held.id, held.attempts, "couldn't save the task");
-    const taskId = String((task as { id: string }).id);
-
-    /* THE PAIR. The row takes the task's id, or the task goes back out: a
-       row still 'reading' with a task nobody records would be read again
-       and make a second one. */
-    const { data: marked, error: markErr } = await supabaseAdmin
-      .from("mention_asks")
-      .update({ status: "read", kind: res.read.kind, task_id: taskId, read_at: readAt, claimed_at: null, error: null })
-      .eq("org_id", orgId)
-      .eq("id", held.id)
-      .eq("status", "reading")
-      .select("id");
-    if (markErr || (marked ?? []).length !== 1) {
-      await supabaseAdmin.from("tasks").delete().eq("org_id", orgId).eq("id", taskId);
-      return letGo(held.id, held.attempts, "couldn't record the task");
-    }
-    out.tasks += 1;
-    await logTaskEvent(orgId, taskId, null, { kind: "created", to: r.staffId });
-    await shareWithSiblings(m.id, taskId, res.read.title);
-    /* their phone hears it, opening the job at the note (lib/mobile/push:
-       best effort, never in the way of the read) */
-    await pushToStaff(orgId, [r.staffId], {
-      title: c.jobLabel ? `${c.asker.name} on ${c.jobLabel}` : `${c.asker.name} asked you`,
-      body: res.read.title,
-      path: `/job?id=${encodeURIComponent(c.jobUuid)}&note=${encodeURIComponent(m.id)}`,
-    });
-    rows.set(key, {
-      ...(rows.get(key) ?? blank(held.id, r.staffId, m.id)),
-      status: "read",
-      kind: res.read.kind,
-      task_id: taskId,
-    });
-    tasks.set(taskId, {
-      id: taskId,
-      title: res.read.title,
-      status: "open",
-      due_date: res.read.dueDate,
-      remind_at: null,
-      assigned_to: r.staffId,
-    });
   };
 
   /* Record the replies up to `newest` as read for this ask's row. */
@@ -749,15 +533,11 @@ export async function settleMentionAsks(
             if (!row || row.status === "failed" || claimable(row, now())) await adopt(r, c, m, row, act);
             continue;
           }
-          if (!claimable(row, now())) continue;
-          /* a note that is nothing but its addressing ("@IsaacSmith")
-             asks nothing, and no read is spent to be told so */
-          if (!m.text.trim()) {
-            await recordUnread(r, c, m, row, "none", null);
-            continue;
-          }
-          if (!fits()) return;
-          if ((await settleAsk(r, c, m)) === "outage") return "outage";
+          /* AN ASK MADE IN SERVICEM8 IS NO LONGER READ, AND MAKES NO TASK (the notes and wrap-up mock, row 9: "Asks
+             made in ServiceM8 stop becoming HeyTiff to-dos"; Isaac, "Yes, build it", 18 December 2026). Each one
+             had landed as a to-do nobody ticked: 119 open on one person. An ask is now part of a HeyTiff note, with
+             the person picked (lib/workboard/note-asks). The tasks asks made before stay, and still hear your
+             replies below. */
         }
         if ((await settleReply(r, c)) === "outage") return "outage";
       }

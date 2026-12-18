@@ -37,6 +37,7 @@
 import { SONNET_FALLBACK } from "@/lib/tiff/sonnet-fallback";
 import Anthropic from "@anthropic-ai/sdk";
 import { HHMM, isRemindKind, type RemindKind } from "@/lib/dashboard/reminders";
+import { taskWords } from "@/lib/dashboard/task-words";
 import { RECORD_IN_ENGLISH, RECORD_LANGUAGE } from "@/lib/lang/policy";
 import { englishProposal } from "./note-english";
 import { planRows, type PlanRow } from "./note-draft";
@@ -1327,7 +1328,10 @@ export function shapeProposal(raw: unknown, ctx: NoteContext, _said = ""): NoteP
   const tasks: ProposedTask[] = [];
   for (const t of Array.isArray(r.tasks) ? r.tasks : []) {
     const row = (t && typeof t === "object" ? t : {}) as Record<string, unknown>;
-    const title = clean(row.title, TITLE_MAX);
+    /* every word kept: a title too long for one gets a short one, the whole going into the detail (row 3's trip 9,
+       "A long list is cut at 200 letters and the rest is gone") */
+    const words = taskWords(typeof row.title === "string" ? row.title : "", typeof row.detail === "string" ? row.detail : null);
+    const title = words.title;
     if (!title) continue; // a task with no title is not a task
 
     const assigneeHint = clean(row.assignee_hint, TITLE_MAX);
@@ -1359,7 +1363,7 @@ export function shapeProposal(raw: unknown, ctx: NoteContext, _said = ""): NoteP
 
     tasks.push({
       title,
-      detail: clean(row.detail, BODY_MAX),
+      detail: words.detail ?? "",
       assigneeId: match.kind === "one" ? match.id : null,
       assigneeHint,
       dueHint: clean(row.due_hint, TITLE_MAX),
@@ -1595,7 +1599,8 @@ export function shapeProposal(raw: unknown, ctx: NoteContext, _said = ""): NoteP
     moves,
     costs,
     variations,
-    bringItems: cleanList(r.bring_items, TITLE_MAX),
+    /* what to bring, each item whole: never cut */
+    bringItems: Array.isArray(r.bring_items) ? r.bring_items.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean) : [],
     flags,
     progressBullets: cleanList(r.progress_bullets, BODY_MAX),
     commissioningEntries: entries("commissioning_entries", "body"),

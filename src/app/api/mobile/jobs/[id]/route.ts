@@ -12,6 +12,7 @@ import { ok, requireMobile } from "@/lib/mobile/auth";
 import { isStarred } from "@/lib/jobs/job-stars";
 import { staffProfileIdFor } from "@/lib/fleet/query";
 import { asksOnNotes } from "@/lib/workboard/note-asks";
+import { tiffLinesOn } from "@/lib/mobile/tiff-line";
 
 /* ONE JOB for the phone's job page: what the job sheet's card reads
    (actions/workboard's readMirrorJob) and its written record's notes
@@ -36,7 +37,9 @@ import { asksOnNotes } from "@/lib/workboard/note-asks";
    bookings that are over with no one there (`missed`), to move: it's still
    the job's booking (Isaac, 4 November 2026, on 3488). Each of our notes
    that asks someone carries its `ask`, and one that answered an ask its
-   `answers` (lib/workboard/note-asks). */
+   `answers` (lib/workboard/note-asks). Each of our notes carries `tiffLine`,
+   Tiff's one line of what she took from it, or null (lib/mobile/tiff-line);
+   one taken back has none. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireMobile(request, "workboard");
   if (ctx instanceof Response) return ctx;
@@ -58,7 +61,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const job = target.parentRemoteId;
   const today = todayInZone(timezone);
   const claimsRead = familyMediaSources(ctx.orgId, job);
-  const [detail, notes, ourRead, coming, missedAll, starred, asks] = await Promise.all([
+  const [detail, notes, ourRead, coming, missedAll, starred, asks, tiffLines] = await Promise.all([
     readMirrorJobDetail(ctx.orgId, job, today, {
       includeMoney: ctx.caps.has("workboard_money"),
       includeDesigns: ctx.caps.has("studio"),
@@ -75,8 +78,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .catch(() => null)
       .then((me) => asksOnNotes(ctx.orgId, job, me))
       .catch(() => new Map()),
+    /* Tiff's line under each of our notes (the notes and wrap-up mock, board S1) */
+    tiffLinesOn(ctx.orgId, job).catch(() => new Map<string, string>()),
   ]);
-  const ourNotes = asks.size ? ourRead.map((n) => ({ ...n, ...asks.get(n.id) })) : ourRead;
+  const ourNotes = ourRead.map((n) => ({ ...n, ...asks.get(n.id), tiffLine: n.removed ? null : (tiffLines.get(n.id) ?? null) }));
   if (!detail) return Response.json({ error: "That job isn't here." }, { status: 404, headers: { "cache-control": "no-store" } });
 
   const open = !detail.status || /^(quote|work order)$/i.test(detail.status.trim());

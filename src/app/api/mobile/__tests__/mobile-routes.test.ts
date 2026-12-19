@@ -81,10 +81,12 @@ jest.mock("@/lib/workboard/all-jobs-query", () => ({
 }));
 let noteOwnerKinds = ["note"];
 let sender: Record<string, unknown> = { state: "ready", sm8Name: "Lyle I" };
+/* our notes besides n1, for one test */
+let oursToo: { id: string; text: string; at: string; author: string; removed?: boolean }[] = [];
 jest.mock("@/lib/workboard/job-notes-query", () => ({
   readOurJobNotes: async (orgId: string, id: string, _limit?: number, viewer?: { staffId: string }) => {
     asked.push(`ours ${orgId} ${id}${viewer ? ` as ${viewer.staffId}` : ""}`);
-    return [{ id: "n1", text: "Pipe run is 14 m", at: "2026-10-26 09:12:00", author: "Lyle Irving" }];
+    return [{ id: "n1", text: "Pipe run is 14 m", at: "2026-10-26 09:12:00", author: "Lyle Irving" }, ...oursToo];
   },
   notesViewerOf: async (orgId: string, userId: string) => {
     asked.push(`viewer ${orgId} ${userId}`);
@@ -93,6 +95,13 @@ jest.mock("@/lib/workboard/job-notes-query", () => ({
       state: { readable: true, kinds: ["note"], ownerKinds: noteOwnerKinds, tenantId: "tenant-1", mode: "on" },
       sender: sender,
     };
+  },
+}));
+/* Tiff's line under each of our notes (lib/mobile/tiff-line has its own suite) */
+jest.mock("@/lib/mobile/tiff-line", () => ({
+  tiffLinesOn: async (orgId: string, id: string) => {
+    asked.push(`tiff lines ${orgId} ${id}`);
+    return new Map([["n2", "Coming back Thursday to run the new duct"], ["n3", "9 things to order, all kept"]]);
   },
 }));
 jest.mock("@/lib/mobile/visits", () => ({
@@ -240,7 +249,7 @@ test("a job is read in the member's workspace, a claim opens its job, and money 
   expect(body).toEqual({
     detail: { uuid: "job-3342" },
     notes: [{ text: "Both outdoor units up" }],
-    ourNotes: [{ id: "n1", text: "Pipe run is 14 m", at: "2026-10-26 09:12:00", author: "Lyle Irving" }],
+    ourNotes: [{ id: "n1", text: "Pipe run is 14 m", at: "2026-10-26 09:12:00", author: "Lyle Irving", tiffLine: null }],
     sm8Notes: null,
     coming: [{ day: "2026-10-29", start: "2026-10-29 07:00:00", end: "2026-10-29 15:30:00", crew: ["Alex Morozoff", "David Kim"] }],
     focusRemoteId: "claim-7",
@@ -252,6 +261,7 @@ test("a job is read in the member's workspace, a claim opens its job, and money 
       'detail org-diamond job-3342 {"includeMoney":false,"includeDesigns":true,"timezone":"Australia/Sydney"}',
       "notes org-diamond job-3342 +1",
       "ours org-diamond job-3342",
+      "tiff lines org-diamond job-3342",
       "coming org-diamond job-3342 2026-10-26",
       "missed org-diamond job-3342 Australia/Sydney",
     ].sort(),
@@ -282,6 +292,21 @@ describe("where this deployment sends notes to ServiceM8", () => {
     const body = await (await job(req("jobs/job-3342", "auth0|lyle"), params("job-3342"))).json();
     expect(body.sm8Notes).toBeNull();
   });
+});
+
+/* The notes and wrap-up mock, board S1: Tiff's one line under a note she took something from; none under one taken back */
+test("each of our notes carries Tiff's line, or null; a removed one none", async () => {
+  oursToo = [
+    { id: "n2", text: "Back Thursday to run the new duct.", at: "2026-10-26 10:42:00", author: "Sam" },
+    { id: "n3", text: "Order for 3612: drain traps and cable ties.", at: "2026-10-26 15:12:00", author: "Sam", removed: true },
+  ];
+  const body = await (await job(req("jobs/job-3342", "auth0|lyle"), params("job-3342"))).json();
+  oursToo = [];
+  expect(body.ourNotes.map((n: { id: string; tiffLine: string | null }) => [n.id, n.tiffLine])).toEqual([
+    ["n1", null],
+    ["n2", "Coming back Thursday to run the new duct"],
+    ["n3", null],
+  ]);
 });
 
 test("a job the workspace doesn't hold is a 404", async () => {

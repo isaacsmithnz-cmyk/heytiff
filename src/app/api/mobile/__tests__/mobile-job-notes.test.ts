@@ -65,6 +65,13 @@ jest.mock("@/lib/integrations/sm8-note-send-on", () => ({
   },
 }));
 
+/* Tiff's line under the note (lib/mobile/tiff-line has its own plan's suite): read after the answer */
+jest.mock("@/lib/mobile/tiff-line", () => ({
+  keepTiffLine: async (orgId: string, noteId: string, text: string) => {
+    asked.push(`tiff line ${orgId} ${noteId} "${text}"`);
+  },
+}));
+
 /* an ask on the note (lib/workboard/note-asks has its own suite): what the route hands it */
 let askAnswer: { ok: true } | { ok: false; error: string } = { ok: true };
 jest.mock("@/lib/fleet/query", () => ({ staffProfileIdFor: async (_org: string, user: string) => (user === "auth0|lyle" ? "s-lyle" : null) }));
@@ -161,12 +168,34 @@ test("Save's note goes on to ServiceM8 when the box asks, and only then", async 
   /* answered before the send: Saved never waits on ServiceM8 */
   expect(asked).toEqual(["resolve org-diamond claim-7", `write org-diamond auth0|lyle job-3342 "Rough-in done upstairs" ${PEN}`]);
   await Promise.all(scheduled.map((fn) => fn()));
-  expect(asked.at(-1)).toBe(`send on org-diamond ${PEN} job-3342`);
+  expect(asked).toContain(`send on org-diamond ${PEN} job-3342`);
   asked.length = 0;
   scheduled.length = 0;
   expect((await post("claim-7", { body: "Rough-in done upstairs", id: PEN }, "auth0|lyle")).status).toBe(200);
-  expect(scheduled).toEqual([]);
+  await Promise.all(scheduled.map((fn) => fn()));
   expect(asked.some((a) => a.startsWith("send on"))).toBe(false);
+});
+
+/* The notes and wrap-up mock, board S1 (Isaac, 19 December 2026: "just the symbol and her summary in bold"): once
+   Saved has gone back, Tiff reads the note alone for her line under it; not a wrap-up's note. */
+describe("Tiff's line under the note", () => {
+  test("is read after the answer, from the note as saved", async () => {
+    scheduled.length = 0;
+    const res = await post("claim-7", { body: "Back Thursday to run the new duct.", id: PEN, sendOn: true }, "auth0|lyle");
+    expect(res.status).toBe(200);
+    expect(asked.some((a) => a.startsWith("tiff line"))).toBe(false);
+    await Promise.all(scheduled.map((fn) => fn()));
+    expect(asked).toContain(`tiff line org-diamond ${PEN} "Back Thursday to run the new duct."`);
+  });
+
+  test("a wrap-up's note gone back to gets none", async () => {
+    scheduled.length = 0;
+    inAlready = "replaced";
+    await post("job-3342", { body: "Sam, 8:45 to 2:45\n\nUnit commissioned.", id: PEN, replaces: { on: "2026-11-10" } }, "auth0|lyle");
+    inAlready = "none";
+    await Promise.all(scheduled.map((fn) => fn()));
+    expect(asked.some((a) => a.startsWith("tiff line"))).toBe(false);
+  });
 });
 
 /* Isaac, 11 November 2026: "I accidentally tapped something ... and I couldn't go back to it to edit it" */
@@ -216,7 +245,7 @@ describe("a note that asks someone", () => {
       `ask org-diamond ${PEN} job-3342 s-lyle -> s-jordan "Can you quote the second unit?"`,
     ]);
     await Promise.all(scheduled.map((fn) => fn()));
-    expect(asked.at(-1)).toBe(`send on org-diamond ${PEN} job-3342`);
+    expect(asked).toContain(`send on org-diamond ${PEN} job-3342`);
   });
 
   test("still saves the note when the ask can't be made, and says why", async () => {

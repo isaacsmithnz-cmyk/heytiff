@@ -11,6 +11,7 @@ import { offersSend } from "@/lib/integrations/sm8-write-plan";
 import { NOTE_WORDS } from "@/lib/integrations/sm8-note-plan";
 import { staffProfileIdFor } from "@/lib/fleet/query";
 import { answerOnNote, askOnNote } from "@/lib/workboard/note-asks";
+import { keepTiffLine } from "@/lib/mobile/tiff-line";
 
 /* WRITING A NOTE ON A JOB from the phone: the job sheet's pen, on the
    phone's token (lib/workboard/job-note-write, which actions/job-notes
@@ -43,7 +44,13 @@ import { answerOnNote, askOnNote } from "@/lib/workboard/note-asks";
 
    `answers`, one of our notes that asked you: these words answer it
    (board S13). They are a note like any other, and the ask is answered:
-   its task ticked off, and the asker told. */
+   its task ticked off, and the asker told.
+
+   TIFF'S LINE (the notes and wrap-up mock, board S1; Isaac, 19 December
+   2026: "just the symbol and her summary in bold"): once Saved has gone
+   back, Tiff reads the note alone and keeps her one line on it, what she
+   took from it (lib/mobile/tiff-line). The note stays as written. Not for
+   a reply to ServiceM8 or a wrap-up's note, which say what they are. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await requireMobile(request, "workboard");
   if (ctx instanceof Response) return ctx;
@@ -98,6 +105,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
        6 November 2026: "it should be instant if it's just writing it
        straight away"). */
     if (input?.sendOn === true) after(() => sendNoteOnToSm8(() => sm8PressFromMobile(ctx), ctx.orgId, note.id, parentRemoteId));
+    if (typeof replacesOn !== "string") after(() => keepTiffLine(ctx.orgId, note.id, note.text, note.at));
     const askTo = typeof input?.askTo === "string" ? input.askTo.trim() : "";
     const answers = typeof input?.answers === "string" ? input.answers.trim() : "";
     if (askTo || answers) {
